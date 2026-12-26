@@ -21,7 +21,12 @@ import { QPanelDetails } from "../ui/PanelPrimitives";
 import { companionName } from "../WhaleCompanion";
 import { pluginApi, pluginCatalogKey } from "./api";
 import { sharedConfigFields } from "./panels/panelFields";
-import { PLUGIN_PANELS, PluginPanelBoundary } from "./panels/registry";
+import {
+  browserPanels,
+  PLUGIN_PANELS,
+  PluginPanelBoundary,
+  type WebPanel,
+} from "./panels/registry";
 import { PluginSticker } from "./PluginSticker";
 import { PluginUiFrame } from "./PluginUiFrame";
 import { DEFAULT_CHARACTER_ID } from "./scope";
@@ -212,7 +217,8 @@ function formatClock(value?: string) {
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString("zh-CN");
 }
 
-function stateLabel(plugin: PluginEntry) {
+function stateLabel(plugin: PluginEntry | WebPanel) {
+  if (plugin.state === "local") return "本地";
   if (!plugin.installed) return "未安装";
   if (plugin.state === "active") return "运行中";
   if (plugin.state === "error") return "启动失败";
@@ -1083,7 +1089,9 @@ function PluginDetail({
   const submitting = useRef(false);
   const [confirmUninstall, setConfirmUninstall] = useState(false);
   const [choice, setChoice] = useState<TabName | null>(null);
-  const Panel = Object.hasOwn(PLUGIN_PANELS, plugin.id) ? PLUGIN_PANELS[plugin.id] : null;
+  const Panel = plugin.official && Object.hasOwn(PLUGIN_PANELS, plugin.id)
+    ? PLUGIN_PANELS[plugin.id]
+    : null;
   const ui = readPluginUi(plugin);
   const fields = sharedConfigFields(plugin);
   const tabs: TabName[] = [];
@@ -1262,7 +1270,35 @@ function PluginDetail({
   );
 }
 
-function PluginHeading({ plugin }: { plugin: PluginEntry }) {
+function WebPanelDetail({
+  plugin,
+  characterId,
+  compact,
+}: {
+  plugin: WebPanel;
+  characterId: string;
+  compact: boolean;
+}) {
+  const { Panel, name } = plugin;
+  return (
+    <section className={styles.detail} aria-label={`${name}插件详情`}>
+      {!compact && (
+        <div className={styles.detailHead}>
+          <PluginHeading plugin={plugin} />
+        </div>
+      )}
+      <div className={styles.viewport}>
+        <PluginPanelBoundary fallback={<Alert color="red">{name}加载失败，请刷新页面重试。</Alert>}>
+          <Suspense fallback={<PluginPanelLoading name={name} />}>
+            <Panel characterId={characterId} />
+          </Suspense>
+        </PluginPanelBoundary>
+      </div>
+    </section>
+  );
+}
+
+function PluginHeading({ plugin }: { plugin: PluginEntry | WebPanel }) {
   return (
     <div className={styles.heading} data-state={plugin.state}>
       <PluginSticker id={plugin.id} size={32} />
@@ -1305,7 +1341,7 @@ function PluginBrowser({
       return current?.state === "active" ? 3_000 : false;
     },
   });
-  const plugins = catalog.data?.plugins ?? [];
+  const plugins = browserPanels(catalog.data?.plugins ?? []);
   const selected = plugins.find((plugin) => plugin.id === selectedId) ?? plugins[0];
   const mobileDetail = compact && detailOpen && Boolean(selected);
 
@@ -1399,12 +1435,21 @@ function PluginBrowser({
               ))}
             </m.aside>
             {showDetail && (
-              <PluginDetail
-                key={selected.id}
-                plugin={selected}
-                characterId={characterId}
-                compact={compact}
-              />
+              selected.state === "local" ? (
+                <WebPanelDetail
+                  key={selected.id}
+                  plugin={selected}
+                  characterId={characterId}
+                  compact={compact}
+                />
+              ) : (
+                <PluginDetail
+                  key={selected.id}
+                  plugin={selected}
+                  characterId={characterId}
+                  compact={compact}
+                />
+              )
             )}
           </div>
         )}

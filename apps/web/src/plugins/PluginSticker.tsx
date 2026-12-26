@@ -30,6 +30,11 @@ const shapes: Record<string, { paint: string; path: string; accent?: string }> =
     path: "M5 22a19 17 0 1 1 38 0 19 17 0 1 1-38 0Z",
     accent: "M13 15q4-5 11-5",
   },
+  "web:scene-cards": {
+    paint: "#9ddde8",
+    path: "M5 14Q3 8 10 8H38Q44 8 43 15L41 35Q40 40 34 40H12Q6 40 6 34Z M6 12L24 20L42 12",
+    accent: "M12 12H26M12 33H22",
+  },
   other: {
     paint: "#ffcf95",
     path: "M8 13q0-5 5-5h6a5 5 0 1 1 10 0h6q5 0 5 5v6a5 5 0 1 1 0 10v6q0 5-5 5H13q-5 0-5-5Z",
@@ -38,7 +43,7 @@ const shapes: Record<string, { paint: string; path: string; accent?: string }> =
 };
 
 export function PluginSticker({ id, size = 40 }: { id: string; size?: number }) {
-  const shape = shapes[id] ?? shapes.other;
+  const shape = Object.hasOwn(shapes, id) ? shapes[id] : shapes.other;
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" focusable="false"
       stroke="#294965" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" fill="none">

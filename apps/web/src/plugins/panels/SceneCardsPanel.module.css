@@ -1,3 +1,7 @@
+.scene {
+  container-type: inline-size;
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5,70 +9,126 @@
 }
 
 .card {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  display: flex;
+  align-items: center;
   gap: var(--chat-space-2);
   min-width: 0;
   padding: var(--chat-space-3);
-  border: 1px solid var(--chat-divider);
-  border-radius: var(--chat-radius-lg);
-  background: color-mix(in srgb, var(--chat-surface) 92%, var(--scene-accent));
-  color: var(--chat-text);
+  border: 1px solid var(--hub-line);
+  border-radius: var(--chat-radius-md);
+  background: var(--hub-foam);
+  color: var(--hub-ink);
   text-align: start;
   cursor: pointer;
-  transition: border-color .16s ease, transform .16s ease, box-shadow .16s ease;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.card svg {
+  width: 1.5rem;
+  flex: none;
+  color: var(--hub-accent);
 }
 
 .card:hover {
-  border-color: var(--scene-accent);
-  transform: translateY(-1px);
+  border-color: var(--hub-accent);
 }
 
-.card[data-selected="true"] {
-  border-color: var(--scene-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--scene-accent) 26%, transparent);
+.card[aria-pressed="true"] {
+  background: var(--hub-soft);
+  border-color: var(--hub-accent);
+  box-shadow: inset 0 0 0 1px var(--hub-accent);
 }
 
 .card:focus-visible {
-  outline: 2px solid var(--chat-accent);
+  outline: 2px solid var(--hub-accent);
   outline-offset: 2px;
 }
 
-.cardMark {
-  display: grid;
-  place-items: center;
-  width: 1.65rem;
-  height: 1.65rem;
-  border-radius: 50%;
-  background: var(--scene-accent);
-  color: #294965;
-  font-size: .8rem;
+.card strong,
+.card small {
+  display: block;
 }
 
-.cardText { display: grid; gap: .12rem; min-width: 0; }
-.cardText strong { font-size: var(--chat-font-md); font-weight: 650; }
-.cardText small { color: var(--chat-accent); font-size: var(--chat-font-xs); }
-.cardText span { color: var(--chat-secondary); font-size: var(--chat-font-sm); line-height: 1.45; }
+.card strong {
+  font-size: var(--chat-font-base);
+  font-weight: 650;
+}
 
-.previewSection {
-  padding: var(--chat-space-3);
-  border: 1px solid var(--chat-divider);
-  border-radius: var(--chat-radius-lg);
-  background: var(--chat-surface-raised, var(--chat-surface));
+.card small {
+  color: var(--hub-muted);
+  font-size: var(--chat-font-xs);
+}
+
+.scene .invitation {
+  border-top: 3px solid var(--hub-marker);
+  background: var(--hub-foam);
 }
 
 .prompt {
   margin: 0;
-  padding: var(--chat-space-3);
-  border-inline-start: 3px solid var(--scene-accent);
-  color: var(--chat-text);
+  color: var(--hub-ink);
   font-size: var(--chat-font-md);
   line-height: 1.75;
+  user-select: text;
 }
 
-.actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--chat-space-2); margin-top: var(--chat-space-3); }
-.status, .footer { color: var(--chat-secondary); font-size: var(--chat-font-sm); line-height: 1.5; }
-.footer { margin: 0; }
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--chat-space-2);
+}
 
-@media (max-width: 36rem) { .grid { grid-template-columns: minmax(0, 1fr); } }
-@media (prefers-reduced-motion: reduce) { .card { transition: none; } .card:hover { transform: none; } }
+.status {
+  color: var(--hub-muted);
+  font-size: var(--chat-font-sm);
+}
+
+@container (min-width: 36rem) {
+  .grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 23rem) {
+  .card {
+    padding: var(--chat-space-2);
+    gap: var(--chat-space-1);
+  }
+
+  .card svg {
+    width: 1.125rem;
+  }
+}
+
+@media (min-width: 42rem) and (max-height: 32rem) and (pointer: coarse) {
+  .scene {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: var(--chat-space-2);
+  }
+
+  .scene > section {
+    padding: var(--chat-space-3);
+    gap: var(--chat-space-2);
+  }
+
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .card {
+    padding: var(--chat-space-2);
+  }
+
+  .prompt {
+    font-size: var(--chat-font-base);
+    line-height: 1.6;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
+}
