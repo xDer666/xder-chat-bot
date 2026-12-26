@@ -125,6 +125,12 @@ function show(...items) {
 - 限制：小屋里角色只有呼吸/眨眼与表情，还不能走动或与家具互动；App 目前固定默认人物，人物分区只验证了存储模块与注入标识，没有真实多人物界面切换；未跑 build/类型/格式/全量测试。
 - 本次用户指定的单链循环仍然有效，若未完成，写好此文件和 REVIEW 后，schedule_list(active:true) 查重，再创建唯一的 10 秒后 target=new 接续；不自动停在 10:00。
 
+## 最新进度 · 2026-12-27 07:55 +08:00 · 用户决定冷存：小屋与场景笺已撤出
+- 用户 07:52 明确指示：「海边小屋和双人场景筏这两个不需要，把这两个给我先放到临时文件夹进行冷处理」。已执行 `ffd06f8`（10 文件，-922/+16）：删除 `fish-room/` 五个文件、`SceneCardsPanel.tsx/.module.css`，移除 `registry.ts` 的 `WebPanel`/`WEB_PANELS`/`browserPanels` 与 `scene-cards` 条目、`PluginSticker` 两个图标、`PluginSettings.tsx` 的 `browserPanels` 调用、`docs/plugin-authoring.md` §7.2 段落。
+- 冷存位置 `E:/Codes/_tmp/20261227-xder-cold/`：`fish-room/`、`SceneCardsPanel.tsx/.module.css`、`RESTORE.md`（回装步骤与验收脚本）、`removed-snippets.txt`（摘除代码原文）。原提交 `74e2469`/`6f62d94` 仍在历史中，可 `git show` 取回。
+- 回归（原 4311，非 GET 全拦截）：`matrix-final.mjs` 320/375/430/844/1280 六档全过，插件数 6、无「本地」行、无未拦截写请求、无页面异常。`git grep` 确认无残留引用。
+- 从此本条之前的「小屋/场景笺已完成」记录只作历史，当前代码库里没有这两个功能。若用户要求回装，按 RESTORE.md 操作并复跑 `E:/Codes/_tmp/20261227-xder-room/room.mjs`、`room-recovery.mjs`、`E:/Codes/_tmp/20261227-xder-accept/scene-final.mjs`。
+
 ## 最新进度 · 2026-12-27 07:40 +08:00 · 用户已回来接管，小屋已提交
 - 用户 07:32 回来接管。核对：**夜间没有接续会话真正跑起来**（`schedule_list(active:true)` 为空、git 停在 `745da52`），00:52 之后无新增工作、无不明提交。
 - 本轮增量：海边小屋 `74e2469`（证据见上）。读数 99,911 / 1,000,000（模型已换成 Deepseek V4.1 Flash Gz），未触及 170k/200k 红线。
