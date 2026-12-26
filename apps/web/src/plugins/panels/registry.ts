@@ -94,11 +94,6 @@ export const PLUGIN_PANELS: Record<string, ComponentType<PluginPanelProps>> = {
     exportName: "PortraitSettings",
     load: () => import("../live2d/PortraitSettings"),
   }),
-  "scene-cards": lazyPanel({
-    name: "双人场景笺",
-    exportName: "SceneCardsPanel",
-    load: () => import("./SceneCardsPanel"),
-  }),
 };
 
 type PluginPanelBoundaryProps = {
