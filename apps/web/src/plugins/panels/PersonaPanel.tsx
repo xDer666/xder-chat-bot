@@ -1,55 +1,14 @@
-import {
-  Alert,
-  Badge,
-  Button,
-  Modal,
-  Progress,
-  Select,
-  Skeleton,
-  Switch,
-  Textarea,
-} from "@mantine/core";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiPrefix } from "@xder/contracts";
-import { useEffect, useState } from "react";
+import { Alert, Select, Switch } from "@mantine/core";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRef } from "react";
 import { pluginApi, pluginCatalogKey } from "../api";
-import styles from "./PersonaPanel.module.css";
+import { QPanelFormActions, usePanelConfigDraft } from "../../ui/PanelPrimitives";
+import { PERSONA_KEYS as CONFIG_KEYS } from "./panelFields";
 import ui from "./Panel.module.css";
+import styles from "./PersonaPanel.module.css";
+import type { PluginPanelProps } from "./registry";
 
-/**
- * 迭代人格（iterative-persona）插件专属设置面板。
- *
- * 只用既有接口，不新增后端能力：
- *   GET  /api/v1/characters/:cid/plugins
- *        目录条目里的 config 与 diagnostics；diagnostics 由插件自身
- *        Diagnostics() 上报：人格正文、字数、字数上限、版本、更新时间、
- *        累计修改次数、最近 40 条修改记录和已挂载工具。
- *   GET  /api/v1/characters/:cid/system-prompts   宿主核心提示词与分条规则
- *   PUT  /api/v1/characters/:cid/system-prompts   保存上面那两段
- *   PUT  /api/v1/characters/:cid/plugins/iterative-persona/config
- *   PUT  /api/v1/characters/:cid/plugins/iterative-persona/enabled
- *
- * 插件没有读写人格正文的 HTTP 接口：正文只由模型通过 iterative_persona_edit
- * 工具写入，所以这里只读展示，也没有历史版本正文与回滚接口。
- */
-
-export type PersonaPanelProps = {
-  characterId: string;
-  /**
-   * 宿主传入的插件清单条目。除 id 外一律按可选处理：registry 里无论用哪一份
-   * PluginEntry 定义，条目都能赋给这个面板。
-   */
-  entry: {
-    id: string;
-    name?: string;
-    installed?: boolean;
-    enabled?: boolean;
-    state?: string;
-    error?: string;
-    config?: Record<string, unknown>;
-    diagnostics?: unknown;
-  };
-};
+export type PersonaPanelProps = PluginPanelProps;
 
 type PersonaEdit = { at: string; action: string; chars: number; version: number };
 
@@ -91,11 +50,11 @@ function formatClock(value?: string): string {
 function actionLabel(action: string): string {
   if (action === "replace") return "整段改写";
   if (action === "append") return "追加新认识";
-  if (action === "clear") return "清空重写";
+  if (action === "clear") return "清空";
   return action ? action : "修改";
 }
 
-/** 插件自报的运行快照；每个字段都先校验再用，后端换形状也不会让面板崩掉。 */
+// 正文只由人物自己修改，面板读取宿主目录里的快照，不单独请求。
 function readPersona(diagnostics: unknown): PersonaRead | null {
   const root = asRecord(diagnostics);
   if (!root) return null;
@@ -115,9 +74,6 @@ function readPersona(diagnostics: unknown): PersonaRead | null {
       });
     }
   }
-  const tools = Array.isArray(root.tools)
-    ? root.tools.filter((tool): tool is string => typeof tool === "string")
-    : [];
   return {
     active: root.active === true,
     enabled: root.enabled !== false,
@@ -126,10 +82,10 @@ function readPersona(diagnostics: unknown): PersonaRead | null {
     chars: asCount(persona.chars) ?? runeCount(content),
     version: asCount(persona.version) ?? 0,
     updatedAt: asText(persona.updatedAt),
-    totalEdits: asCount(root.totalEdits) ?? 0,
+    totalEdits: asCount(root.totalEdits) ?? recent.length,
     maxChars: asCount(root.maxChars) ?? 6000,
-    recent,
-    toolAttached: tools.length > 0,
+    recent: recent.reverse(),
+    toolAttached: Array.isArray(root.tools) && root.tools.includes("iterative_persona_edit"),
   };
 }
 
@@ -146,676 +102,161 @@ function readConfig(config: Record<string, unknown> | undefined): ConfigDraft {
   };
 }
 
-const LOG_LEVELS = [
-  { value: "debug", label: "调试" },
-  { value: "info", label: "信息" },
-  { value: "warn", label: "警告" },
-  { value: "error", label: "错误" },
-];
-
-type HostPrompts = {
-  corePrompt: string;
-  bubblePrompt: string;
-  defaults: { corePrompt: string; bubblePrompt: string };
-  customized: boolean;
-  updatedAt: string;
-  maxCoreChars: number;
-  maxBubbleChars: number;
-};
-
-const hostPromptsKey = (characterId: string) =>
-  ["character-host-prompts", characterId] as const;
-
-function readHostPrompts(value: unknown): HostPrompts | null {
-  const root = asRecord(value);
-  if (!root) return null;
-  const defaults = asRecord(root.defaults);
-  if (!defaults) return null;
-  if (typeof root.corePrompt !== "string") return null;
-  if (typeof root.bubblePrompt !== "string") return null;
-  if (typeof defaults.corePrompt !== "string") return null;
-  if (typeof defaults.bubblePrompt !== "string") return null;
-  return {
-    corePrompt: root.corePrompt,
-    bubblePrompt: root.bubblePrompt,
-    defaults: {
-      corePrompt: defaults.corePrompt,
-      bubblePrompt: defaults.bubblePrompt,
-    },
-    customized: root.customized === true,
-    updatedAt: asText(root.updatedAt),
-    maxCoreChars: asCount(root.maxCoreChars) ?? 8000,
-    maxBubbleChars: asCount(root.maxBubbleChars) ?? 4000,
-  };
-}
-
-/** 宿主系统提示词：GET 读取、PUT 保存，路径里的人物就是面板拿到的人物。 */
-async function hostPromptsRequest(
-  characterId: string,
-  init?: RequestInit,
-): Promise<HostPrompts> {
-  let response: Response;
-  try {
-    response = await fetch(
-      `${apiPrefix}/characters/${encodeURIComponent(characterId)}/system-prompts`,
-      { cache: "no-store", redirect: "error", ...init },
-    );
-  } catch (error) {
-    if (init?.signal?.aborted) throw error;
-    throw new Error("无法连接本地服务，请检查服务是否已启动。");
-  }
-  const value: unknown = await response.json().catch(() => undefined);
-  if (!response.ok) {
-    const body = asRecord(value);
-    const detail = body ? asText(body.error) : "";
-    if (detail) {
-      throw new Error(response.status === 400 ? `输入有误：${detail}` : detail);
-    }
-    throw new Error(`请求系统提示词失败（${response.status}）。`);
-  }
-  const parsed = readHostPrompts(value);
-  if (!parsed) throw new Error("服务返回了无法识别的系统提示词数据。");
-  return parsed;
-}
-
-const clampPercent = (part: number, whole: number) =>
-  whole > 0 ? Math.min(100, Math.max(0, Math.round((part / whole) * 100))) : 0;
-
-function Stat({
-  label,
-  value,
-  hint,
-  tone,
-}: {
-  label: string;
-  value: string;
-  hint: string;
-  tone?: "ok" | "warn";
-}) {
+function PersonaDocument({ persona }: { persona: PersonaRead }) {
+  const inUse = persona.active && persona.enabled;
   return (
-    <div className={ui.stat}>
-      <span>{label}</span>
-      <strong data-tone={tone}>{value}</strong>
-      <small>{hint}</small>
-    </div>
+    <section className={ui.section} aria-label="当前迭代人格">
+      <div className={ui.head}>
+        <h3>当前迭代人格</h3>
+        <span className={ui.count}>
+          {persona.chars} / {persona.maxChars} 字
+        </span>
+      </div>
+      {!inUse ? (
+        <p className={ui.note}>目前不会在对话中使用或改写这份内容。</p>
+      ) : !persona.allowSelfEdit ? (
+        <p className={ui.note}>她会在对话中使用这份内容，但不能改写。</p>
+      ) : !persona.toolAttached ? (
+        <p className={ui.note} data-tone="error">
+          已允许自我编辑，但编辑工具暂时不可用。
+        </p>
+      ) : null}
+      {persona.content ? (
+        <pre className={styles.document}>{persona.content}</pre>
+      ) : (
+        <p className={ui.note}>她还没有写下自己的想法。</p>
+      )}
+      <details className={ui.details}>
+        <summary>修改记录 · 共 {persona.totalEdits} 次</summary>
+        <p className={ui.note}>
+          当前版本 v{persona.version}
+          {persona.updatedAt && ` · 更新于 ${formatClock(persona.updatedAt)}`}
+        </p>
+        {persona.recent.length > 0 ? (
+          <>
+            <ol className={`${ui.records} ${styles.history}`} aria-label="迭代人格修改记录">
+              {persona.recent.map((record, index) => (
+                <li key={`${record.version}-${record.at}-${index}`} className={ui.inline}>
+                  <time dateTime={record.at}>{formatClock(record.at)}</time>
+                  <span>{actionLabel(record.action)}</span>
+                  <span>v{record.version} · {record.chars} 字</span>
+                </li>
+              ))}
+            </ol>
+            <p className={ui.note}>只记录修改信息，不保留旧版正文。</p>
+          </>
+        ) : (
+          <p className={ui.note}>暂无修改记录。</p>
+        )}
+      </details>
+    </section>
   );
 }
 
 export function PersonaPanel({ characterId, entry }: PersonaPanelProps) {
   const queryClient = useQueryClient();
-  const catalog = useQuery({
-    queryKey: pluginCatalogKey(characterId),
-    queryFn: ({ signal }) => pluginApi.catalog(characterId, signal),
-    // 她可能在聊天里刚刚改写了自己，面板打开期间保持新鲜。
-    refetchInterval: 15_000,
-  });
-  const prompts = useQuery({
-    queryKey: hostPromptsKey(characterId),
-    queryFn: ({ signal }) => hostPromptsRequest(characterId, { signal }),
-    staleTime: 30_000,
-  });
-
-  const plugin = catalog.data?.plugins.find((item) => item.id === entry.id);
-  const source = plugin ?? entry;
-  const installed = source.installed !== false;
-  const enabled = source.enabled !== false;
-  const state = source.state ?? "available";
-  const startError = source.error ?? "";
-  const base = readConfig(source.config);
-  const persona = readPersona(source.diagnostics);
-
-  const [draft, setDraft] = useState<ConfigDraft | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-
-  const current = draft ?? base;
-  const dirty =
-    draft !== null &&
-    (draft.enabled !== base.enabled ||
-      draft.allowSelfEdit !== base.allowSelfEdit ||
-      draft.logLevel !== base.logLevel);
-  const update = (patch: Partial<ConfigDraft>) => {
-    setDraft({
-      enabled: current.enabled,
-      allowSelfEdit: current.allowSelfEdit,
-      logLevel: current.logLevel,
-      ...patch,
-    });
-  };
-
-  const saveConfig = useMutation({
-    mutationFn: (next: ConfigDraft) =>
-      pluginApi.updateConfig(
-        entry.id,
-        {
-          enabled: next.enabled,
-          allowSelfEdit: next.allowSelfEdit,
-          logLevel: next.logLevel,
-        },
-        characterId,
-      ),
-    onSuccess: (data) => {
-      queryClient.setQueryData(pluginCatalogKey(characterId), data);
-      setDraft(null);
+  const submitting = useRef(false);
+  const saved = readConfig(entry.config);
+  const form = usePanelConfigDraft(saved, CONFIG_KEYS);
+  const { current, changes, dirty } = form;
+  const logLevel = entry.configSchema.find((field) => field.key === "logLevel");
+  const persona = readPersona(entry.diagnostics);
+  const save = useMutation({
+    mutationFn: (patch: Partial<ConfigDraft>) =>
+      pluginApi.updateConfig(entry.id, patch, characterId),
+    onSuccess: async (catalog) => {
+      const queryKey = pluginCatalogKey(catalog.characterId);
+      // 先停掉保存前发出的目录读取，避免旧快照覆盖保存回执。
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData(queryKey, catalog);
+      form.undo();
     },
-  });
-  const toggleEnabled = useMutation({
-    mutationFn: (next: boolean) => pluginApi.setEnabled(entry.id, next, characterId),
-    onSuccess: (data) => {
-      queryClient.setQueryData(pluginCatalogKey(characterId), data);
+    onSettled: () => {
+      submitting.current = false;
     },
   });
 
-  const iterating = persona !== null && persona.active && persona.enabled;
-  const statusLabel = !installed
-    ? "未安装"
-    : !enabled
-      ? "已停用"
-      : state === "error"
-        ? "启动失败"
-        : persona === null
-          ? "未就绪"
-          : iterating
-            ? "迭代中"
-            : "已关闭";
-  const statusColor =
-    statusLabel === "迭代中"
-      ? "gray"
-      : statusLabel === "启动失败"
-        ? "red"
-        : statusLabel === "未安装" || statusLabel === "已停用"
-          ? "gray"
-          : "yellow";
-
-  async function refresh() {
-    setRefreshing(true);
-    try {
-      await Promise.all([catalog.refetch(), prompts.refetch()]);
-    } finally {
-      setRefreshing(false);
-    }
+  function update(values: Partial<ConfigDraft>) {
+    save.reset();
+    form.update(values);
   }
 
-  const recent = persona ? [...persona.recent].reverse() : [];
+  function restoreDefaults() {
+    const defaults = Object.fromEntries(
+      entry.configSchema.map((field) => [field.key, field.default]),
+    );
+    form.restoreDefaults(readConfig(defaults));
+  }
+
+  function submit() {
+    if (!dirty || submitting.current || save.isPending) return;
+    submitting.current = true;
+    save.mutate(changes);
+  }
 
   return (
     <div className={ui.panel}>
-      <header className={ui.head}>
-        <h3>她写下的迭代人格</h3>
-        <div className={ui.inline}>
-          <Badge variant="light" color={statusColor}>
-            {statusLabel}
-          </Badge>
-          <Button
-            size="xs"
-            variant="default"
-            loading={refreshing}
-            onClick={() => void refresh()}
-          >
-            刷新
-          </Button>
-        </div>
-      </header>
-
-      {catalog.isError && (
-        <Alert color="red" title="插件清单读取失败" role="alert">
-          {catalog.error?.message ?? "无法读取插件数据。"}
-        </Alert>
-      )}
-
-      {catalog.isPending && persona === null ? (
-        <div className={ui.stack} role="status" aria-live="polite">
-          <p className={ui.note}>正在读取迭代人格…</p>
-          <Skeleton height={96} radius="md" />
-          <Skeleton height={140} radius="md" />
-        </div>
-      ) : !installed ? (
-        <Alert color="gray" title="这个插件还没有安装到当前人物">
-          安装后会为当前人物单独创建迭代人格、配置与日志。
-        </Alert>
-      ) : !enabled ? (
-        <section className={ui.section}>
-          <Alert color="yellow" title="插件已停用">
-            停用后不再把人格带入对话，文档仍保存在人物插件目录。
-          </Alert>
-          {toggleEnabled.isError && (
-            <Alert color="red" title="启用失败" role="alert">
-              {toggleEnabled.error.message}
-            </Alert>
-          )}
-          <div className={ui.actions}>
-            <Button
-              size="sm"
-              loading={toggleEnabled.isPending}
-              onClick={() => toggleEnabled.mutate(true)}
-            >
-              启用插件
-            </Button>
-          </div>
-        </section>
-      ) : state === "error" ? (
-        <Alert color="red" title="插件启动失败">
-          {startError || "插件没能启动，读不到她的迭代人格。"}
-        </Alert>
-      ) : persona === null ? (
-        <Alert color="yellow" title="还没读到她的迭代人格">
-          插件未上报人格数据，请刷新重试。
-        </Alert>
-      ) : (
-        <>
-          <div className={ui.stats}>
-            <Stat
-              label="自迭代状态"
-              value={iterating ? "迭代中" : "已关闭"}
-              tone={iterating ? "ok" : "warn"}
-              hint={
-                iterating
-                  ? "每轮对话都会携带这份文档"
-                  : "总开关关闭时既不携带也不提供编辑工具"
-              }
-            />
-            <Stat
-              label="当前版本"
-              value={`v${persona.version}`}
-              hint={`最近修改 ${formatClock(persona.updatedAt)}`}
-            />
-            <Stat
-              label="人格字数"
-              value={`${persona.chars} / ${persona.maxChars}`}
-              hint="超出上限会拒绝写入，不截断"
-            />
-            <Stat
-              label="模型自我编辑"
-              value={persona.allowSelfEdit ? "可以改写" : "只读"}
-              tone={persona.allowSelfEdit ? undefined : "warn"}
-              hint={
-                persona.allowSelfEdit
-                  ? persona.toolAttached
-                    ? "已挂载 iterative_persona_edit"
-                    : "配置允许，但工具没有挂载"
-                  : "工具未挂载，她只能遵循现有内容"
-              }
-            />
-          </div>
-          <Progress
-            color="var(--chat-secondary)"
-            size="sm"
-            radius="xl"
-            value={clampPercent(persona.chars, persona.maxChars)}
-            aria-label="迭代人格字数占用"
+      <section className={ui.section} aria-label="迭代人格设置" aria-busy={save.isPending}>
+        <div className={ui.switches}>
+          <Switch
+            labelPosition="left"
+            label="启用迭代人格"
+            description="对话时带上她写的自我描述，关闭后保留正文。"
+            checked={current.enabled}
+            disabled={save.isPending}
+            onChange={(event) => update({ enabled: event.currentTarget.checked })}
           />
-
-          {!iterating && (
-            <Alert color="yellow" title="迭代人格总开关已关闭">
-              现在不会把这份文档带进对话，也不会给她编辑工具。文档本身还在，重新打开开关就能继续用。
-              <Button
-                mt="sm"
-                size="xs"
-                variant="default"
-                loading={saveConfig.isPending}
-                onClick={() => saveConfig.mutate({ ...current, enabled: true })}
-              >
-                现在启用
-              </Button>
-            </Alert>
-          )}
-
-          <section className={ui.section}>
-            <div className={ui.head}>
-              <div className={ui.heading}>
-                <h3>当前迭代人格</h3>
-                <p>
-                  {`v${persona.version} · ${persona.chars} / ${persona.maxChars} 字 · ${formatClock(persona.updatedAt)}`}
-                </p>
-              </div>
-            </div>
-            {persona.content ? (
-              <pre className={styles.document}>{persona.content}</pre>
-            ) : (
-              <p className={ui.note}>
-                她还没有写下内容，是否记录和何时修改由她决定。
-              </p>
-            )}
-            <p className={ui.note}>
-              仅她能通过 iterative_persona_edit 改写。人格不记录思考过程，也不能授予工具、扩展权限或覆盖安全约束。
-            </p>
-          </section>
-
-          <section className={ui.section}>
-            <div className={ui.head}>
-              <div className={ui.heading}>
-                <h3>迭代记录</h3>
-                <p>
-                  {`累计修改 ${persona.totalEdits} 次。仅记录时间、方式、字数与版本，不保留历史正文，不支持回滚。`}
-                </p>
-              </div>
-            </div>
-            {recent.length > 0 ? (
-              <ol className={`${ui.records} ${styles.history}`} aria-label="迭代人格修改记录">
-                {recent.map((record, index) => (
-                  <li key={`${record.version}-${record.at}-${index}`} className={ui.inline}>
-                    <time>{formatClock(record.at)}</time>
-                    <Badge size="sm" variant="light" color="gray">
-                      {actionLabel(record.action)}
-                    </Badge>
-                    <span>{`v${record.version} · ${record.chars} 字`}</span>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p className={ui.note}>她还没有修改过自己的迭代人格。</p>
-            )}
-          </section>
-
-          <section className={ui.section}>
-            <div className={ui.head}>
-              <div className={ui.heading}>
-                <h3>插件开关</h3>
-                <p>
-                  保存后重新加载插件，既有文档不会被删除。
-                </p>
-              </div>
-              <span className={ui.note}>
-                {dirty ? "有未保存修改" : "保存后立即生效"}
-              </span>
-            </div>
-            <div className={ui.switches}>
-              <Switch
-                labelPosition="left"
-                checked={current.enabled}
-                onChange={(event) =>
-                  update({ enabled: event.currentTarget.checked })
-                }
-                label="启用迭代人格"
-                description="关闭后保留文档，但不再带入对话，也不提供编辑工具。"
-              />
-              <Switch
-                checked={current.allowSelfEdit}
-                labelPosition="left"
-                onChange={(event) =>
-                  update({ allowSelfEdit: event.currentTarget.checked })
-                }
-                label="允许模型自我编辑"
-                description="关闭后仍携带当前文档，但模型不能改写。"
-              />
-              <Select
-                label="日志级别"
-                description="仅影响插件日志的详细程度。"
-                data={LOG_LEVELS}
-                value={current.logLevel}
-                allowDeselect={false}
-                onChange={(value) => update({ logLevel: value ?? "info" })}
-              />
-            </div>
-            {saveConfig.isError && (
-              <Alert color="red" title="保存失败" role="alert">
-                {saveConfig.error.message}
-              </Alert>
-            )}
-            <div className={ui.actions}>
-              <Button
-                variant="default"
-                size="sm"
-                disabled={!dirty || saveConfig.isPending}
-                onClick={() => setDraft(null)}
-              >
-                放弃修改
-              </Button>
-              <Button
-                size="sm"
-                loading={saveConfig.isPending}
-                disabled={!dirty || saveConfig.isPending}
-                onClick={() => saveConfig.mutate(current)}
-              >
-                保存开关
-              </Button>
-            </div>
-          </section>
-        </>
-      )}
-
-      <section className={ui.section}>
-        <div className={ui.head}>
-          <div className={ui.heading}>
-            <h3>宿主提示词（不属于本插件）</h3>
-            <p>
-              与「基础对话」共用当前人物的提示词，独立于迭代人格。
-            </p>
-          </div>
-          <Button size="xs" variant="default" onClick={() => setEditing(true)}>
-            编辑
-          </Button>
+          <Switch
+            labelPosition="left"
+            label="允许模型自我编辑"
+            description="她可以补充、改写或清空自己的描述。"
+            checked={current.allowSelfEdit}
+            disabled={save.isPending}
+            onChange={(event) => update({ allowSelfEdit: event.currentTarget.checked })}
+          />
         </div>
-        {prompts.isPending ? (
-          <Skeleton height={72} radius="md" />
-        ) : prompts.isError ? (
-          <Alert color="red" title="读取失败" role="alert">
-            {prompts.error.message}
+        <details className={ui.details}>
+          <summary>日志设置</summary>
+          <Select
+            label="日志级别"
+            data={logLevel?.options}
+            value={current.logLevel}
+            allowDeselect={false}
+            disabled={save.isPending}
+            onChange={(value) => {
+              if (value) update({ logLevel: value });
+            }}
+          />
+        </details>
+        {save.isError && (
+          <Alert color="red" title="保存失败" role="alert">
+            {save.error.message}
           </Alert>
-        ) : prompts.data ? (
-          <>
-            <details className={ui.details}>
-              <summary>
-                {`核心系统提示词 · ${runeCount(prompts.data.corePrompt)} / ${prompts.data.maxCoreChars} 字`}
-                {prompts.data.customized ? " · 已自定义" : " · 默认文案"}
-              </summary>
-              <pre>
-                {prompts.data.corePrompt || "（已清空，这一层不会发送。）"}
-              </pre>
-            </details>
-            <details className={ui.details}>
-              <summary>
-                {`多条文字气泡的分条规则 · ${runeCount(prompts.data.bubblePrompt)} / ${prompts.data.maxBubbleChars} 字`}
-              </summary>
-              <pre>
-                {prompts.data.bubblePrompt || "（已清空，这一段不会发送。）"}
-              </pre>
-            </details>
-            <p className={ui.note}>
-              顺序：核心提示词、记忆与上下文摘要、历史对话、本轮系统指引。系统指引包含分条规则与按顺序排列的插件提示（迭代人格顺序为 60）。这里只能分段查看。
-            </p>
-          </>
-        ) : null}
+        )}
+        <QPanelFormActions
+          dirty={dirty}
+          pending={save.isPending}
+          status={
+            save.isPending
+              ? "正在保存…"
+              : dirty
+                ? "有未保存的修改"
+                : save.isSuccess && "已保存"
+          }
+          onRestoreDefaults={restoreDefaults}
+          onUndo={() => update(saved)}
+          onSave={submit}
+        />
       </section>
-
-      <HostPromptEditor
-        characterId={characterId}
-        opened={editing}
-        onClose={() => setEditing(false)}
-      />
+      {persona ? (
+        <PersonaDocument persona={persona} />
+      ) : entry.enabled && entry.state !== "error" ? (
+        <p className={ui.note}>暂时读不到她的迭代人格，请刷新后重试。</p>
+      ) : (
+        <p className={ui.note}>插件未运行，设置会在启动后生效。</p>
+      )}
     </div>
   );
 }
 
-/** 宿主提示词编辑器：与基础对话面板使用同一份内容、同一个接口。 */
-function HostPromptEditor({
-  characterId,
-  opened,
-  onClose,
-}: {
-  characterId: string;
-  opened: boolean;
-  onClose: () => void;
-}) {
-  const queryClient = useQueryClient();
-  const prompts = useQuery({
-    queryKey: hostPromptsKey(characterId),
-    queryFn: ({ signal }) => hostPromptsRequest(characterId, { signal }),
-    staleTime: 30_000,
-    enabled: opened,
-  });
-  const [core, setCore] = useState<string | null>(null);
-  const [bubble, setBubble] = useState<string | null>(null);
-  const [status, setStatus] = useState<{
-    tone: "info" | "saved";
-    text: string;
-  } | null>(null);
-  const data = prompts.data;
-  const coreValue = core ?? data?.corePrompt ?? "";
-  const bubbleValue = bubble ?? data?.bubblePrompt ?? "";
-  const save = useMutation({
-    mutationFn: (next: { corePrompt: string; bubblePrompt: string }) =>
-      hostPromptsRequest(characterId, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(next),
-      }),
-    onSuccess: (saved) => {
-      queryClient.setQueryData(hostPromptsKey(characterId), saved);
-      setCore(null);
-      setBubble(null);
-      setStatus({
-        tone: "saved",
-        text: saved.customized
-          ? "已保存，下一次回复起使用你的提示词。"
-          : "已保存为默认文案，下一次回复起生效。",
-      });
-    },
-  });
-  useEffect(() => {
-    if (opened) return;
-    setCore(null);
-    setBubble(null);
-    setStatus(null);
-    save.reset();
-  }, [opened]);
-
-  const coreChars = runeCount(coreValue);
-  const bubbleChars = runeCount(bubbleValue);
-  const coreOver = data !== undefined && coreChars > data.maxCoreChars;
-  const bubbleOver = data !== undefined && bubbleChars > data.maxBubbleChars;
-  const dirty =
-    data !== undefined &&
-    (coreValue !== data.corePrompt || bubbleValue !== data.bubblePrompt);
-  const blocked = coreOver || bubbleOver || !dirty || save.isPending;
-
-  function restoreDefaults() {
-    if (!data) return;
-    setCore(data.defaults.corePrompt);
-    setBubble(data.defaults.bubblePrompt);
-    setStatus({ tone: "info", text: "已填入默认文案；保存后生效。" });
-  }
-
-  return (
-    <Modal
-      opened={opened}
-      onClose={() => {
-        if (!save.isPending) onClose();
-      }}
-      title="编辑宿主提示词"
-      centered
-      size="lg"
-      closeOnClickOutside={!dirty}
-      closeOnEscape={!save.isPending}
-    >
-      <div className={ui.panel}>
-        <p className={ui.note}>
-          仅对当前人物生效，与「基础对话」同步。回复 JSON、语音朗读、工具和安全协议自动附加。
-        </p>
-        {prompts.isPending ? (
-          <p className={ui.note}>正在读取系统提示词…</p>
-        ) : prompts.isError ? (
-          <Alert color="red" title="读取失败" role="alert">
-            {prompts.error.message}
-            <Button
-              mt="sm"
-              size="xs"
-              variant="default"
-              onClick={() => void prompts.refetch()}
-            >
-              重试
-            </Button>
-          </Alert>
-        ) : data ? (
-          <>
-            <div className={ui.field}>
-              <div className={ui.head}>
-                <strong>核心系统提示词</strong>
-                <span className={ui.count} data-over={coreOver || undefined}>
-                  {`${coreChars} / ${data.maxCoreChars}`}
-                </span>
-              </div>
-              <p className={ui.note}>
-                每轮最先发送，留空则跳过，不影响迭代人格。
-              </p>
-              <Textarea
-                aria-label="核心系统提示词"
-                value={coreValue}
-                onChange={(event) => {
-                  setCore(event.currentTarget.value);
-                  setStatus(null);
-                  if (save.isError) save.reset();
-                }}
-                autosize
-                minRows={3}
-              />
-            </div>
-            <div className={ui.field}>
-              <div className={ui.head}>
-                <strong>多条文字气泡的分条规则</strong>
-                <span
-                  className={ui.count}
-                  data-over={bubbleOver || undefined}
-                >
-                  {`${bubbleChars} / ${data.maxBubbleChars}`}
-                </span>
-              </div>
-              <p className={ui.note}>
-                说明何时用双竖线分条。留空则不发送，程序仍只识别顶层 || 或 ｜｜。
-              </p>
-              <Textarea
-                aria-label="多条文字气泡的分条规则"
-                value={bubbleValue}
-                onChange={(event) => {
-                  setBubble(event.currentTarget.value);
-                  setStatus(null);
-                  if (save.isError) save.reset();
-                }}
-                autosize
-                minRows={3}
-              />
-            </div>
-            {save.isError && (
-              <Alert color="red" title="保存失败" role="alert">
-                {save.error.message}
-              </Alert>
-            )}
-            {status && (
-              <p className={ui.note} data-tone={status.tone} role="status">
-                {status.text}
-              </p>
-            )}
-            {(coreOver || bubbleOver) && (
-              <p className={ui.note} data-tone="error" role="alert">
-                内容超过字数上限，请精简后再保存；不会截断也不会提交。
-              </p>
-            )}
-            <div className={ui.actions}>
-              <Button
-                variant="default"
-                size="sm"
-                disabled={save.isPending}
-                onClick={restoreDefaults}
-              >
-                恢复默认
-              </Button>
-              <Button
-                size="sm"
-                loading={save.isPending}
-                disabled={blocked}
-                onClick={() =>
-                  save.mutate({ corePrompt: coreValue, bubblePrompt: bubbleValue })
-                }
-              >
-                保存并应用
-              </Button>
-            </div>
-          </>
-        ) : null}
-      </div>
-    </Modal>
-  );
-}
-
-/** 面板同时提供默认导出，宿主用命名导入或默认导入都能接上。 */
 export default PersonaPanel;

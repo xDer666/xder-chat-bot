@@ -5,6 +5,7 @@ import {
   Radio,
   Select,
   Skeleton,
+  Tabs,
   Textarea,
   TextInput,
 } from "@mantine/core";
@@ -157,7 +158,17 @@ const modeLabels = { mock: "演示模式", openai: "OpenAI 兼容模型" } as co
 
 export type CoreChatPanelProps = { characterId: string; entry: PluginEntry };
 
+type CoreTask = "model" | "prompts" | "context";
+
+const coreTasks: ReadonlyArray<{ id: CoreTask; label: string; hint: string }> = [
+  { id: "model", label: "模型", hint: "连接与启用" },
+  { id: "prompts", label: "人物提示词", hint: "核心与分条" },
+  { id: "context", label: "会话上下文", hint: "窗口与压缩" },
+];
+
 export function CoreChatPanel({ characterId, entry }: CoreChatPanelProps) {
+  const [task, setTask] = useState<CoreTask>("model");
+
   return (
     <div className={ui.panel}>
       {entry.installed === false && (
@@ -166,9 +177,39 @@ export function CoreChatPanel({ characterId, entry }: CoreChatPanelProps) {
         </Alert>
       )}
 
-      <ModelAccessSection characterId={characterId} />
-      <PromptsSection characterId={characterId} />
-      <ContextWindowSection characterId={characterId} />
+      <Tabs
+        unstyled
+        className={ui.stack}
+        value={task}
+        onChange={(value) => {
+          if (value) setTask(value as CoreTask);
+        }}
+      >
+        <Tabs.List className={styles.taskSwitcher} aria-label="基础对话设置任务">
+          {coreTasks.map((item) => (
+            <Tabs.Tab
+              key={item.id}
+              value={item.id}
+              aria-label={item.label}
+              className={styles.taskTab}
+            >
+              <span className={styles.taskTabLabel}>{item.label}</span>
+              <span className={styles.taskTabHint}>{item.hint}</span>
+            </Tabs.Tab>
+          ))}
+        </Tabs.List>
+        <div>
+          <Tabs.Panel value="model" className={styles.taskPanel}>
+            <ModelAccessSection characterId={characterId} />
+          </Tabs.Panel>
+          <Tabs.Panel value="prompts" className={styles.taskPanel}>
+            <PromptsSection characterId={characterId} active={task === "prompts"} />
+          </Tabs.Panel>
+          <Tabs.Panel value="context" className={styles.taskPanel}>
+            <ContextWindowSection characterId={characterId} active={task === "context"} />
+          </Tabs.Panel>
+        </div>
+      </Tabs>
     </div>
   );
 }
@@ -298,6 +339,8 @@ function ModelAccessForm({
   const canSave = phase !== "saved" && !needsTest;
   const isFailure = phase === "testFailed" || phase === "saveFailed";
   const isSuccess = phase === "tested" || phase === "saved";
+  const showSave =
+    real || mode !== active.mode || phase !== "editing";
   const message =
     modelMessages[phase] ||
     (real
@@ -317,7 +360,10 @@ function ModelAccessForm({
   async function submit(action: "test" | "save") {
     if (operation.current || busy) return;
     if (action === "test" && !real) return;
-    if (action === "save" && (!canSave || (real && !tested.current))) return;
+    if (
+      action === "save" &&
+      (!showSave || !canSave || (real && !tested.current))
+    ) return;
     if (!form.current?.reportValidity()) return;
 
     const controller = new AbortController();
@@ -472,16 +518,18 @@ function ModelAccessForm({
         </div>
       )}
 
-      <p className={ui.note}>
-        配置和 API Key 保存在本机数据库，重启后仍生效。真实模型会收到当前会话上下文。
-      </p>
+      {real && (
+        <p className={ui.note}>
+          配置和 API Key 保存在本机数据库，重启后仍生效。
+        </p>
+      )}
       <p
         className={styles.feedback}
         data-tone={isFailure ? "error" : isSuccess ? "success" : undefined}
         aria-live="polite"
         aria-atomic="true"
       >
-        {message}
+        {(real || phase !== "editing") && message}
       </p>
       <div className={ui.actions} aria-busy={busy}>
         {real && (
@@ -496,26 +544,32 @@ function ModelAccessForm({
             测试连接
           </Button>
         )}
-        <Button
-          type="submit"
-          size="sm"
-          disabled={
-            phase !== "saving" && phase !== "saved" && (busy || needsTest)
-          }
-          aria-disabled={phase === "saving" || phase === "saved"}
-        >
-          保存并启用
-        </Button>
+        {showSave && (
+          <Button
+            type="submit"
+            size="sm"
+            disabled={
+              phase !== "saving" && phase !== "saved" && (busy || needsTest)
+            }
+            aria-disabled={phase === "saving" || phase === "saved"}
+          >
+            保存并启用
+          </Button>
+        )}
       </div>
     </form>
   );
 }
 
 /** 人物级：核心系统提示词 + 分条规则，接口与校验沿用系统的 system-prompts。 */
-function PromptsSection({ characterId }: { characterId: string }) {
+type DeferredSectionProps = { characterId: string; active: boolean };
+
+/** 保留隐藏任务的编辑草稿，但只在打开任务时读取其数据。 */
+function PromptsSection({ characterId, active }: DeferredSectionProps) {
   const queryClient = useQueryClient();
   const prompts = useQuery({
     queryKey: promptsKey(characterId),
+    enabled: active,
     queryFn: ({ signal }) => systemPromptsApi.get(signal, characterId),
     staleTime: 30_000,
   });
@@ -696,11 +750,12 @@ function PromptsSection({ characterId }: { characterId: string }) {
 }
 
 /** 会话级：上下文窗口。默认对准当前打开的会话，拿不到会话时只给说明与只读回退。 */
-function ContextWindowSection({ characterId }: { characterId: string }) {
+function ContextWindowSection({ characterId, active }: DeferredSectionProps) {
   const match = useMatch(`${companionHref}/sessions/:sessionId`);
   const currentSessionId = match?.params.sessionId ?? null;
   const sessions = useQuery({
     queryKey: sessionsKey(characterId),
+    enabled: active,
     queryFn: ({ signal }) => listSessions(characterId, signal),
     staleTime: 15_000,
   });
@@ -722,7 +777,7 @@ function ContextWindowSection({ characterId }: { characterId: string }) {
     queryKey: sessionSettingsKey(characterId, chosen ?? "none"),
     queryFn: ({ signal }) =>
       readSessionSettings(characterId, chosen ?? "", signal),
-    enabled: chosen !== null,
+    enabled: active && chosen !== null,
     staleTime: 0,
   });
 

@@ -11,55 +11,36 @@ import {
   TextInput,
   useComputedColorScheme,
 } from "@mantine/core";
-import { useReducedMotion } from "@mantine/hooks";
+import { useMediaQuery, useReducedMotion } from "@mantine/hooks";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PluginConfigField, PluginEntry } from "@xder/contracts";
-import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { m } from "motion/react";
+import { Suspense, useLayoutEffect, useRef, useState } from "react";
+import { Icon } from "../Icon";
+import { QPanelDetails } from "../ui/PanelPrimitives";
 import { companionName } from "../WhaleCompanion";
 import { pluginApi, pluginCatalogKey } from "./api";
+import { sharedConfigFields } from "./panels/panelFields";
 import { PLUGIN_PANELS, PluginPanelBoundary } from "./panels/registry";
+import { PluginSticker } from "./PluginSticker";
 import { PluginUiFrame } from "./PluginUiFrame";
 import { DEFAULT_CHARACTER_ID } from "./scope";
 import styles from "./PluginSettings.module.css";
 import type { PluginDetailEntry, PluginPackageUi } from "./types";
 
-type TabName = "panel" | "ui" | "overview" | "config" | "logs" | "data";
-const TAB_LABELS: Record<TabName, string> = {
+const TAB_LABELS = {
   panel: "设置",
   ui: "界面",
-  overview: "概览",
   config: "配置",
-  logs: "日志",
-  data: "数据",
-};
-/**
- * The tabs one plugin shows on its detail page, and which one opens first.
- *
- * A plugin that ships its own panel leads with 设置 and keeps 数据 as a last,
- * secondary stop; that panel replaces the shared 概览 template. Every other
- * plugin keeps the shared template: a package `ui` wins the first tab and a
- * plain package starts on 概览.
- */
-function planTabs({
-  hasPanel,
-  hasUi,
-  hasConfig,
-}: {
-  hasPanel: boolean;
-  hasUi: boolean;
-  hasConfig: boolean;
-}): { tabs: TabName[]; defaultTab: TabName } {
-  if (hasPanel) {
-    const tabs: TabName[] = ["panel"];
-    if (hasUi) tabs.push("ui");
-    if (hasConfig) tabs.push("config");
-    tabs.push("logs", "data");
-    return { tabs, defaultTab: "panel" };
-  }
-  const tabs: TabName[] = hasUi ? ["ui"] : [];
-  tabs.push("overview", "config", "logs", "data");
-  return { tabs, defaultTab: hasUi ? "ui" : "overview" };
-}
+  more: "更多",
+} as const;
+type TabName = keyof typeof TAB_LABELS;
+
+type PluginAction =
+  | { kind: "install" | "uninstall" }
+  | { kind: "enabled"; enabled: boolean }
+  | { kind: "config"; config: Record<string, unknown> };
+
 /**
  * 清单 `ui` 块里宿主敢当真用的两项：`entry` 与 `title`，且只收字符串。
  *
@@ -283,14 +264,12 @@ function ConfigFieldInput({
         disabled={disabled}
         label={field.label}
         description={field.description}
-        value={typeof value === "number" ? value : Number(value ?? 0)}
+        value={typeof value === "number" || typeof value === "string" ? value : ""}
         min={field.min}
         max={field.max}
         step={fractional ? 0.01 : 1}
         decimalScale={fractional ? 2 : 0}
-        onChange={(next) =>
-          onChange(typeof next === "number" ? next : Number(next) || 0)
-        }
+        onChange={onChange}
       />
     );
   }
@@ -324,6 +303,7 @@ function ConfigFieldInput({
 
 function ConfigForm({
   plugin,
+  fields,
   saving,
   saved,
   error,
@@ -331,56 +311,80 @@ function ConfigForm({
   onSave,
 }: {
   plugin: PluginEntry;
+  fields: PluginConfigField[];
   saving: boolean;
   saved: boolean;
-  error: string | undefined;
+  error?: string;
   onEdit: () => void;
-  onSave: (config: Record<string, unknown>) => void;
+  onSave: (patch: Record<string, unknown>, clear: () => void) => void;
 }) {
-  const [draft, setDraft] = useState<Record<string, unknown>>(() => ({
-    ...Object.fromEntries(
-      Object.entries(plugin.config).map(([key, value]) => [
-        key,
-        plugin.configSchema.find((field) => field.key === key)?.secret
-          ? ""
-          : value,
-      ]),
-    ),
-  }));
-  const groups = new Map<string, PluginConfigField[]>();
-  for (const field of plugin.configSchema) {
-    const group = field.group ?? "设置";
-    const list = groups.get(group) ?? [];
-    list.push(field);
-    groups.set(group, list);
-  }
-  const renderField = (field: PluginConfigField) => (
-    <ConfigFieldInput
-      key={field.key}
-      field={field}
-      disabled={saving}
-      value={draft[field.key]}
-      onChange={(value) => {
-        onEdit();
-        setDraft((old) => ({ ...old, [field.key]: value }));
-      }}
-    />
+  // 目录会周期刷新。仅覆盖手动修改的值，不把旧快照或其他面板的设置写回去。
+  const [draft, setDraft] = useState<Record<string, unknown>>({});
+  const stored = (field: PluginConfigField) =>
+    field.secret ? "" : (plugin.config[field.key] ?? field.default);
+  const changes = Object.fromEntries(
+    fields
+      .filter((field) => Object.hasOwn(draft, field.key) && draft[field.key] !== stored(field))
+      .map(({ key, type }) => [key, type === "number" && draft[key] !== "" ? Number(draft[key]) : draft[key]]),
   );
-  if (!groups.size) {
-    return <p className={styles.empty}>这个插件没有可调整的配置。</p>;
+  const dirty = Object.keys(changes).length > 0;
+  const invalid = fields.some(({ key, type }) =>
+    type === "number" && Object.hasOwn(changes, key) && !Number.isFinite(changes[key]),
+  );
+  const resettable = fields.filter((field) => !field.secret && field.default !== undefined);
+  const groups = new Map<string, PluginConfigField[]>();
+  for (const field of fields) {
+    const group = field.group || "设置";
+    const items = groups.get(group) ?? [];
+    items.push(field);
+    groups.set(group, items);
   }
+
+  function renderField(field: PluginConfigField) {
+    const { key } = field;
+    return (
+      <ConfigFieldInput
+        key={key}
+        field={field}
+        disabled={saving}
+        value={Object.hasOwn(draft, key) ? draft[key] : stored(field)}
+        onChange={(value) => {
+          onEdit();
+          setDraft((previous) => {
+            const next = { ...previous, [key]: value };
+            if (value === stored(field)) delete next[key];
+            return next;
+          });
+        }}
+      />
+    );
+  }
+
+  function restoreDefaults() {
+    onEdit();
+    setDraft((previous) => {
+      const next = { ...previous };
+      for (const field of resettable) {
+        if (field.default === stored(field)) delete next[field.key];
+        else next[field.key] = field.default;
+      }
+      return next;
+    });
+  }
+
   return (
     <form
       className={styles.configForm}
       aria-busy={saving}
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!saving) onSave(draft);
+      autoComplete="off"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (dirty && !invalid && !saving) onSave(changes, () => setDraft({}));
       }}
     >
-      {[...groups.entries()].map(([group, fields]) => {
-        const basic = fields.filter((field) => !field.advanced);
-        const advanced = fields.filter((field) => field.advanced);
+      {[...groups].map(([group, items]) => {
+        const basic = items.filter((field) => !field.advanced);
+        const advanced = items.filter((field) => field.advanced);
         return (
           <section key={group} className={styles.configGroup}>
             <h4>{group}</h4>
@@ -389,7 +393,7 @@ function ConfigForm({
             )}
             {advanced.length > 0 && (
               <details className={styles.advanced}>
-                <summary>高级设置</summary>
+                <summary>高级设置 · {group}</summary>
                 <div className={styles.fields}>{advanced.map(renderField)}</div>
               </details>
             )}
@@ -397,38 +401,23 @@ function ConfigForm({
         );
       })}
       <div className={styles.configFooter}>
-        <p className={styles.note}>
-          只对当前人物生效。保存后会重新加载插件，通话期间不能修改。
-        </p>
+        <p className={styles.note}>只修改当前人物的配置。保存会重新加载插件，请先结束通话。</p>
         {error && (
-          <Alert color="red" title="配置未保存">
-            {error}
+          <Alert color="red" title="配置未保存" role="alert">
+            {error} 输入已保留，请重试。
           </Alert>
         )}
         <div className={styles.formActions}>
           <span role="status" className={styles.note}>
-            {saving ? "正在应用…" : saved ? "已保存并应用" : ""}
+            {saving ? "正在应用…" : invalid ? "请填写有效数字" : dirty ? "有未保存的修改" : saved && "已保存并应用"}
           </span>
-          <Button
-            variant="default"
-            type="button"
-            disabled={saving}
-            onClick={() => {
-              onEdit();
-              setDraft(
-                Object.fromEntries(
-                  plugin.configSchema.map((field) => [
-                    field.key,
-                    field.secret ? "" : field.default,
-                  ]),
-                ),
-              );
-            }}
-          >
-            恢复默认
-          </Button>
-          <Button type="submit" loading={saving}>
-            保存并应用
+          {resettable.length > 0 && (
+            <Button variant="default" type="button" disabled={saving} onClick={restoreDefaults}>
+              恢复默认
+            </Button>
+          )}
+          <Button type="submit" disabled={saving || !dirty || invalid} loading={saving}>
+            {error ? "重试保存" : "保存并应用"}
           </Button>
         </div>
       </div>
@@ -1001,6 +990,8 @@ function SharedOverview({
     return <ProactiveOverview diagnostics={diagnostics} />;
   if (plugin.id === "iterative-persona")
     return <IterativePersonaOverview diagnostics={diagnostics} />;
+  if (plugin.kind === "native")
+    return <p className={styles.note}>{plugin.name} · {stateLabel(plugin)}</p>;
   return <DeclarativeOverview diagnostics={diagnostics} />;
 }
 
@@ -1017,11 +1008,6 @@ function PluginPanelLoading({ name }: { name: string }) {
   );
 }
 
-/**
- * Shown when a plugin's own panel cannot be imported or throws while
- * rendering. The plugin itself keeps working: the shared overview, config,
- * logs and data tabs are still there, and a reload retries the import.
- */
 function PluginPanelFallback({
   plugin,
   diagnostics,
@@ -1039,6 +1025,394 @@ function PluginPanelFallback({
   );
 }
 
+function PluginInfo({ plugin }: { plugin: PluginEntry }) {
+  return (
+    <div className={styles.info}>
+      <strong>{plugin.official ? "官方" : "第三方"}{plugin.core && " · 核心"} · v{plugin.version}</strong>
+      <p className={styles.description}>{plugin.description}</p>
+    </div>
+  );
+}
+
+function PluginMore({
+  plugin,
+  characterId,
+}: {
+  plugin: PluginEntry;
+  characterId: string;
+}) {
+  const [logsOpen, setLogsOpen] = useState(false);
+  const diagnostics = (plugin.diagnostics ?? {}) as PluginDiagnostics;
+  return (
+    <div className={styles.more}>
+      <PluginInfo plugin={plugin} />
+      <QPanelDetails summary="概览">
+        <SharedOverview plugin={plugin} diagnostics={diagnostics} />
+      </QPanelDetails>
+      <QPanelDetails summary="日志" onToggle={(event) => setLogsOpen(event.currentTarget.open)}>
+        {logsOpen && <LogsPanel characterId={characterId} pluginId={plugin.id} />}
+      </QPanelDetails>
+      <QPanelDetails summary="数据">
+        {plugin.id === "terminal" ? (
+          <HostToolsData diagnostics={diagnostics} />
+        ) : plugin.id === "proactive" ? (
+          <ProactiveData diagnostics={diagnostics} />
+        ) : plugin.id === "iterative-persona" ? (
+          <IterativePersonaData diagnostics={diagnostics} />
+        ) : (
+          <DataPanel plugin={plugin} diagnostics={diagnostics} />
+        )}
+      </QPanelDetails>
+    </div>
+  );
+}
+
+function PluginDetail({
+  plugin,
+  characterId,
+  compact,
+}: {
+  plugin: PluginEntry;
+  characterId: string;
+  compact: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const theme = useComputedColorScheme("light");
+  const reduceMotion = useReducedMotion();
+  const viewport = useRef<HTMLDivElement>(null);
+  const submitting = useRef(false);
+  const [confirmUninstall, setConfirmUninstall] = useState(false);
+  const [choice, setChoice] = useState<TabName | null>(null);
+  const Panel = Object.hasOwn(PLUGIN_PANELS, plugin.id) ? PLUGIN_PANELS[plugin.id] : null;
+  const ui = readPluginUi(plugin);
+  const fields = sharedConfigFields(plugin);
+  const tabs: TabName[] = [];
+  if (Panel) tabs.push("panel");
+  if (ui?.entry) tabs.push("ui");
+  if (fields.length) tabs.push("config");
+  tabs.push("more");
+  const tab = choice && tabs.includes(choice) ? choice : (tabs[0] ?? "more");
+  const managed = plugin.official || plugin.core;
+  const mutation = useMutation({
+    mutationFn: (action: PluginAction) => {
+      switch (action.kind) {
+        case "install":
+          return pluginApi.install(plugin.id, characterId);
+        case "uninstall":
+          return pluginApi.uninstall(plugin.id, characterId);
+        case "enabled":
+          return pluginApi.setEnabled(plugin.id, action.enabled, characterId);
+        case "config":
+          return pluginApi.updateConfig(plugin.id, action.config, characterId);
+      }
+    },
+    onSuccess: async (data, action) => {
+      const queryKey = pluginCatalogKey(data.characterId);
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData(queryKey, data);
+      setConfirmUninstall(false);
+      if (action.kind === "uninstall") setChoice(null);
+    },
+    onSettled: () => {
+      submitting.current = false;
+    },
+  });
+  const pending = mutation.isPending;
+  const configAction = mutation.variables?.kind === "config";
+  function run(action: PluginAction, onSuccess?: () => void) {
+    if (pending || submitting.current) return;
+    submitting.current = true;
+    mutation.mutate(action, { onSuccess });
+  }
+
+  useLayoutEffect(() => {
+    if (viewport.current) viewport.current.scrollTop = 0;
+  }, [tab, plugin.installed]);
+
+  return (
+    <m.section
+      className={styles.detail}
+      aria-label={`${plugin.name}插件详情`}
+      initial={reduceMotion ? false : { x: compact ? 20 : 0, y: compact ? 0 : 5, opacity: 0.8 }}
+      animate={{ x: 0, y: 0, opacity: 1 }}
+      transition={{ duration: reduceMotion ? 0 : 0.18, ease: "easeOut" }}
+    >
+      <Tabs
+        className={styles.tabs}
+        value={tab}
+        variant="pills"
+        onChange={(next) => {
+          if (next) setChoice(next as TabName);
+          setConfirmUninstall(false);
+        }}
+      >
+        {(!compact || (plugin.installed && tabs.length > 1)) && (
+          <div className={styles.detailHead}>
+            {!compact && <PluginHeading plugin={plugin} />}
+            {plugin.installed && tabs.length > 1 && (
+              <Tabs.List className={styles.tabList} aria-label={`${plugin.name}插件页面`}>
+                {tabs.map((name) => (
+                  <Tabs.Tab key={name} className={styles.tab} value={name}>
+                    {TAB_LABELS[name]}
+                  </Tabs.Tab>
+                ))}
+              </Tabs.List>
+            )}
+          </div>
+        )}
+        <div className={styles.viewport} ref={viewport}>
+          {plugin.error && (
+            <Alert color="red" title="插件启动失败">{plugin.error}</Alert>
+          )}
+          {mutation.isError && !configAction && (
+            <Alert color="red" title="插件操作失败">{mutation.error.message}</Alert>
+          )}
+          {!plugin.installed ? (
+            <div className={styles.panelStage}>
+              <PluginInfo plugin={plugin} />
+              <p className={styles.note}>安装后才能使用此插件，配置和数据只属于当前人物。</p>
+              <Button disabled={pending} onClick={() => run({ kind: "install" })}>
+                安装到当前人物
+              </Button>
+            </div>
+          ) : (
+            <>
+              {!managed && (
+                <div className={styles.headActions} aria-busy={pending}>
+                  {confirmUninstall ? (
+                    <>
+                      <span role="status">卸载后停止运行，已保存的数据会保留。</span>
+                      <Button variant="default" disabled={pending} onClick={() => setConfirmUninstall(false)}>
+                        取消卸载
+                      </Button>
+                      <Button color="red" disabled={pending} onClick={() => run({ kind: "uninstall" })}>
+                        确认卸载
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <Button
+                        variant={plugin.enabled ? "default" : "filled"}
+                        disabled={pending}
+                        onClick={() => run({ kind: "enabled", enabled: !plugin.enabled })}
+                      >
+                        {plugin.enabled ? "停用" : "启用"}
+                      </Button>
+                      <Button color="red" variant="subtle" disabled={pending} onClick={() => setConfirmUninstall(true)}>
+                        卸载
+                      </Button>
+                    </>
+                  )}
+                </div>
+              )}
+              {Panel && (
+                <Tabs.Panel value="panel">
+                  <PluginPanelBoundary
+                    fallback={
+                      <PluginPanelFallback
+                        plugin={plugin}
+                        diagnostics={(plugin.diagnostics ?? {}) as PluginDiagnostics}
+                      />
+                    }
+                  >
+                    <Suspense fallback={<PluginPanelLoading name={plugin.name} />}>
+                      <Panel characterId={characterId} entry={plugin} />
+                    </Suspense>
+                  </PluginPanelBoundary>
+                </Tabs.Panel>
+              )}
+              {ui?.entry && (
+                <Tabs.Panel value="ui">
+                  <PluginUiFrame
+                    characterId={characterId}
+                    pluginId={plugin.id}
+                    pluginName={plugin.name}
+                    uiTitle={ui.title}
+                    theme={theme}
+                  />
+                </Tabs.Panel>
+              )}
+              {fields.length > 0 && (
+                <Tabs.Panel value="config">
+                  {plugin.enabled ? (
+                    <ConfigForm
+                      plugin={plugin}
+                      fields={fields}
+                      saving={pending}
+                      saved={configAction && mutation.isSuccess}
+                      error={configAction ? mutation.error?.message : undefined}
+                      onEdit={() => { if (configAction) mutation.reset(); }}
+                      onSave={(config, clear) => run({ kind: "config", config }, clear)}
+                    />
+                  ) : (
+                    <Alert color="yellow">先启用插件再修改配置。</Alert>
+                  )}
+                </Tabs.Panel>
+              )}
+              {tab === "more" && (
+                <Tabs.Panel value="more">
+                  <PluginMore plugin={plugin} characterId={characterId} />
+                </Tabs.Panel>
+              )}
+            </>
+          )}
+        </div>
+      </Tabs>
+    </m.section>
+  );
+}
+
+function PluginHeading({ plugin }: { plugin: PluginEntry }) {
+  return (
+    <div className={styles.heading} data-state={plugin.state}>
+      <PluginSticker id={plugin.id} size={32} />
+      <h2 title={plugin.name}>{plugin.name}</h2>
+      <span className={styles.state}>{stateLabel(plugin)}</span>
+    </div>
+  );
+}
+
+function PluginBrowser({
+  characterId,
+  initialPluginId,
+  previousId,
+  remember,
+}: {
+  characterId: string;
+  initialPluginId?: string;
+  previousId: string;
+  remember: (id: string) => void;
+}) {
+  const reduceMotion = useReducedMotion();
+  const compact = useMediaQuery(
+    "(max-width: 47rem), (max-height: 32rem) and (pointer: coarse)",
+    undefined,
+    { getInitialValueInEffect: false },
+  );
+  const list = useRef<HTMLElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const listPosition = useRef(0);
+  const [selectedId, setSelectedId] = useState(initialPluginId ?? previousId);
+  const [detailOpen, setDetailOpen] = useState(Boolean(initialPluginId));
+  const showDetail = !compact || detailOpen;
+  const catalog = useQuery({
+    queryKey: pluginCatalogKey(characterId),
+    queryFn: ({ signal }) => pluginApi.catalog(characterId, signal),
+    // 只在主动生活详情真正打开时刷新运行快照；插件列表和其他面板不需要轮询。
+    refetchInterval: (query) => {
+      if (!showDetail || selectedId !== "proactive") return false;
+      const current = query.state.data?.plugins.find((item) => item.id === "proactive");
+      return current?.state === "active" ? 3_000 : false;
+    },
+  });
+  const plugins = catalog.data?.plugins ?? [];
+  const selected = plugins.find((plugin) => plugin.id === selectedId) ?? plugins[0];
+  const mobileDetail = compact && detailOpen && Boolean(selected);
+
+  // 手机列表和详情不共享滚动容器。返回时先还原位置，再把焦点交回原按钮。
+  useLayoutEffect(() => {
+    if (mobileDetail) {
+      back.current?.focus({ preventScroll: true });
+      return;
+    }
+    const menu = list.current;
+    const item = menu?.querySelector<HTMLButtonElement>("[aria-current=true]");
+    if (!menu || !item) return;
+    if (compact) {
+      menu.scrollTop = listPosition.current;
+      item.focus({ preventScroll: true });
+    }
+    item.scrollIntoView({ block: "nearest" });
+  }, [compact, mobileDetail, selected?.id]);
+
+  return (
+    <>
+      <Modal.Header className={styles.modalHeader}>
+        <Modal.Title className={mobileDetail ? styles.hiddenTitle : styles.title}>
+          人物插件中心
+        </Modal.Title>
+        {mobileDetail && selected ? (
+          <>
+            <button
+              type="button"
+              ref={back}
+              className={styles.back}
+              aria-label="返回插件列表"
+              onClick={() => setDetailOpen(false)}
+            >
+              <Icon name="back" width="24" height="24" />
+            </button>
+            <PluginHeading plugin={selected} />
+          </>
+        ) : (
+          <span className={styles.character}>
+            {characterId === DEFAULT_CHARACTER_ID ? companionName : "当前人物"}
+          </span>
+        )}
+        <Modal.CloseButton aria-label="关闭人物插件中心" className={styles.close} />
+      </Modal.Header>
+      <Modal.Body className={styles.modalBody}>
+        {catalog.isPending ? (
+          <div className={styles.panelStage} role="status" aria-label="正在加载插件">
+            <Skeleton height={56} />
+            <Skeleton height={56} />
+          </div>
+        ) : !catalog.data ? (
+          <div className={styles.panelStage}>
+            <Alert color="red" title="插件清单读取失败">{catalog.error?.message}</Alert>
+            <Button variant="default" loading={catalog.isFetching} onClick={() => void catalog.refetch()}>
+              重新加载
+            </Button>
+          </div>
+        ) : !selected ? (
+          <p className={styles.empty}>当前人物暂无可用插件。</p>
+        ) : (
+          <div className={styles.center}>
+            <m.aside
+              ref={list}
+              hidden={mobileDetail}
+              className={styles.list}
+              aria-label="插件列表"
+              initial={false}
+              animate={{ x: mobileDetail && !reduceMotion ? -16 : 0 }}
+              transition={{ duration: mobileDetail || reduceMotion ? 0 : 0.18, ease: "easeOut" }}
+            >
+              {plugins.map((plugin) => (
+                <button
+                  key={plugin.id}
+                  type="button"
+                  className={styles.card}
+                  aria-current={selected.id === plugin.id ? "true" : undefined}
+                  data-state={plugin.state}
+                  onClick={() => {
+                    listPosition.current = list.current?.scrollTop ?? 0;
+                    remember(plugin.id);
+                    setSelectedId(plugin.id);
+                    setDetailOpen(true);
+                  }}
+                >
+                  <PluginSticker id={plugin.id} />
+                  <span className={styles.pluginName}>{plugin.name}</span>
+                  <span className={styles.state}>{stateLabel(plugin)}</span>
+                  <Icon name="back" className={styles.chevron} width="18" height="18" />
+                </button>
+              ))}
+            </m.aside>
+            {showDetail && (
+              <PluginDetail
+                key={selected.id}
+                plugin={selected}
+                characterId={characterId}
+                compact={compact}
+              />
+            )}
+          </div>
+        )}
+      </Modal.Body>
+    </>
+  );
+}
+
 export function PluginSettings({
   opened,
   onClose,
@@ -1048,434 +1422,30 @@ export function PluginSettings({
   opened: boolean;
   onClose: () => void;
   characterId?: string;
-  /**
-   * 打开时先选中哪个插件。Home 的「模型配置」用它把用户直接送到 core-chat 的设置页；
-   * 不传就沿用上一次的选择（插件中心的默认行为）。
-   */
   initialPluginId?: string;
 }) {
-  const queryClient = useQueryClient();
   const reduceMotion = useReducedMotion();
-  const [pluginList, setPluginList] = useState<HTMLElement | null>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const tabsView = useRef<HTMLDivElement>(null);
-  const submitting = useRef(false);
-  const [selectedId, setSelectedId] = useState("voice");
-  // Tagged with its plugin: another package starts on its own default tab
-  // instead of inheriting the previous choice.
-  const [tabChoice, setTabChoice] = useState<{
-    pluginId: string;
-    tab: TabName;
-  } | null>(null);
-  const [confirmUninstall, setConfirmUninstall] = useState(false);
-  // "auto" is resolved to the scheme the page actually paints with.
-  const theme = useComputedColorScheme("light");
-  const catalog = useQuery({
-    queryKey: pluginCatalogKey(characterId),
-    queryFn: ({ signal }) => pluginApi.catalog(characterId, signal),
-    refetchInterval: (query) =>
-      opened &&
-      query.state.data?.plugins.some(
-        (plugin) => plugin.id === "proactive" && plugin.state === "active",
-      )
-        ? 3_000
-        : false,
-  });
-  const mutation = useMutation({
-    mutationFn: async (action: {
-      kind: "install" | "uninstall" | "enabled" | "config";
-      id: string;
-      enabled?: boolean;
-      config?: Record<string, unknown>;
-    }) => {
-      if (action.kind === "install")
-        return pluginApi.install(action.id, characterId);
-      if (action.kind === "uninstall")
-        return pluginApi.uninstall(action.id, characterId);
-      if (action.kind === "enabled")
-        return pluginApi.setEnabled(
-          action.id,
-          Boolean(action.enabled),
-          characterId,
-        );
-      return pluginApi.updateConfig(
-        action.id,
-        action.config ?? {},
-        characterId,
-      );
-    },
-    onSuccess: (data) => {
-      queryClient.setQueryData(pluginCatalogKey(data.characterId), data);
-      setConfirmUninstall(false);
-    },
-    onSettled: () => {
-      submitting.current = false;
-    },
-  });
-  const runAction = (action: Parameters<typeof mutation.mutate>[0]) => {
-    if (submitting.current) return;
-    submitting.current = true;
-    mutation.mutate(action);
-  };
-  useEffect(() => {
-    if (!opened) {
-      setConfirmUninstall(false);
-      if (!submitting.current) mutation.reset();
-      return;
-    }
-    // 只有调用方明确指定了插件时才改选中项；否则保持用户上次停留的位置。
-    if (initialPluginId) {
-      setSelectedId(initialPluginId);
-      setTabChoice(null);
-      setConfirmUninstall(false);
-    }
-  }, [opened, initialPluginId]);
-  const selected =
-    catalog.data?.plugins.find((p) => p.id === selectedId) ??
-    catalog.data?.plugins[0];
-  const pending = mutation.isPending;
-  const currentAction =
-    mutation.variables?.id === selected?.id
-      ? mutation.variables?.kind
-      : undefined;
-  const diagnostics = (selected?.diagnostics ?? {}) as PluginDiagnostics;
-  const selectedUi = selected ? readPluginUi(selected) : null;
-  // 有 ui 块不等于有界面：只有 ui.entry 非空，详情页才真的有一个可嵌的页面。
-  const selectedUiEntry = selectedUi?.entry ?? "";
-  // A registered panel owns the first tab; every other plugin keeps the
-  // shared 概览 / 配置 / 日志 / 数据 template.
-  const ActivePanel = selected ? (PLUGIN_PANELS[selected.id] ?? null) : null;
-  const { tabs, defaultTab } = planTabs({
-    hasPanel: ActivePanel !== null,
-    hasUi: selectedUiEntry !== "",
-    hasConfig: Boolean(selected?.configSchema.length),
-  });
-  const chosenTab =
-    tabChoice && tabChoice.pluginId === selected?.id
-      ? tabChoice.tab
-      : defaultTab;
-  // A catalog refresh can drop the panel, interface or config schema an open
-  // tab pointed at; fall back to the first tab the plugin still offers.
-  const tab = tabs.includes(chosenTab) ? chosenTab : defaultTab;
-  const setTab = (next: TabName) => {
-    if (selected) setTabChoice({ pluginId: selected.id, tab: next });
-  };
-  // 选择器在桌面纵向排列，手机横向排列。只移动选择器，避免连带滚动弹窗。
-  useEffect(() => {
-    if (!opened || !pluginList) return;
-    const item = pluginList.querySelector<HTMLElement>("[data-selected]");
-    if (!item) return;
-    const reveal = () => {
-      const list = pluginList.getBoundingClientRect();
-      const rect = item.getBoundingClientRect();
-      if (rect.left < list.left || rect.right > list.right) {
-        pluginList.scrollTo({
-          left: pluginList.scrollLeft + rect.left - list.left - (list.width - rect.width) / 2,
-          behavior: reduceMotion ? "auto" : "smooth",
-        });
-      } else if (rect.top < list.top || rect.bottom > list.bottom) {
-        pluginList.scrollTo({
-          top: pluginList.scrollTop + rect.top - list.top - (list.height - rect.height) / 2,
-        });
-      }
-    };
-    // 滚动移到布局通知之后，不在同一轮尺寸计算中再改变滚动区域。
-    let frame = 0;
-    const observer = new ResizeObserver(() => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(reveal);
-    });
-    observer.observe(pluginList);
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-    };
-  }, [pluginList, opened, selected?.id, reduceMotion, catalog.data?.plugins.length]);
-
-  useLayoutEffect(() => {
-    if (opened && bodyRef.current) bodyRef.current.scrollTop = 0;
-  }, [opened, characterId, selected?.id]);
-
-  // Mantine 保留同一插件的各页表单。桌面只重置标签正文，手机只回到吸顶线。
-  useLayoutEffect(() => {
-    const body = bodyRef.current;
-    const view = tabsView.current;
-    if (!opened || !body || !view) return;
-    for (const panel of view.querySelectorAll<HTMLElement>(':scope > [role="tabpanel"]')) {
-      panel.scrollTop = 0;
-    }
-    const offset = view.getBoundingClientRect().top - body.getBoundingClientRect().top;
-    if (offset < 0) body.scrollTop += offset;
-  }, [opened, tab, selected?.id]);
-
+  const [previousId, setPreviousId] = useState("voice");
   return (
     <Modal.Root
       opened={opened}
       onClose={onClose}
       centered
       size="74rem"
-      radius="var(--chat-radius-lg)"
+      radius="var(--hub-round)"
       xOffset={0}
       yOffset={0}
       transitionProps={{ transition: "fade", duration: reduceMotion ? 0 : 180 }}
     >
       <Modal.Overlay />
-      <Modal.Content className={styles.modalContent}>
-        <Modal.Header className={styles.modalHeader}>
-          <Modal.Title className={styles.title}>人物插件中心</Modal.Title>
-          <span className={styles.character}>
-            {characterId === DEFAULT_CHARACTER_ID ? companionName : "当前人物"}
-          </span>
-          <Modal.CloseButton aria-label="关闭人物插件中心" className={styles.close} />
-        </Modal.Header>
-        <Modal.Body ref={bodyRef} className={styles.modalBody}>
-          {catalog.isPending ? (
-          <div
-            className={styles.panelStage}
-            role="status"
-            aria-label="正在加载插件"
-          >
-              <Skeleton height={56} />
-              <Skeleton height={56} />
-            </div>
-          ) : !catalog.data ? (
-            <div className={styles.panelStage}>
-              <Alert color="red" title="插件清单读取失败">
-                {catalog.error?.message}
-              </Alert>
-              <Button
-                variant="default"
-                loading={catalog.isFetching}
-                onClick={() => void catalog.refetch()}
-              >
-                重新加载
-              </Button>
-            </div>
-          ) : !selected ? (
-            <p className={styles.empty}>当前人物暂无可用插件。</p>
-          ) : (
-            <div className={styles.center}>
-              <aside
-                ref={setPluginList}
-                className={styles.list}
-                aria-label="插件列表"
-              >
-                {catalog.data.plugins.map((plugin) => (
-                  <button
-                    key={plugin.id}
-                    type="button"
-                    className={styles.card}
-                    aria-pressed={plugin.id === selected.id}
-                    data-selected={plugin.id === selected.id || undefined}
-                    data-state={plugin.state}
-                    onClick={() => {
-                      if (plugin.id === selected.id) return;
-                      setSelectedId(plugin.id);
-                      setTabChoice(null);
-                      setConfirmUninstall(false);
-                      if (!pending) mutation.reset();
-                    }}
-                  >
-                    <span className={styles.pluginName}>{plugin.name}</span>
-                    <span className={styles.state}>{stateLabel(plugin)}</span>
-                    <span className={styles.version}>
-                      {plugin.kind} · v{plugin.version}{plugin.core && " · 核心"}
-                    </span>
-                  </button>
-                ))}
-              </aside>
-              <section
-                className={styles.detail}
-                aria-label={`${selected.name}插件详情`}
-              >
-                <div className={styles.detailHead}>
-                  <div className={styles.heading}>
-                    <h2>{selected.name}</h2>
-                    <span className={styles.meta} data-state={selected.state}>
-                      {selected.official && "官方 · "}
-                      {selected.core && "核心 · "}
-                      <span className={styles.state}>{stateLabel(selected)}</span>
-                    </span>
-                  </div>
-                  <div className={styles.headActions}>
-                    {selected.installed ? (
-                      <>
-                        <Button
-                          variant={selected.enabled ? "default" : "filled"}
-                          disabled={pending || Boolean(selected.core && selected.enabled)}
-                          title={selected.core && selected.enabled ? "核心插件不能停用" : undefined}
-                          onClick={() => runAction({
-                            kind: "enabled",
-                            id: selected.id,
-                            enabled: !selected.enabled,
-                          })}
-                        >
-                          {selected.enabled ? "停用" : "启用"}
-                        </Button>
-                        {!selected.core && (
-                          <Button
-                            color="red"
-                            variant="subtle"
-                            disabled={pending}
-                            onClick={() => {
-                              if (confirmUninstall) {
-                                runAction({ kind: "uninstall", id: selected.id });
-                              } else setConfirmUninstall(true);
-                            }}
-                          >
-                            {confirmUninstall ? "确认卸载" : "卸载"}
-                          </Button>
-                        )}
-                      </>
-                    ) : (
-                      <Button
-                        disabled={pending}
-                        onClick={() => runAction({ kind: "install", id: selected.id })}
-                      >
-                        安装到当前人物
-                      </Button>
-                    )}
-                  </div>
-                  <p className={styles.description}>
-                    {selected.description}
-                    {selected.core && " 核心插件不能停用或卸载。"}
-                  </p>
-                  {confirmUninstall && !selected.core && selected.installed && (
-                    <div className={styles.confirm} role="status">
-                      卸载后停止运行，已保存的数据会保留。
-                      <Button
-                        variant="default"
-                        disabled={pending}
-                        onClick={() => setConfirmUninstall(false)}
-                      >
-                        取消卸载
-                      </Button>
-                    </div>
-                  )}
-                  {mutation.isError && currentAction && currentAction !== "config" && (
-                    <Alert color="red" title="插件操作失败">
-                      {mutation.error.message}
-                    </Alert>
-                  )}
-                  {selected.error && (
-                    <Alert color="red" title="插件启动失败">
-                      {selected.error}
-                    </Alert>
-                  )}
-                </div>
-                {selected.installed ? (
-                  <Tabs
-                    key={`${characterId}:${selected.id}`}
-                    ref={tabsView}
-                    className={styles.tabs}
-                    classNames={{
-                      list: styles.tabList,
-                      tab: styles.tab,
-                      panel: styles.tabPanel,
-                    }}
-                    value={tab}
-                    onChange={(value) => {
-                      if (value) setTab(value as TabName);
-                      setConfirmUninstall(false);
-                    }}
-                  >
-                    <Tabs.List aria-label={`${selected.name}插件页面`}>
-                      {tabs.map((name) => (
-                        <Tabs.Tab key={name} value={name}>
-                          {TAB_LABELS[name]}
-                        </Tabs.Tab>
-                      ))}
-                    </Tabs.List>
-                    {ActivePanel && (
-                      <Tabs.Panel tabIndex={0} value="panel">
-                        <PluginPanelBoundary
-                          key={`${characterId}:${selected.id}`}
-                          fallback={
-                            <PluginPanelFallback
-                              plugin={selected}
-                              diagnostics={diagnostics}
-                            />
-                          }
-                        >
-                          <Suspense
-                            fallback={<PluginPanelLoading name={selected.name} />}
-                          >
-                            <ActivePanel
-                              characterId={characterId}
-                              entry={selected}
-                            />
-                          </Suspense>
-                        </PluginPanelBoundary>
-                      </Tabs.Panel>
-                    )}
-                    {selectedUi && selectedUiEntry !== "" && (
-                      <Tabs.Panel tabIndex={0} value="ui">
-                        <PluginUiFrame
-                          key={`${characterId}:${selected.id}`}
-                          characterId={characterId}
-                          pluginId={selected.id}
-                          pluginName={selected.name}
-                          uiTitle={selectedUi.title}
-                          theme={theme}
-                        />
-                      </Tabs.Panel>
-                    )}
-                    {tabs.includes("overview") && (
-                      <Tabs.Panel tabIndex={0} value="overview">
-                        <SharedOverview
-                          plugin={selected}
-                          diagnostics={diagnostics}
-                        />
-                      </Tabs.Panel>
-                    )}
-                    {tabs.includes("config") && (
-                      <Tabs.Panel tabIndex={0} value="config">
-                        {selected.enabled ? (
-                          <ConfigForm
-                            key={`${selected.id}:${selected.updatedAt}:${selected.version}`}
-                            plugin={selected}
-                            saving={pending}
-                            saved={currentAction === "config" && mutation.isSuccess}
-                            error={currentAction === "config" ? mutation.error?.message : undefined}
-                            onEdit={() => {
-                              if (currentAction === "config") mutation.reset();
-                            }}
-                            onSave={(config) => runAction({ kind: "config", id: selected.id, config })}
-                          />
-                        ) : (
-                          <Alert color="yellow">先启用插件再修改配置。</Alert>
-                        )}
-                      </Tabs.Panel>
-                    )}
-                    <Tabs.Panel tabIndex={0} value="logs">
-                      {opened && (
-                        <LogsPanel
-                          characterId={characterId}
-                          pluginId={selected.id}
-                        />
-                      )}
-                    </Tabs.Panel>
-                    <Tabs.Panel tabIndex={0} value="data">
-                      {selected.id === "terminal" ? (
-                        <HostToolsData diagnostics={diagnostics} />
-                      ) : selected.id === "proactive" ? (
-                        <ProactiveData diagnostics={diagnostics} />
-                      ) : selected.id === "iterative-persona" ? (
-                        <IterativePersonaData diagnostics={diagnostics} />
-                      ) : (
-                        <DataPanel plugin={selected} diagnostics={diagnostics} />
-                      )}
-                    </Tabs.Panel>
-                  </Tabs>
-                ) : (
-                  <p className={styles.installHint}>
-                    安装后才能使用此插件。配置、日志和数据只属于当前人物。
-                  </p>
-                )}
-              </section>
-            </div>
-          )}
-        </Modal.Body>
+      <Modal.Content data-companion-ui className={styles.modalContent}>
+        <PluginBrowser
+          key={`${characterId}:${initialPluginId ?? ""}`}
+          characterId={characterId}
+          initialPluginId={initialPluginId}
+          previousId={previousId}
+          remember={setPreviousId}
+        />
       </Modal.Content>
     </Modal.Root>
   );

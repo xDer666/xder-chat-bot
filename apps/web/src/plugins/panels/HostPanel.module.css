@@ -1,4 +1,6 @@
 section.hero {
+  display: grid;
+  min-width: 0;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: var(--chat-space-3) var(--chat-space-5);
   align-items: center;
@@ -18,13 +20,13 @@ section.hero {
 
 .clockLabel,
 .clockMeta dt,
-.clockDate,
-.unavailable {
+.clockDate {
   color: var(--chat-secondary);
   font-size: var(--chat-font-sm);
 }
 
 .clock {
+  font-variant-numeric: tabular-nums;
   font-size: var(--chat-font-lg);
   font-weight: 600;
   line-height: 1.35;
@@ -53,35 +55,6 @@ section.hero {
 .fieldList {
   display: grid;
   gap: var(--chat-space-1);
-}
-
-.table {
-  width: 100%;
-  table-layout: fixed;
-  border-collapse: collapse;
-  font-size: var(--chat-font-sm);
-}
-
-.table :is(th, td) {
-  padding: var(--chat-space-2) var(--chat-space-1);
-  text-align: start;
-  vertical-align: top;
-  overflow-wrap: anywhere;
-  font-weight: 400;
-}
-
-.table tr:not(:last-child),
-.table thead {
-  border-bottom: 1px solid var(--chat-divider);
-}
-
-.table thead th,
-.available {
-  font-weight: 600;
-}
-
-.table thead th:last-child {
-  width: 26%;
 }
 
 @media (max-width: 47rem), (max-height: 32rem) and (pointer: coarse) {

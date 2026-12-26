@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check } from "typebox/value";
 import type { Static, TSchema } from "typebox";
 import { pluginApi, pluginCatalogKey } from "../api";
+import { MIC_SWITCHES, VOICE_SWITCHES } from "./panelFields";
 import { characterHeader } from "../scope";
 import { cloneVoice } from "../voice/voiceApi";
 import {
@@ -154,47 +155,6 @@ async function voiceRequest<Schema extends TSchema>(
   if (!Check(schema, value)) throw new Error("服务返回了无法识别的语音状态。");
   return value as Static<Schema>;
 }
-
-/** Toggles owned by the voice plugin config; the plugin center edits the rest. */
-const VOICE_SWITCHES = [
-  {
-    key: "messagesEnabled",
-    label: "语音条",
-    description: "允许发送语音消息、识别、合成语音条并让角色选择语音回复。",
-  },
-  {
-    key: "callsEnabled",
-    label: "实时语音通话",
-    description: "允许拨号、实时边生成边播放、来电判定与通话记录。",
-  },
-  {
-    key: "voiceprintEnabled",
-    label: "声纹识别",
-    description: "识别本人声音、学习姓名，并在该人物下维护独立声纹档案。",
-  },
-  {
-    key: "warmOnStart",
-    label: "启动时预热引擎",
-    description: "该人物启用 voice 时预热共享 TTS/ASR 引擎。",
-  },
-];
-
-/**
- * 浏览器采集开关。两项默认关闭：WebRTC APM 的降噪会把判定为噪声的 10 ms 帧
- * 整帧置成数字零，录音里留下 9~29 ms 的空洞（一卡一卡），识别也被切碎。
- */
-const MIC_SWITCHES = [
-  {
-    key: "micNoiseSuppression",
-    label: "浏览器降噪",
-    description: "噪声较大时再开启。关闭可减少声音断续，但会保留环境音。",
-  },
-  {
-    key: "micEchoCancellation",
-    label: "浏览器回声消除",
-    description: "外放时可减少回声；使用耳机或排查录音问题时建议关闭。",
-  },
-] as const;
 
 /**
  * 五项「本机语音偏好」原先只存在于聊天里那个「语音设置」浮层（VoiceCall.tsx
@@ -536,6 +496,9 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
     if (state) return ENGINE_STATE_HINT[state] ?? "状态未知";
     return "还没有读到引擎状态。";
   };
+  const engineProblem = [breeze, asr].find(
+    (snapshot) => snapshot?.state === "error" || snapshot?.state === "missing",
+  );
 
   const showSettings =
     !catalog.isPending && plugin.installed && plugin.enabled && plugin.state !== "error";
@@ -575,6 +538,19 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
       {saveConfig.isError && (
         <Alert color="red" title="开关没有保存">
           {saveConfig.error.message}
+        </Alert>
+      )}
+      {warm.isError && (
+        <Alert color="red" title="预热没有启动">
+          {warm.error.message}
+        </Alert>
+      )}
+      {engineProblem && (
+        <Alert
+          color={engineProblem.state === "missing" ? "yellow" : "red"}
+          title="本地语音引擎不可用"
+        >
+          {engineNote(engineProblem)}
         </Alert>
       )}
 
@@ -624,7 +600,7 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
         <>
           <section className={ui.section} aria-label="当前人物语音开关">
             <header className={ui.head}>
-              <h3>语音开关</h3>
+              <h3>常用开关 <small>当前人物 · 自动保存</small></h3>
               {toolbar}
             </header>
             <div className={ui.switches}>
@@ -653,15 +629,15 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
               })}
             </div>
             <p className={ui.note}>
-              仅对当前人物生效。更改后自动保存并重启语音服务，通话中不能修改。
-              音色 ID、语气、Seed 和声纹阈值可在「配置」调整。
+              这些开关只对当前人物生效；更改后自动保存并重启语音服务，通话中不能修改。
+              停顿、语速、语气和 seed 是当前浏览器的本机偏好；人物级默认语气、音色 ID、情绪强度与声纹阈值仍在配置区管理。
             </p>
           </section>
 
           <section className={ui.section} aria-label="语音偏好（本机）">
-            <h3 className={ui.head}>
-              语音偏好
-              <small>本机偏好 · 自动保存</small>
+              <h3 className={ui.head}>
+                常用语音偏好
+                <small>本机偏好 · 自动保存</small>
             </h3>
             <p className={ui.note}>
               仅保存在当前浏览器，下次录音或合成时生效。清除站点数据会移除这些偏好，不会改动人物配置。
@@ -683,18 +659,6 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
                 allowDeselect={false}
                 onChange={changeSpeed}
               />
-              <NumberInput
-                label="固定 seed"
-                rightSectionWidth="calc(2 * var(--chat-target-sm))"
-                description="0–2147483647，默认 42。固定合成细节。"
-                value={seedValue}
-                min={0}
-                max={seedMax}
-                step={1}
-                allowDecimal={false}
-                clampBehavior="strict"
-                onChange={changeSeed}
-              />
               <Textarea
                 className={styles.prefWide}
                 label={
@@ -713,6 +677,50 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
               />
             </div>
           </section>
+
+          <section className={ui.section} aria-label="当前生效的音色">
+            <h3 className={ui.head}>
+              当前生效的音色
+              <small>只读</small>
+            </h3>
+            <div className={ui.rows}>
+              <div>
+                <span>当前音色</span>
+                <strong>{defaults?.voiceId || "dafeiyu（本机默认）"}</strong>
+              </div>
+              <div>
+                <span>服务端默认语气</span>
+                <strong>
+                  {defaults?.instruction || "Speak clearly and naturally."}
+                </strong>
+              </div>
+            </div>
+            <p className={ui.note}>
+              本机语气描述优先；留空时回退到服务端默认语气。
+            </p>
+          </section>
+
+          <details className={ui.details}>
+            <summary>高级设置</summary>
+            <div className={ui.stack}>
+              <section className={ui.section} aria-label="固定 seed">
+                <h3 className={ui.head}>
+                  固定 seed
+                  <small>本机偏好 · 自动保存</small>
+                </h3>
+                <NumberInput
+                  label="合成 seed"
+                  rightSectionWidth="calc(2 * var(--chat-target-sm))"
+                  description="0–2147483647，默认 42。固定合成细节。"
+                  value={seedValue}
+                  min={0}
+                  max={seedMax}
+                  step={1}
+                  allowDecimal={false}
+                  clampBehavior="strict"
+                  onChange={changeSeed}
+                />
+              </section>
 
           <section className={ui.section} aria-label="麦克风采集">
             <h3 className={ui.head}>
@@ -744,16 +752,6 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
                 );
               })}
             </div>
-            <details className={ui.details}>
-              <summary>降噪与回声消除说明</summary>
-              <div className={ui.stack}>
-                {MIC_SWITCHES.map((item) => (
-                  <p key={item.key} className={ui.note}>
-                    {plugin.configSchema.find((field) => field.key === item.key)?.description ?? item.description}
-                  </p>
-                ))}
-              </div>
-            </details>
           </section>
 
           <section className={ui.section} aria-label="克隆音色">
@@ -838,11 +836,6 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
                 一键预热
               </Button>
             </header>
-            {warm.isError && (
-              <Alert color="red" title="预热没有启动">
-                {warm.error.message}
-              </Alert>
-            )}
             <div className={styles.engines}>
               {([
                 ["Breeze TTS", "语音合成", breeze],
@@ -870,36 +863,11 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
             )}
           </section>
 
-          <section className={ui.section} aria-label="当前生效的声音">
-            <h3 className={ui.head}>
-              当前生效的声音
-              <small>只读</small>
-            </h3>
-            <div className={ui.rows}>
-              <div>
-                <span>默认音色</span>
-                <strong>{defaults?.voiceId || "dafeiyu（本机默认）"}</strong>
-              </div>
-              <div>
-                <span>默认语气指令</span>
-                <strong>
-                  {defaults?.instruction || "Speak clearly and naturally."}
-                </strong>
-              </div>
-              <div>
-                <span>合成 Seed</span>
-                <strong>
-                  {typeof defaults?.seed === "number" ? defaults.seed : "—"}
-                </strong>
-              </div>
-            </div>
-            <p className={ui.note}>
-              这里显示「配置」中的服务端默认值。本机语气和 seed 只覆盖当次合成请求。
-            </p>
-          </section>
+          </div>
+          </details>
 
           <details className={ui.details}>
-            <summary>录音诊断与数据占用</summary>
+            <summary>诊断与数据</summary>
             <div className={ui.stack}>
               <section className={ui.section} aria-label="最近一次录音">
                 <h3 className={ui.head}>

@@ -1,10 +1,11 @@
-import { Alert, Badge, Button, Skeleton } from "@mantine/core";
+import { Badge, Button, Skeleton } from "@mantine/core";
 import type { PluginEntry } from "@xder/contracts";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   fetchCharacterCredit,
   type CharacterCredit,
 } from "../../character/live2d";
+import { QPanelDetails, QPanelFrame, QPanelSection } from "../../ui/PanelPrimitives";
 import styles from "./Live2dPanel.module.css";
 import ui from "./Panel.module.css";
 
@@ -31,7 +32,6 @@ export type Live2dPanelProps = { characterId: string; entry: PluginEntry };
  * 「描述文件坏了」，硬猜只会误导人，所以两种情况共用一套说明。
  */
 type CreditPhase = "loading" | "ready" | "missing";
-
 /**
  * 读一次署名信息。fetchCharacterCredit 读不到时返回 null 而不抛错，所以结果只有
  * ready / missing 两种。attempt 只用来让「重新读取」再触发同一个 effect：
@@ -94,17 +94,15 @@ function CharacterCreditSection({
   onRetry: () => void;
 }) {
   return (
-    <section className={ui.section} aria-labelledby="live2d-credit-heading">
-      <div className={ui.head}>
-        <h3 id="live2d-credit-heading">角色形象</h3>
-        <span className={ui.note}>
-          只读 · <code>GET /api/v1/live2d/descriptor</code>
-        </span>
-      </div>
-      <p className={ui.note}>
-        以下署名与许可来自当前模型的描述文件。
-      </p>
-
+    <QPanelSection
+      title="角色形象"
+      description="署名与许可来自当前模型的描述文件。"
+      actions={
+        <Button size="xs" variant="default" disabled={phase === "loading"} onClick={onRetry}>
+          立即刷新
+        </Button>
+      }
+    >
       {phase === "loading" && (
         <div className={ui.stack} role="status" aria-live="polite">
           <p className={ui.note}>正在读取角色形象信息…</p>
@@ -113,17 +111,17 @@ function CharacterCreditSection({
       )}
 
       {phase === "missing" && (
-        <Alert color="gray" title="没有读到角色形象描述文件">
-          无法读取数据目录 live2d/ 下的描述文件，聊天页会改用静态头像。
-          <Button mt="sm" size="xs" variant="default" onClick={onRetry}>
+        <div className={styles.missing} role="status">
+          <p>无法读取数据目录 live2d/ 下的描述文件，聊天页会改用原创立绘。</p>
+          <Button size="xs" variant="default" onClick={onRetry}>
             重新读取
           </Button>
-        </Alert>
+        </div>
       )}
 
       {phase === "ready" && credit !== null && (
         <>
-          <dl className={styles.list}>
+          <dl className={`${styles.list} ${styles.summaryList}`}>
             <Row term="模型名">{credit.name}</Row>
             <Row term="作者署名">{credit.author}</Row>
             <Row term="来源">
@@ -142,61 +140,44 @@ function CharacterCreditSection({
                 </>
               ) : null}
             </Row>
-            <Row term="许可全文">{credit.licenseText}</Row>
           </dl>
-          {credit.shortCredit ? (
-            <p className={ui.note}>
-              聊天页短署名：{credit.shortCredit}
-            </p>
-          ) : null}
-          {credit.attributionNote ? (
-            <p className={ui.note}>{credit.attributionNote}</p>
-          ) : null}
-          <p className={ui.note}>
-            描述文件 ID：{credit.id} · 数据目录 live2d/
-          </p>
+          <QPanelDetails summary="署名与许可详情" bodyClassName={styles.detailBody}>
+            <dl className={styles.list}>
+              <Row term="许可全文">{credit.licenseText}</Row>
+            </dl>
+            {credit.shortCredit ? (
+              <p className={ui.note}>聊天页短署名：{credit.shortCredit}</p>
+            ) : null}
+            {credit.attributionNote ? (
+              <p className={ui.note}>{credit.attributionNote}</p>
+            ) : null}
+            <p className={ui.note}>描述文件 ID：{credit.id} · 数据目录 live2d/</p>
+          </QPanelDetails>
         </>
       )}
-    </section>
+    </QPanelSection>
   );
 }
-
 /**
- * 渲染：说明立绘是怎么画出来的。这些都写在运行时代码与模型资产里，界面改不了，
- * 所以按「固定事实」呈现，不伪装成可编辑的设置项。
+ * 渲染：技术细节默认折叠，避免把运行时实现误当成可编辑配置。
  */
 function RenderSection() {
   return (
-    <section className={ui.section} aria-labelledby="live2d-render-heading">
-      <div className={ui.head}>
-        <h3 id="live2d-render-heading">渲染</h3>
-        <span className={ui.note}>只读</span>
-      </div>
+    <QPanelDetails summary="渲染实现 · 只读" bodyClassName={styles.detailBody}>
       <dl className={styles.list}>
         <Row term="渲染栈">
-          pixi.js + pixi-live2d-display-mulmotion（Cubism 4 UMD）。
-          当前模型需要 49 个裁剪遮罩，超过官方 0.4.0 的 36 个上限；mulmotion 支持 999 个，可避免脸部黑块。
+          pixi.js + pixi-live2d-display-mulmotion（Cubism 4 UMD）。当前模型需要 49 个裁剪遮罩，超过官方 0.4.0 的 36 个上限；mulmotion 支持 999 个，可避免脸部黑块。
         </Row>
-        <Row term="贴图分辨率">
-          2048 · 使用模型自带的 textures-2048 贴图，不额外生成或压缩。
-        </Row>
-        <Row term="运行时脚本">
-          依次加载 Cubism Core、pixi、cubism4，页面内共用。优先读取 live2d/runtime/，缺失时回退 CDN。
-        </Row>
-        <Row term="加载失败时">
-          聊天页改用静态头像。
-        </Row>
+        <Row term="贴图分辨率">2048 · 使用模型自带的 textures-2048 贴图，不额外生成或压缩。</Row>
+        <Row term="运行时脚本">依次加载 Cubism Core、pixi、cubism4，页面内共用。优先读取 live2d/runtime/，缺失时回退 CDN。</Row>
+        <Row term="加载失败时">聊天页改用原创立绘。</Row>
       </dl>
-      <p className={ui.note}>
-        画布由聊天页提供：宽屏用 chat.stage，窄屏用 chat.background。分辨率和图层由模型决定。
-      </p>
-    </section>
+      <p className={ui.note}>画布由聊天页提供：宽屏用 chat.stage，窄屏用 chat.background。分辨率和图层由模型决定。</p>
+    </QPanelDetails>
   );
 }
-
 /**
- * 不可再分发：先把「模型不随插件走」这个固定事实说清楚，再按描述文件里的
- * redistributable 说明当前这份许可。许可状态读不到时只说读不到，不替作者下结论。
+ * 分发状态来自描述文件；状态读不到时只呈现缺失，不替作者下结论。
  */
 function RedistributionSection({
   phase,
@@ -206,66 +187,45 @@ function RedistributionSection({
   redistributable: boolean | null;
 }) {
   return (
-    <section className={ui.section} aria-labelledby="live2d-redistribution-heading">
-      <div className={ui.head}>
-        <h3 id="live2d-redistribution-heading">不可再分发</h3>
-        {phase === "ready" && redistributable !== null ? (
-          <Badge
-            size="sm"
-            variant="light"
-            color={redistributable ? "gray" : "orange"}
-          >
+    <QPanelSection
+      title="使用与分发"
+      actions={
+        phase === "ready" && redistributable !== null ? (
+          <Badge size="sm" variant="light" color={redistributable ? "gray" : "orange"}>
             {redistributable ? "描述文件：可再分发" : "描述文件：禁止再分发"}
           </Badge>
         ) : (
           <span className={ui.note}>许可状态待读取</span>
-        )}
-      </div>
-      <p className={ui.note}>
-        模型和三个运行时脚本保存在服务数据目录 live2d/（Windows：%LOCALAPPDATA%\XDerChatBot\live2d\）。
-        这些文件不进仓库，也不随插件分发。此处不提供导出、打包或下载。
-      </p>
+        )
+      }
+    >
       {phase === "missing" ? (
-        <p className={ui.note}>
-          无法读取描述文件，请向作者确认许可。
-        </p>
+        <p className={ui.note}>无法读取描述文件，请向作者确认许可。</p>
       ) : null}
       {phase === "ready" && redistributable === false ? (
-        <p className={ui.note}>
-          当前模型仅限本机加载，必须显示署名。更换机器时请自行向作者获取模型。
-        </p>
+        <p className={ui.note}>当前模型仅限本机加载，必须显示署名。更换机器时请自行向作者获取模型。</p>
       ) : null}
       {phase === "ready" && redistributable === true ? (
-        <p className={ui.note}>
-          描述文件标明可再分发，具体条件以作者说明为准。
-        </p>
+        <p className={ui.note}>描述文件标明可再分发，具体条件以作者说明为准。</p>
       ) : null}
-    </section>
+      <QPanelDetails summary="文件位置与固定限制" bodyClassName={styles.detailBody}>
+        <p className={ui.note}>模型和三个运行时脚本保存在服务数据目录 live2d/（Windows：%LOCALAPPDATA%\XDerChatBot\live2d\）。这些文件不进仓库，也不随插件分发。此处不提供导出、打包或下载。</p>
+      </QPanelDetails>
+    </QPanelSection>
   );
 }
-
-export function Live2dPanel({ entry }: Live2dPanelProps) {
+export function Live2dPanel({ entry: _entry }: Live2dPanelProps) {
   const { phase, credit, reload } = useCharacterCredit();
   return (
-    <div className={ui.panel}>
-      {entry.installed === false && (
-        <Alert color="red" title="角色立绘插件没有安装到当前人物">
-          聊天页会改用静态头像。核心插件不能停用或卸载，请重启服务补齐插件。
-        </Alert>
-      )}
-
+    <QPanelFrame className={ui.panel}>
       <CharacterCreditSection phase={phase} credit={credit} onRetry={reload} />
       <RedistributionSection
         phase={phase}
         redistributable={credit?.redistributable ?? null}
       />
       <RenderSection />
-      <p className={ui.note}>
-        插件 ID：{entry.id} · v{entry.version} · {entry.installed ? "已安装到当前人物" : "未安装到当前人物"}
-      </p>
-    </div>
+    </QPanelFrame>
   );
 }
-
 /** 与其它面板一致：命名导出给 registry 用，默认导出留给按默认导入的调用方。 */
 export default Live2dPanel;

@@ -1,10 +1,10 @@
 .document {
   padding-inline-start: var(--chat-space-3);
-  border-inline-start: 2px solid var(--chat-line-strong);
+  border-inline-start: 2px solid var(--hub-line);
 }
 
 .history li > span:last-child {
   margin-inline-start: auto;
-  color: var(--chat-secondary);
+  color: var(--hub-muted);
   font-size: var(--chat-font-sm);
 }

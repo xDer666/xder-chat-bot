@@ -3,6 +3,16 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+.summaryList {
+  gap: var(--chat-space-2);
+}
+
+.detailBody {
+  display: grid;
+  gap: var(--chat-space-3);
+  min-width: 0;
+}
+
 .row {
   display: grid;
   grid-template-columns: 6rem minmax(0, 1fr);
@@ -37,4 +47,14 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--chat-space-1);
   }
+}
+
+.missing {
+  display: grid;
+  gap: var(--chat-space-2);
+  min-width: 0;
+  padding: var(--chat-space-3);
+  border: 1px solid var(--chat-hairline);
+  border-radius: var(--hub-round);
+  background: var(--hub-foam);
 }

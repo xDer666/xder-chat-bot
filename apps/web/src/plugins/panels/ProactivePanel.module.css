@@ -1,5 +1,11 @@
-.retryRow {
-  margin-top: var(--chat-space-3);
+.hours {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--chat-space-3) var(--chat-space-4);
+}
+
+.hours > * {
+  min-width: 0;
 }
 
 .meter {
@@ -8,7 +14,7 @@
 }
 
 .meterValue {
-  font-size: var(--chat-font-lg);
+  font-size: var(--chat-font-md);
 }
 
 .meterTrack {
@@ -18,32 +24,13 @@
 }
 
 .meterTrack .meterBar {
-  background: var(--chat-raised);
+  background: var(--hub-soft);
 }
 
 .meterMark {
   position: absolute;
   inset-block: 0;
   width: 2px;
-  background: var(--chat-warning);
+  background: var(--hub-ink);
   transform: translateX(-1px);
-}
-
-.draftBar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--chat-space-2);
-  padding-block: var(--chat-space-2);
-  color: var(--chat-secondary);
-  font-size: var(--chat-font-sm);
-}
-
-.rowHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--chat-space-1) var(--chat-space-2);
-  font-size: var(--chat-font-sm);
 }

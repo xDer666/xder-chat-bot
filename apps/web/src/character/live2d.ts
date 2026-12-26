@@ -37,7 +37,7 @@ let localRuntimeBroken = false;
 
 /**
  * 取（或复用）Live2D 运行时：本地脚本优先，本地拿不到就回退 CDN。
- * 失败时抛出，调用方负责回退静态头像。
+ * 失败时抛出，调用方负责回退原创立绘。
  */
 export function ensureStageRuntime(): Promise<Live2DRuntime> {
   if (!runtimeTask) {

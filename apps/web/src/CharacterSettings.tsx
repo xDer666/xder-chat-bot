@@ -275,7 +275,7 @@ function CharacterPortraitSection() {
       )}
       {phase === "missing" && (
         <p className={styles.fieldHint}>
-          没有读到角色形象描述文件，聊天页的立绘会使用静态头像。
+          没有读到角色形象描述文件，聊天页的立绘会使用原创立绘。
         </p>
       )}
       {phase === "ready" && credit !== null && (
