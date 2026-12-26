@@ -17,15 +17,15 @@ import (
 // firstPromptTokens 对比，免得拿一次估算去比几次请求的和。
 func usageSnapshotFields(report domain.ModelUsageReport, estimatedFirstPromptTokens int) diagnostics.Fields {
 	fields := diagnostics.Fields{
-		"reported"             report.Rounds > 0,
-		"rounds"               report.Rounds,
-		"promptTokens"         report.Usage.PromptTokens,
-		"completionTokens"     report.Usage.CompletionTokens,
-		"totalTokens"          report.Usage.TotalTokens,
-		"cachedTokens"         report.Usage.CachedTokens,
-		"cachedRatio"          ratioOf(report.Usage.CachedTokens, report.Usage.PromptTokens),
-		"firstPromptTokens"    report.FirstPromptTokens,
-		"streamOptionsDropped" report.StreamOptionsDropped,
+		"reported":             report.Rounds > 0,
+		"rounds":               report.Rounds,
+		"promptTokens":         report.Usage.PromptTokens,
+		"completionTokens":     report.Usage.CompletionTokens,
+		"totalTokens":          report.Usage.TotalTokens,
+		"cachedTokens":         report.Usage.CachedTokens,
+		"cachedRatio":          ratioOf(report.Usage.CachedTokens, report.Usage.PromptTokens),
+		"firstPromptTokens":    report.FirstPromptTokens,
+		"streamOptionsDropped": report.StreamOptionsDropped,
 	}
 	if report.Rounds > 0 && report.FirstPromptTokens > 0 && estimatedFirstPromptTokens > 0 {
 		fields["estimatedPromptTokens"] = estimatedFirstPromptTokens
