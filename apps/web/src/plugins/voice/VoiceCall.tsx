@@ -1626,15 +1626,55 @@ export function VoiceCall({
         )?.message ?? null)
       : null);
 
+  const portrait = (
+    <div className={styles.avatarStage} data-phase={phase}>
+      <span className={styles.ring} />
+      <span className={styles.ring} />
+      <span className={styles.avatarHalo}>
+        <WhaleCompanion className={styles.heroAvatar} />
+      </span>
+      <svg
+        className={styles.seaFriends}
+        viewBox="-24 0 168 120"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <g fill="var(--hub-paper)" stroke="var(--hub-accent)" strokeWidth="1.6">
+          <circle cx="-6" cy="44" r="7" />
+          <circle cx="6" cy="24" r="3.5" />
+        </g>
+        <circle cx="-8" cy="42" r="2" fill="var(--hub-line)" />
+        <g transform="translate(121 86) rotate(12)">
+          <path
+            className={styles.starfish}
+            d="M-5 -9 Q0 -26 5 -9 Q6 -6 10 -6 Q26 -6 14 4 Q11 6 12 10
+               Q16 24 3 15 Q0 13 -3 15 Q-16 24 -12 10 Q-11 6 -14 4
+               Q-26 -6 -10 -6 Q-6 -6 -5 -9Z"
+            stroke="var(--chat-warning)"
+            strokeWidth="2"
+          />
+          <circle cx="-5" cy="2" r="1.6" />
+          <circle cx="5" cy="2" r="1.6" />
+          <path
+            d="M-2 5Q0 8 2 5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+          />
+          <path
+            d="M-9 5h3m12 0h3"
+            stroke="var(--chat-error)"
+            strokeLinecap="round"
+            strokeWidth="2"
+          />
+        </g>
+      </svg>
+    </div>
+  );
+
   const identity = (
     <div className={styles.hero}>
-      <div className={styles.avatarStage} data-phase={phase}>
-        <span className={styles.ring} />
-        <span className={styles.ring} />
-        <span className={styles.avatarHalo}>
-          <WhaleCompanion className={styles.heroAvatar} />
-        </span>
-      </div>
+      {portrait}
       <div className={styles.identity}>
         <h2 className={styles.name}>{companionName}</h2>
         <p className={styles.status} role="status">
@@ -1646,6 +1686,7 @@ export function VoiceCall({
 
   return (
     <Modal
+      data-companion-ui=""
       opened
       onClose={phase === "ringing" ? cancelOutgoingCall : onClose}
       fullScreen
@@ -1665,9 +1706,28 @@ export function VoiceCall({
       title={settingsOnly ? "语音设置" : `和${companionName}语音通话`}
     >
       <div className={styles.call}>
+        <svg
+          className={styles.tide}
+          viewBox="0 0 600 100"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d="M0 18Q120 75 270 36T600 32V100H0Z" />
+          <path
+            d="M0 56Q100 26 282 62T600 45V100H0Z"
+            fill="var(--hub-line)"
+            opacity="0.48"
+          />
+        </svg>
         <div className={styles.frame}>
           <div className={styles.header}>
             <span className={styles.eyebrow}>
+              <Icon
+                name={settingsOnly ? "settings" : "phone"}
+                width="18"
+                height="18"
+              />
               {settingsOnly ? "语音设置" : "语音通话"}
             </span>
             {settingsOnly ||
@@ -1685,13 +1745,7 @@ export function VoiceCall({
           {phase === "ready" ? (
             <div className={styles.intro}>
               <div className={styles.introInner}>
-                <div className={styles.avatarStage}>
-                  <span className={styles.ring} />
-                  <span className={styles.ring} />
-                  <span className={styles.avatarHalo}>
-                    <WhaleCompanion className={styles.heroAvatar} />
-                  </span>
-                </div>
+                {portrait}
                 <h2 className={styles.title}>
                   {settingsOnly ? "语音设置" : `和${companionName}语音通话`}
                 </h2>
@@ -1939,7 +1993,7 @@ export function VoiceCall({
                     取消
                   </Button>
                 ) : (
-                  <Button radius="xl" onClick={onClose}>
+                  <Button radius="xl" className={styles.back} onClick={onClose}>
                     返回聊天
                   </Button>
                 )}
