@@ -96,3 +96,12 @@ function show(...items) {
   - **性能数字已汇总（开发态，不是生产包）**：`E:/Codes/_tmp/20261226-xder-perf/results.json` 的 home 375/1280 分别 95/96 个请求、非 GET 0；插件目录 GET 各 2 次、17,778 bytes；avatar 375/1280 分别 103/104 个请求，Live2D 相关资源均 7 个、240,854 bytes，耗时 35/71ms，errors/blocked 均 0。
   - **双人场景笺前端面板已实现并验收**：新增 `apps/web/src/plugins/panels/SceneCardsPanel.tsx/.module.css`，注册 `scene-cards`；六张原创本地场景卡，支持选卡、复制邀请句、明确不会自动发送/修改设定；临时 GET 注入验收在 375x812 与 1280x800 均通过，6 张卡、复制状态、无横向溢出、blocked 0、errors 0。后端官方目录当前没有 `scene-cards`，且受保护的 `apps/server/internal/pluginhost/packages.go` 不改不提交，因此真实目录接入待用户后续决定。
   - **上下文预算**：本轮多次运行 `node scripts/context-budget.mjs --json`，均返回“会话日志里还没有足够的用量记录（尚未发生模型调用）”；没有可用的 `totalTokens/contextWindow`，未做任何百分比或余量推算。
+
+- **【2026-12-27 00:35 · 上下文预算脚本修复 + 交接】**
+  - 用户指出 `scripts/context-budget.mjs` 读不到上下文是脚本问题，实测确认三处 bug：①只按 `.zstd` 文件 mtime 猜“最新会话”（应使用进程环境变量 `DSH_SESSION_ID`）；②`zlib.zstdDecompressSync()` 只解出追加式日志的第一个 frame（1.9MB 文件被读成 204B 一条 session 记录）；③只匹配顶层 `"totalTokens"`，而 DSH 真实字段是 `data.usage.totalTokens` / `data.contextWindow`。
+  - 已修复并验证：脚本改为**必须**用 `DSH_SESSION_ID`（或 `--session`）定位会话、拼接全部 zstd frame、解析 JSON 事件的 usage；找不到当前会话或尚未产生 usage 时输出 `status: pending`（exit 2），**绝不回退读别的会话**。`--json` 输出新增 `source/samples/parsedEvents`。
+  - **修复后真实读数（同一脚本，2026-12-27 00:33 +08:00）**：session=`session-1f191999-1a02-4d92-92e9-3e8bc9ae0184`，模型 Deepseek V4.1 Flash Pro，窗口 500,000，已用 **201,223（40.2%）**，剩余 298,777，样本 202，状态 **over-budget（已越过 200K 交接线）**。此前“尚未发生模型调用”的读数全部作废，本轮工作是在错误读数下继续的，已越线。
+  - 按红线已停止新开发。**本地提交 `0bfd828`**（12 文件）含：原创大肥鱼重绘 FishPortrait.tsx/.css + slot.tsx 状态接线（idle/talking/happy/wave/walk，含 motion 类型补齐）、PortraitSettings、portraitSource、Stage/stage.module.css、SceneCardsPanel.tsx/.css + registry 注册、HANDOFF.md。另有脚本修复提交见 git log。
+  - 已验证（4311 HMR，非 GET 全拦截）：art-check 375/844/1280 通过（18 动画、reduced-motion 归零、0 重复 ID、0 本机模型请求）；host-check 375/1280 通过（status 0→2→3、catalog 2、blocked 0）；scene-check 375/1280 通过（6 卡、复制、无溢出，仅临时 GET 注入）；perf 数字已汇总（home 95/96 请求、目录 2×17778B、avatar 103/104、live2d 7 资源 240854B、35/71ms）。
+  - 未做：`scene-cards` 的真实后端官方目录条目（`apps/server/internal/pluginhost/packages.go` 受保护，不改不提交；现在面板代码已注册但真实目录看不到它，只在 Playwright GET 注入下验证过）。未运行 build/类型/格式/全量测试。
+  - **下一棒第一步**：`node scripts/context-budget.mjs`（会输出真实数字；现在已能工作）。若仍 over-budget，先交接再谈开发；其余待办与边界见上方最新条目与 `E:/Codes/_tmp/20261226-xder-night/REVIEW.md`。
