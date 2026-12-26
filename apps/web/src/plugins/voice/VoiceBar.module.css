@@ -1,0 +1,138 @@
+.bar {
+  min-width: 0;
+}
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  border-radius: 0.375rem;
+  background: var(--chat-error-soft);
+  color: var(--chat-error);
+  font-size: var(--chat-font-xs);
+  line-height: 1.5;
+}
+.notice span { flex: 1; min-width: 0; }
+.dismiss {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+.row[data-right] {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.right {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.round {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 1.5px solid var(--chat-line-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--chat-text);
+  cursor: pointer;
+  transition:
+    background var(--chat-motion),
+    border-color var(--chat-motion),
+    color var(--chat-motion),
+    opacity var(--chat-motion);
+}
+.round:hover:not(:disabled) {
+  border-color: var(--chat-accent);
+  background: var(--chat-hover-bg);
+}
+.round:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.round[aria-pressed="true"] {
+  border-color: var(--chat-warning);
+  background: var(--chat-warning-soft);
+  color: var(--chat-warning);
+}
+.talk {
+  width: 100%;
+  min-width: 0;
+  height: 2.9rem;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid transparent;
+  border-radius: var(--chat-radius-pill);
+  background: var(--chat-raised);
+  color: var(--chat-text);
+  font: inherit;
+  font-size: var(--chat-font-md);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  touch-action: none;
+  transition:
+    background var(--chat-motion),
+    border-color var(--chat-motion),
+    color var(--chat-motion),
+    transform 100ms ease;
+}
+.talk:hover:not(:disabled) {
+  /* Touch browsers keep :hover after the send tap. Keep this neutral so a
+     finished recording never looks active/green while the button is hovered. */
+  border-color: var(--chat-line-strong);
+  background: var(--chat-hover-bg);
+}
+.talk[data-recording] {
+  border-color: var(--chat-accent);
+  background: var(--chat-accent-soft);
+  color: var(--chat-accent);
+}
+/* The recording state keeps the same large pill shape while visibly active. */
+.talk[data-recording]:hover:not(:disabled) {
+  border-color: var(--chat-accent);
+  background: var(--chat-accent-soft-hover);
+}
+.talk:disabled {
+  color: var(--chat-muted);
+  opacity: 0.86;
+  cursor: default;
+}
+.note {
+  margin: 0.45rem 0 0;
+  color: var(--chat-muted);
+  font-size: var(--chat-font-xs);
+  line-height: 1.5;
+  text-align: center;
+}
+@media (max-width: 30rem) {
+  .row { gap: 0.4rem; }
+  .right { gap: 0.3rem; }
+  .round { width: 2.55rem; height: 2.55rem; }
+  .talk { height: 2.75rem; padding-inline: 0.6rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .round, .talk { transition: none; }
+}

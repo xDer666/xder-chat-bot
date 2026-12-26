@@ -1,0 +1,23 @@
+{
+  "id": "example-mcp",
+  "name": "示例 MCP 工具包",
+  "version": "1.0.0",
+  "description": "自带一个 Node stdio MCP 服务与一个技能的最小插件包：向模型提供 echo_text 与 server_info 两个工具。",
+  "kind": "bundle",
+  "mcpServers": [
+    {
+      "id": "demo",
+      "command": "node",
+      "args": ["mcp/server.mjs"],
+      "cwd": "__PACKAGE_DIR__",
+      "env": { "EXAMPLE_MCP_GREETING": "你好，这是宿主显式传进来的环境变量" }
+    }
+  ],
+  "skills": [
+    {
+      "name": "demo-tools",
+      "description": "什么时候该用 echo_text 与 server_info，以及工具失败时该怎么如实说明。",
+      "path": "skills/example/SKILL.md"
+    }
+  ]
+}

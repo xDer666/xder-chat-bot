@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "your-model-id",
+  "name": "角色展示名",
+  "attribution": {
+    "author": "作者 / 版权方",
+    "source": "来源站点或作品名",
+    "url": "https://example.com/source-page",
+    "note": "可选：补充署名细节，例如原画 / 建模分别是谁"
+  },
+  "license": {
+    "spdx": "CC0-1.0"
+  },
+  "redistributable": false,
+  "rootPath": "%LOCALAPPDATA%\\XDerChatBot\\models\\your-model-id",
+  "manifest": "your model.model3.json",
+  "idleMotion": {
+    "group": "Idle",
+    "index": 0
+  },
+  "expressions": [
+    "smile"
+  ],
+  "fallbackImage": "preview.png",
+  "notes": "复制这份文件改成你自己的模型；模型文件放在 rootPath 指向的本机目录，绝不进仓库。"
+}

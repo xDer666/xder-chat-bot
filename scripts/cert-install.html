@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XDerChatBot 本地证书</title>
+<style>
+  body { margin: 0; padding: 24px; background: #f4f6f1; color: #191919; font-family: system-ui, 'Microsoft YaHei', sans-serif; line-height: 1.7; }
+  main { max-width: 580px; margin: 0 auto; background: #fff; border: 1px solid #d6d6d6; border-radius: 14px; padding: 22px; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  p { margin: 8px 0; }
+  ol { padding-left: 20px; }
+  li { margin: 10px 0; }
+  a.button { display: inline-block; margin: 8px 0; padding: 10px 16px; border-radius: 999px; background: #087443; color: #fff; text-decoration: none; font-weight: 600; }
+  code { background: #eef3ef; border-radius: 4px; padding: 1px 5px; word-break: break-all; }
+  small { color: #666; }
+</style>
+</head>
+<body>
+<main>
+<h1>XDerChatBot 本地证书</h1>
+<p>浏览器只有在 HTTPS 页面才允许使用麦克风。这里只提供本机根证书和安装步骤，不包含聊天数据。</p>
+<p><a class="button" href="/xder-local-ca.cer" download>下载根证书（.cer）</a> <a href="/xder-local-ca.crt" download>.crt 版本</a></p>
+<ol>
+<li><strong>Windows（Edge / Chrome）</strong>：下载后双击 → 安装证书 → 当前用户 → 将所有的证书都放入下列存储 → 受信任的根证书颁发机构 → 完成，然后重启浏览器。</li>
+<li><strong>安卓</strong>：下载后在设置里搜索「安装证书」或「CA 证书」，选择该文件安装（不同品牌菜单位置不同）。</li>
+<li><strong>iPhone</strong>：用 Safari 打开本页下载 → 设置 → 已下载描述文件 → 安装；再到 设置 → 通用 → 关于本机 → 证书信任设置，为 XDerChatBot Local CA 打开完全信任。</li>
+</ol>
+<p>信任完成后，用同一 Wi-Fi 的手机打开：<br><code>__WEB_URL__</code></p>
+<p><small>证书只用于本机服务；请勿把证书目录里的 <code>ca.key</code> 发给别人。</small></p>
+</main>
+</body>
+</html>

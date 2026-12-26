@@ -1,0 +1,14 @@
+{
+  "id": "example-skills",
+  "name": "示例技能包",
+  "version": "1.0.0",
+  "description": "只带一个技能的最小插件包：复制后改名、替换技能正文即可使用。",
+  "kind": "skills",
+  "skills": [
+    {
+      "name": "example",
+      "description": "示例技能：演示一份技能文件该写什么，以及模型怎么按需读到它的全文。",
+      "path": "skills/example/SKILL.md"
+    }
+  ]
+}

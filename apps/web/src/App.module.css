@@ -1,0 +1,170 @@
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: 100vh;
+  height: var(--visual-height, 100dvh);
+  isolation: isolate;
+  background: var(--chat-bg);
+}
+
+/*
+ * 宽屏双形态：左半屏立绘舞台 + 右半屏聊天面板。
+ * 轨道尺寸由 App.tsx 从 character/layout.ts 注入：聊天列 clamp(400px, 42%, 560px)
+ * 是定宽轨道，立绘抢不走这 400px 下限；舞台最小 440px。
+ * 放不下时 App 不会切到 split，所以这里不会横向溢出。
+ */
+.workspace[data-layout="split"] {
+  grid-template-columns:
+    minmax(var(--stage-min-width, 440px), 1fr)
+    clamp(
+      var(--chat-column-min, 400px),
+      var(--chat-column-ratio, 42%),
+      var(--chat-column-max, 560px)
+    );
+}
+
+/* 立绘舞台列：裁掉出血部分，并在右侧画一条分隔线。 */
+.stageColumn {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-inline-end: 1px solid var(--chat-hairline);
+}
+
+.main {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--chat-bg);
+}
+
+.topbar {
+  position: relative;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  min-width: 0;
+  min-height: calc(3.25rem + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) max(0.375rem, env(safe-area-inset-right)) 0
+    max(0.375rem, env(safe-area-inset-left));
+  background: var(--chat-bg);
+  color: var(--chat-text);
+}
+
+.navButton {
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: var(--chat-text);
+  transition:
+    background var(--chat-motion),
+    transform var(--chat-motion);
+}
+
+.navButton:hover {
+  background: var(--chat-hover-bg);
+  color: var(--chat-text);
+}
+
+.navButton:active {
+  transform: scale(0.94);
+}
+
+.navButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.navButton:disabled:hover {
+  background: transparent;
+  color: var(--chat-text);
+}
+
+.topActions {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+}
+
+.heading {
+  min-width: 0;
+  text-align: center;
+}
+
+.heading h1 {
+  margin: 0;
+  overflow: hidden;
+  color: var(--chat-text);
+  font-size: var(--chat-font-title);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.typingDots {
+  display: inline-flex;
+  margin-inline-start: 0.12em;
+  color: var(--chat-typing-dot);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.typingDots span {
+  display: inline-block;
+  animation: typingDot 1.2s ease-in-out infinite;
+}
+
+.typingDots span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.typingDots span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes typingDot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-0.08em);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .typingDots span {
+    animation: none;
+    opacity: 0.8;
+  }
+}
+
+.drawer {
+  display: flex;
+  flex-direction: column;
+  background: var(--chat-sidebar);
+  color: var(--chat-text);
+}
+
+.drawerHeader {
+  flex: none;
+  min-height: 3.5rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--chat-hairline);
+  background: var(--chat-chrome);
+}
+
+.drawerBody {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}

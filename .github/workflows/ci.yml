@@ -1,0 +1,72 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/server/go.mod
+          cache: true
+          cache-dependency-path: apps/server/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Ensure C compiler (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential
+          gcc --version
+      - name: Ensure C compiler (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $gcc = Get-Command gcc -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $gcc) {
+            choco install mingw -y --no-progress
+            $roots = @(
+              (Join-Path $env:ProgramData 'chocolatey\lib\mingw'),
+              (Join-Path $env:ProgramData 'chocolatey\bin'),
+              (Join-Path $env:ProgramData 'mingw64'),
+              'C:\mingw64',
+              'C:\tools\mingw64',
+              'C:\msys64\mingw64\bin',
+              (Join-Path $env:ProgramFiles 'mingw64')
+            )
+            $found = $null
+            foreach ($root in $roots) {
+              if (-not (Test-Path -LiteralPath $root)) { continue }
+              $found = Get-ChildItem -LiteralPath $root -Filter 'gcc.exe' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($found) { break }
+            }
+            if (-not $found) {
+              throw 'gcc.exe was not found after installing the Chocolatey mingw package.'
+            }
+            $gccDir = Split-Path -Parent $found.FullName
+            Add-Content -Path $env:GITHUB_PATH -Value $gccDir
+            $env:Path = "$gccDir$([IO.Path]::PathSeparator)$env:Path"
+            $gcc = Get-Command gcc -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          if (-not $gcc) { throw 'gcc is still unavailable after updating PATH.' }
+          $gccDir = Split-Path -Parent $gcc.Source
+          if ($gccDir) { Add-Content -Path $env:GITHUB_PATH -Value $gccDir }
+          gcc --version
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
+      - run: npx playwright install --with-deps chromium webkit
+        if: runner.os == 'Linux'
+      - run: npx playwright install chromium webkit
+        if: runner.os == 'Windows'
+      - run: npm run test:e2e

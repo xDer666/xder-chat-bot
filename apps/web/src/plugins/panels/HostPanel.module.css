@@ -1,0 +1,366 @@
+/* The host/read-only plugin panel. Colours come from the shared theme
+   variables in theme.css so light and dark follow the app setting. */
+
+.panel {
+  display: grid;
+  gap: 0.85rem;
+  min-width: 0;
+  color: var(--chat-text);
+  font-size: var(--chat-font-base);
+}
+
+.panel code {
+  font-family: var(--chat-mono);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.headMeta {
+  margin: 0;
+  color: var(--chat-muted);
+  font-size: var(--chat-font-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  margin: -0.15rem 0 0;
+  color: var(--chat-muted);
+  font-size: var(--chat-font-xs);
+  line-height: 1.6;
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(11rem, auto);
+  align-items: center;
+  gap: 0.9rem 1.5rem;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--chat-radius-md);
+  padding: 0.95rem 1.05rem;
+  background: var(--chat-surface);
+  min-width: 0;
+}
+
+.clockBlock {
+  min-width: 0;
+}
+
+.clockLabel {
+  color: var(--chat-muted);
+  font-size: var(--chat-font-xs);
+}
+
+.clock {
+  display: block;
+  margin: 0.15rem 0 0.25rem;
+  font-family: var(--chat-mono);
+  font-size: clamp(2rem, 1.1rem + 3.2vw, 2.9rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  color: var(--chat-text);
+}
+
+.clockDate {
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-sm);
+}
+
+.clockMeta {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  min-width: 0;
+}
+
+.clockMeta > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: var(--chat-font-xs);
+}
+
+.clockMeta dt {
+  color: var(--chat-muted);
+  white-space: nowrap;
+}
+
+.clockMeta dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.section {
+  display: grid;
+  gap: 0.7rem;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--chat-radius-md);
+  padding: 0.9rem 1rem;
+  background: var(--chat-surface);
+  min-width: 0;
+}
+
+.sectionHead {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: var(--chat-font-sm);
+  font-weight: 650;
+}
+
+.sectionHint {
+  color: var(--chat-muted);
+  font-size: var(--chat-font-xs);
+}
+
+.statGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.6rem;
+}
+
+.stat {
+  display: grid;
+  gap: 0.18rem;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--chat-radius-sm);
+  padding: 0.7rem 0.75rem;
+  background: var(--chat-bg);
+  min-width: 0;
+}
+
+.statLabel {
+  color: var(--chat-muted);
+  font-size: var(--chat-font-xs);
+}
+
+.statValue {
+  font-size: var(--chat-font-md);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.statDetail {
+  color: var(--chat-muted);
+  font-size: 0.72rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.sectionFoot {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  color: var(--chat-muted);
+  font-size: var(--chat-font-xs);
+}
+
+.rows {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.rows > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  border-radius: var(--chat-radius-sm);
+  padding: 0.5rem 0.65rem;
+  background: var(--chat-bg);
+  font-size: var(--chat-font-sm);
+  min-width: 0;
+}
+
+.rows > div > span {
+  color: var(--chat-muted);
+  white-space: nowrap;
+}
+
+.rows strong {
+  text-align: right;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.rows code {
+  font-size: 0.78rem;
+}
+
+.rows strong[data-state="ready"] {
+  color: var(--chat-ok);
+}
+
+.rows strong[data-state="error"] {
+  color: var(--chat-error);
+}
+
+.rows strong[data-state="pending"] {
+  color: var(--chat-muted);
+}
+
+.source {
+  margin: 0;
+  color: var(--chat-muted);
+  font-size: var(--chat-font-xs);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.tool {
+  display: grid;
+  gap: 0.45rem;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--chat-radius-sm);
+  padding: 0.7rem 0.75rem;
+  background: var(--chat-bg);
+  min-width: 0;
+}
+
+.toolHead {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.toolHead strong {
+  font-size: var(--chat-font-sm);
+}
+
+.toolName {
+  color: var(--chat-accent);
+  font-size: var(--chat-font-sm);
+}
+
+.toolSummary {
+  margin: 0;
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-xs);
+  line-height: 1.7;
+}
+
+.fieldList {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  font-size: var(--chat-font-xs);
+}
+
+.fieldList > span {
+  color: var(--chat-muted);
+  white-space: nowrap;
+}
+
+.fieldList > div {
+  display: flex;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.fieldList code {
+  border-radius: 0.3rem;
+  padding: 0.05rem 0.35rem;
+  background: var(--chat-hover-bg);
+  font-size: 0.7rem;
+  overflow-wrap: anywhere;
+}
+
+.tableWrap {
+  border: 1px solid var(--chat-line);
+  border-radius: var(--chat-radius-sm);
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  min-width: 21rem;
+  border-collapse: collapse;
+  font-size: var(--chat-font-xs);
+}
+
+.table th,
+.table td {
+  border-bottom: 1px solid var(--chat-line);
+  padding: 0.45rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.table thead th {
+  background: var(--chat-bg);
+  color: var(--chat-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.table tbody th {
+  font-weight: 500;
+  color: var(--chat-text);
+}
+
+.table tbody tr:last-child th,
+.table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.available {
+  color: var(--chat-ok);
+}
+
+.unavailable {
+  color: var(--chat-muted);
+}
+
+.footNote {
+  margin: 0;
+  color: var(--chat-muted);
+  font-size: var(--chat-font-xs);
+  line-height: 1.65;
+}
+
+/* Narrow panels (phone settings sheet) stack the clock meta under the clock
+   and let each row wrap instead of squeezing two columns. */
+@media (max-width: 40rem) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .statGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .rows > div {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.15rem;
+  }
+
+  .rows strong {
+    text-align: left;
+  }
+}

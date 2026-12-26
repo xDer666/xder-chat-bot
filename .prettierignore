@@ -1,0 +1,9 @@
+node_modules/
+dist/
+package-lock.json
+playwright-report/
+test-results/
+AGENTS.md
+TECH-STACK.md
+# Deep PTC 自动维护的项目记录，不属于可格式化源码
+PROJECT-CARDS.md

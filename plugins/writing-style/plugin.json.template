@@ -1,0 +1,29 @@
+{
+  "id": "writing-style",
+  "name": "文笔与网感",
+  "version": "1.0.0",
+  "description": "让大肥鱼学会像真人说话：内置中文网络热梗库（10808 条）与真实对话语气样本，自动从 GitHub 更新。",
+  "kind": "bundle",
+  "mcpServers": [
+    {
+      "id": "corpus",
+      "command": "{{NODE}}",
+      "args": ["{{SERVER}}"],
+      "cwd": "{{DIR}}",
+      "env": { "XDER_WRITING_CACHE": "{{CACHE}}" }
+    }
+  ],
+  "ui": { "entry": "ui/index.html", "title": "文笔与网感", "slots": ["plugin.detail.view"] },
+  "skills": [
+    {
+      "name": "human-tone",
+      "description": "怎么写得像真人在打字：句子结构、标点习惯、要避免的模型腔、真人接话方式与对照示例。",
+      "path": "skills/human-tone/SKILL.md"
+    },
+    {
+      "name": "meme-usage",
+      "description": "网络热梗的使用规范：什么场合用、什么场合别用、频率上限，以及查梗/刷梗工具怎么调用。",
+      "path": "skills/meme-usage/SKILL.md"
+    }
+  ]
+}

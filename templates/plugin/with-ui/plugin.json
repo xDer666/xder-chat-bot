@@ -1,0 +1,12 @@
+{
+  "id": "example-ui",
+  "name": "示例界面包",
+  "version": "1.0.0",
+  "description": "只带一个沙箱界面页面的最小插件包：人物插件详情页会多一个「界面」页签。",
+  "ui": {
+    "entry": "ui/index.html",
+    "title": "示例界面",
+    "description": "展示宿主与沙箱界面的握手、主题切换和释放。",
+    "slots": ["plugin.detail.view"]
+  }
+}

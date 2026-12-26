@@ -1,0 +1,16 @@
+# 模型资产永远不进仓库（授权各不相同，且体积过大）
+*.moc3
+*.model3.json
+*.motion3.json
+*.exp3.json
+*.physics3.json
+*.cdi3.json
+*.vtube.json
+live2dcubismcore*.js
+Live2D/
+models/
+
+# demo 构建产物与本地临时文件
+demo/.build/
+demo/vendor/
+*.log

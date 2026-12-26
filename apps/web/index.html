@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="description" content="XDerChatBot · 本地优先的 AI 聊天空间" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      (() => {
+        try {
+          const saved = localStorage.getItem("xder-chat-color-scheme");
+          const dark =
+            saved === "dark" ||
+            ((!saved || saved === "auto") &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.setAttribute(
+            "data-mantine-color-scheme",
+            dark ? "dark" : "light",
+          );
+        } catch {}
+      })();
+    </script>
+    <title>XDerChatBot · AI 聊天</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

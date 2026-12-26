@@ -1,0 +1,37 @@
+node_modules/
+dist/
+apps/server/bin/
+*.tsbuildinfo
+*.log
+playwright-report/
+test-results/
+coverage/
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-*
+
+# 数据库、凭据与隐私数据：绝不允许进入仓库
+# （真实聊天数据库、记忆库、声纹、语音附件都存在 %LOCALAPPDATA%，不在仓库内）
+*.sqlite3
+*.db
+*.db3
+*-wal
+*-shm
+credentials.yaml
+.credentials*
+certs/
+*.cer
+*.p12
+voice-messages/
+logs/
+data/
+
+# 本地演示素材（仅本机使用，不入库）
+dafeiyu-clone-preview.wav
+Screenrecorder-2026-12-24-11-51-50-367.mp4
+
+# 内部记录：本地开发自用，不随仓库公开
+PROJECT-CARDS.md
+AGENTS.md

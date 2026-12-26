@@ -1,0 +1,61 @@
+.control {
+  flex: none;
+  border: 1px solid var(--chat-card-border);
+  border-radius: 50%;
+  background: var(--chat-control-bg);
+  color: var(--chat-secondary);
+  box-shadow: var(--chat-control-shadow);
+  transition:
+    color var(--chat-motion),
+    background var(--chat-motion),
+    border-color var(--chat-motion),
+    transform var(--chat-motion);
+}
+
+.control:hover {
+  border-color: var(--chat-hover-border);
+  background: var(--chat-accent-soft);
+  color: var(--chat-accent);
+  transform: translateY(-1px);
+}
+
+.control:active {
+  transform: translateY(0) scale(0.96);
+}
+
+.menu {
+  border-color: var(--chat-card-border);
+  border-radius: 0.9rem;
+  background: var(--chat-surface);
+  box-shadow: var(--chat-shadow-float);
+}
+
+.label {
+  padding: 0.4rem 0.625rem;
+  color: var(--chat-muted);
+  font-size: var(--chat-font-xs);
+  font-weight: 650;
+}
+
+.item {
+  min-height: 2.25rem;
+  border-radius: 0.65rem;
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-sm);
+}
+
+.itemContent {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.item:hover,
+.item[aria-checked="true"] {
+  background: var(--chat-accent-soft);
+  color: var(--chat-accent);
+}
+
+.item[aria-checked="true"] {
+  font-weight: 650;
+}

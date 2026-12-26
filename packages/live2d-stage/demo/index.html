@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Live2D 舞台验证页 · @xder/live2d-stage</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0f1115;
+        --panel: #171a21;
+        --panel-2: #1f242d;
+        --border: #2a303b;
+        --text: #e8ebf0;
+        --muted: #97a1b0;
+        --accent: #5aa9ff;
+        --danger: #ff6b6b;
+        --warn: #ffcc66;
+        font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+      body { display: flex; flex-direction: column; }
+      header {
+        display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+        padding: 14px 20px 10px; border-bottom: 1px solid var(--border);
+      }
+      header h1 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: .2px; }
+      header .sub { color: var(--muted); font-size: 12px; }
+      .layout { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: 0; }
+      @media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; } }
+      .stage-pane { position: relative; display: flex; flex-direction: column; min-height: 0; padding: 16px; gap: 10px; }
+      #stage {
+        flex: 1; min-height: 320px; position: relative; border-radius: 14px; overflow: hidden;
+        background: radial-gradient(120% 90% at 50% 15%, #2a3341 0%, #12151b 70%);
+        border: 1px solid var(--border);
+      }
+      #attribution {
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+        font-size: 12px; color: var(--muted); line-height: 1.6;
+      }
+      #attribution .badge {
+        padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+        background: rgba(255, 204, 102, .14); color: var(--warn); border: 1px solid rgba(255, 204, 102, .35);
+      }
+      #error {
+        display: none; margin: 0 16px; padding: 12px 14px; border-radius: 10px;
+        background: rgba(255, 107, 107, .1); border: 1px solid rgba(255, 107, 107, .4);
+        font-size: 13px; line-height: 1.7; white-space: pre-wrap;
+      }
+      #error code { color: var(--danger); font-weight: 600; }
+      aside { border-left: 1px solid var(--border); background: var(--panel); padding: 16px; overflow: auto; }
+      aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 18px 0 8px; }
+      aside h2:first-child { margin-top: 0; }
+      dl { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 4px 10px; margin: 0; font-size: 12px; }
+      dt { color: var(--muted); }
+      dd { margin: 0; overflow-wrap: anywhere; }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+      button, select {
+        font: inherit; font-size: 12px; color: var(--text); background: var(--panel-2);
+        border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; cursor: pointer;
+      }
+      button:hover, select:hover { border-color: var(--accent); }
+      button:disabled { opacity: .45; cursor: not-allowed; }
+      #log {
+        margin: 0; padding: 10px; min-height: 120px; max-height: 240px; overflow: auto;
+        background: #0b0e13; border: 1px solid var(--border); border-radius: 8px;
+        font-family: Consolas, "Cascadia Mono", monospace; font-size: 11px; line-height: 1.6; color: var(--muted);
+        white-space: pre-wrap; overflow-wrap: anywhere;
+      }
+      .empty { color: var(--muted); font-size: 13px; line-height: 1.8; }
+      .empty code { color: var(--accent); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Live2D 舞台验证页</h1>
+      <span class="sub">@xder/live2d-stage · 模型来自本机路径，不进仓库</span>
+      <span class="sub" id="status">状态：初始化中</span>
+    </header>
+
+    <div id="error"></div>
+
+    <div class="layout">
+      <section class="stage-pane">
+        <div id="stage"></div>
+        <div id="attribution"></div>
+      </section>
+
+      <aside>
+        <h2>模型信息</h2>
+        <dl id="meta"><dt>—</dt><dd class="empty">等待加载</dd></dl>
+
+        <h2>操作</h2>
+        <div class="row">
+          <button id="btn-idle" type="button" disabled>播放待机</button>
+          <button id="btn-reset-expression" type="button" disabled>恢复表情</button>
+        </div>
+        <div class="row">
+          <select id="select-expression" disabled><option>（没有表情）</option></select>
+        </div>
+        <div class="row">
+          <button id="btn-focus-head" type="button" disabled>看向头部</button>
+          <button id="btn-focus-left" type="button" disabled>看左</button>
+          <button id="btn-focus-center" type="button" disabled>看镜头</button>
+          <button id="btn-focus-right" type="button" disabled>看右</button>
+        </div>
+        <div class="row">
+          <button id="btn-dispose" type="button" disabled>销毁舞台</button>
+        </div>
+
+        <h2>运行统计</h2>
+        <dl id="stats"><dt>—</dt><dd class="empty">—</dd></dl>
+
+        <h2>日志</h2>
+        <pre id="log"></pre>
+
+        <h2>怎么用</h2>
+        <div class="empty">
+          <p>参数：<code>?descriptor=</code> 必填（描述文件地址），<code>&amp;root=</code> 覆盖模型目录，
+          <code>&amp;core=</code> / <code>&amp;pixi=</code> / <code>&amp;live2d=</code> 覆盖三个脚本地址，
+          <code>&amp;motion=on</code> 强制忽略系统「减少动态效果」。</p>
+          <p>页面本身不带 Cubism Core：请自行下载 <code>live2dcubismcore.min.js</code>（官方地址见 README），
+          或用 <code>?core=</code> 指向你自己的副本。</p>
+        </div>
+      </aside>
+    </div>
+
+    <script type="module" src="./.build/demo/main.js"></script>
+    <script>
+      // 构建产物缺失时给出人话提示，避免只有一个空白页。
+      window.addEventListener("load", function () {
+        setTimeout(function () {
+          var api = window.__live2dStage;
+          if (!api) {
+            var box = document.getElementById("error");
+            if (box) {
+              box.style.display = "block";
+              box.textContent =
+                "没有找到构建产物 demo/.build/demo/main.js。\n" +
+                "先在仓库根目录运行：npm run build:demo --workspace @xder/live2d-stage（只调用根目录已有的 tsc，不安装任何新依赖）。";
+            }
+          }
+        }, 800);
+      });
+    </script>
+  </body>
+</html>

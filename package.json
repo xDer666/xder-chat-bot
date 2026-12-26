@@ -1,0 +1,40 @@
+{
+  "name": "xder-chat-bot",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "npm@11.21.3",
+  "engines": {
+    "node": "^24.15.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "tsc -b && npm run build --workspace @xder/web && node scripts/build-server.mjs",
+    "start": "node scripts/run-xder-go.mjs start",
+    "cert:setup": "node scripts/run-xder-go.mjs cert",
+    "voice:setup": "node scripts/voice-setup.mjs",
+    "memory:setup": "node scripts/memory-setup.mjs",
+    "memory:service": "node scripts/memory-service.mjs",
+    "memory:backfill": "node scripts/memory-backfill.mjs",
+    "diagnostics": "node scripts/run-xder-go.mjs diagnostics",
+    "typecheck": "tsc -b",
+    "test:go": "node scripts/run-xder-go.mjs test",
+    "test": "npm run test:go && npm run typecheck && vitest run",
+    "test:e2e": "node scripts/e2e.mjs",
+    "lint": "eslint .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.13.2",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vitest": "5.1.2"
+  }
+}

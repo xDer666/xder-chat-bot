@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+<title>文笔与网感</title>
+<!-- 首帧之前就把配色定好，避免宿主消息到达前闪一下错主题。 -->
+<script>
+(function () {
+  var dark = false;
+  try { dark = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches); } catch (error) {}
+  document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+})();
+</script>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --border: #e6eaea;
+  --text: #1c2528;
+  --text-muted: #4f5b5f;
+  --text-faint: #647074;
+  --accent: #12807c;
+  --accent-text: #0f6f6b;
+  --accent-soft: rgba(18, 128, 124, 0.09);
+  --code-bg: #f2f6f6;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1a1a1a;
+  --border: #2e3131;
+  --text: #e8ecec;
+  --text-muted: #a6b0b0;
+  --text-faint: #7e8a8a;
+  --accent: #5cc7c0;
+  --accent-text: #8adbd5;
+  --accent-soft: rgba(92, 199, 192, 0.13);
+  --code-bg: #242727;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body {
+    transition: none;
+  }
+}
+
+.page {
+  max-width: 700px;
+  margin: 0 auto;
+  padding: 40px 24px 28px;
+}
+
+@media (max-width: 480px) {
+  .page {
+    padding: 28px 18px 22px;
+  }
+}
+
+.eyebrow {
+  margin: 0 0 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: var(--accent-text);
+}
+
+h1 {
+  margin: 0;
+  font-size: 27px;
+  font-weight: 600;
+  line-height: 1.32;
+  letter-spacing: -0.005em;
+}
+
+@media (max-width: 480px) {
+  h1 {
+    font-size: 23px;
+  }
+}
+
+.lede {
+  margin: 12px 0 0;
+  max-width: 46ch;
+  color: var(--text-muted);
+}
+
+.facts {
+  margin: 18px 0 0;
+  font-size: 13px;
+  color: var(--text-faint);
+}
+
+.facts span + span::before {
+  content: "·";
+  margin: 0 9px;
+}
+
+.section {
+  margin-top: 40px;
+}
+
+.section h2 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+
+.section-note {
+  margin: 0 0 16px;
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+
+.features {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.feature {
+  position: relative;
+  padding: 18px 0 18px 22px;
+  border-top: 1px solid var(--border);
+}
+
+.feature:last-child {
+  border-bottom: 1px solid var(--border);
+}
+
+.feature::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 25px;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.feature h3 {
+  margin: 0 0 5px;
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.feature p {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--text-muted);
+}
+
+.rows {
+  margin: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  gap: 4px 18px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+
+.row:last-child {
+  border-bottom: 1px solid var(--border);
+}
+
+.row dt {
+  justify-self: start;
+  margin: 0;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+.row dd {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 560px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+}
+
+.source-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.source {
+  padding: 16px 0;
+  border-top: 1px solid var(--border);
+}
+
+.source:last-child {
+  border-bottom: 1px solid var(--border);
+}
+
+.source-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0;
+}
+
+.source-name {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.license {
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.source-desc {
+  margin: 6px 0 0;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.source-slug {
+  margin: 4px 0 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-faint);
+  overflow-wrap: anywhere;
+}
+
+.foot {
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.foot-line {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-faint);
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--text-faint);
+}
+
+.status::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.65;
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <main>
+    <header class="masthead">
+      <p class="eyebrow">人物插件</p>
+      <h1 id="plugin-name">文笔与网感</h1>
+      <p class="lede">让大肥鱼说话像真人，而不是像模型。插件把中文网络热梗库和真实对话语气样本一起交给模型，动笔之前先查梗、先听人怎么说话。</p>
+      <p class="facts"><span>10808 条热梗</span><span>2 个技能</span><span>5 个工具</span></p>
+    </header>
+
+    <section class="section" aria-labelledby="section-does">
+      <h2 id="section-does">它做什么</h2>
+      <ul class="features">
+        <li class="feature">
+          <h3>中文网络热梗检索</h3>
+          <p>内置 10808 条热梗，每条带释义、出处和情绪标签。想确认某个梗到底什么意思，或者想找一个能表达特定情绪、特定场景的梗，直接搜就行。</p>
+        </li>
+        <li class="feature">
+          <h3>真实对话语气样本</h3>
+          <p>从真实中文对话语料里取原句，可以按情绪、场景或关键词筛。模型先看见真人怎么接话、怎么带情绪，再动笔，写出来才不像模板。</p>
+        </li>
+        <li class="feature">
+          <h3>自动更新</h3>
+          <p>语料不随插件包分发，由插件在运行时下载并缓存在本机，默认每 24 小时检查一次。离线时继续用已有缓存，上游仓库改名或删除也不影响已缓存的部分。</p>
+        </li>
+      </ul>
+    </section>
+
+    <section class="section" aria-labelledby="section-skills">
+      <h2 id="section-skills">技能</h2>
+      <p class="section-note">两个技能以提示词形式提供，模型需要时再加载全文。</p>
+      <dl class="rows">
+        <div class="row">
+          <dt>human-tone</dt>
+          <dd>怎么写得像真人在打字：句子结构、标点习惯、要避免的模型腔，以及真人接话方式和对照示例。</dd>
+        </div>
+        <div class="row">
+          <dt>meme-usage</dt>
+          <dd>热梗的使用规范：什么场合用、什么场合别用、频率上限，以及查梗、刷梗工具怎么调用。</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="section" aria-labelledby="section-tools">
+      <h2 id="section-tools">工具</h2>
+      <p class="section-note">由插件自带的语料服务提供，模型在回答前按需调用。</p>
+      <dl class="rows">
+        <div class="row">
+          <dt>search_meme</dt>
+          <dd>在热梗库里检索，可按关键词、情绪或场景标签筛选，返回释义与出处。</dd>
+        </div>
+        <div class="row">
+          <dt>random_memes</dt>
+          <dd>随机抽一批热梗，用来扩展可用词汇，或者看看最近都在流行什么。</dd>
+        </div>
+        <div class="row">
+          <dt>tone_examples</dt>
+          <dd>取真实对话里的原句样本，可按情绪、场景、关键词筛选，用来感受真人语气。</dd>
+        </div>
+        <div class="row">
+          <dt>corpus_status</dt>
+          <dd>查看语料库状态：条目数、上次更新时间、数据源和错误信息。</dd>
+        </div>
+        <div class="row">
+          <dt>refresh_corpus</dt>
+          <dd>立刻从 GitHub 重新拉取热梗库和对话语料，不用等自动更新。</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="section" aria-labelledby="section-sources">
+      <h2 id="section-sources">数据来源与许可</h2>
+      <p class="section-note">语料属第三方，使用和再分发时须遵守各自的许可，署名如下。</p>
+      <ul class="source-list">
+        <li class="source">
+          <p class="source-head">
+            <span class="source-name">chinese-meme-dict</span>
+            <span class="license">CC BY 4.0</span>
+          </p>
+          <p class="source-desc">中文网络热梗词库。作者 sky、楠。</p>
+          <p class="source-slug">github.com/re-skylar/chinese-meme-dict</p>
+        </li>
+        <li class="source">
+          <p class="source-head">
+            <span class="source-name">CPED</span>
+            <span class="license">Apache-2.0</span>
+          </p>
+          <p class="source-desc">中文个性化情绪对话语料，华南理工大学出品。本插件只取其中真实对话原句作语气参考。</p>
+          <p class="source-slug">github.com/scutcyr/CPED</p>
+        </li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p class="foot-line">文笔与网感 · 插件代码以 MIT 许可发布</p>
+    <p class="status" id="connection-status" hidden></p>
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var root = document.documentElement;
+  var nameNode = document.getElementById("plugin-name");
+  var statusNode = document.getElementById("connection-status");
+
+  var timers = new Set();
+  var mediaQuery = null;
+  var hostTheme = null;
+  var initialized = false;
+  var started = false;
+  var disposed = false;
+
+  // 沙箱 iframe 是不透明源，只能给 targetOrigin 传 "*"。
+  function postToHost(message) {
+    var parent = window.parent;
+    if (!parent || parent === window) return;
+    try {
+      parent.postMessage(message, "*");
+    } catch (error) {
+      // 宿主已经卸载 iframe，忽略。
+    }
+  }
+
+  function prefersDark() {
+    try {
+      return !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function normalizeTheme(value) {
+    return value === "dark" || value === "light" ? value : null;
+  }
+
+  function applyTheme(value) {
+    var explicit = normalizeTheme(value);
+    var theme = explicit || (prefersDark() ? "dark" : "light");
+    if (root.getAttribute("data-theme") !== theme) root.setAttribute("data-theme", theme);
+  }
+
+  function onSystemThemeChange() {
+    if (disposed || hostTheme !== null) return;
+    applyTheme(null);
+  }
+
+  function setStatus(text, state) {
+    if (!statusNode) return;
+    statusNode.textContent = text;
+    statusNode.setAttribute("data-state", state);
+    statusNode.hidden = false;
+  }
+
+  function later(callback, delay) {
+    var id = window.setTimeout(function () {
+      timers.delete(id);
+      if (!disposed) callback();
+    }, delay);
+    timers.add(id);
+    return id;
+  }
+
+  function clearTimers() {
+    timers.forEach(function (id) {
+      window.clearTimeout(id);
+    });
+    timers.clear();
+  }
+
+  function applyPluginName(value) {
+    var name = typeof value === "string" && value.trim() ? value.trim() : "文笔与网感";
+    if (nameNode) nameNode.textContent = name;
+    document.title = name;
+  }
+
+  function handleInit(data) {
+    initialized = true;
+    clearTimers();
+    applyPluginName(data.pluginName);
+    if (typeof data.locale === "string" && data.locale.trim()) root.setAttribute("lang", data.locale.trim());
+    if (statusNode) statusNode.hidden = true;
+    hostTheme = normalizeTheme(data.theme);
+    applyTheme(hostTheme);
+  }
+
+  function handleTheme(data) {
+    var next = normalizeTheme(data.theme);
+    if (next === null) {
+      applyTheme(hostTheme);
+      return;
+    }
+    hostTheme = next;
+    applyTheme(next);
+  }
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    window.removeEventListener("message", onMessage);
+    if (mediaQuery) {
+      if (typeof mediaQuery.removeEventListener === "function") mediaQuery.removeEventListener("change", onSystemThemeChange);
+      else if (typeof mediaQuery.removeListener === "function") mediaQuery.removeListener(onSystemThemeChange);
+      mediaQuery = null;
+    }
+    clearTimers();
+    root.setAttribute("data-disposed", "true");
+    setStatus("宿主已关闭此视图", "disposed");
+  }
+
+  function onMessage(event) {
+    if (disposed) return;
+    if (event.source && window.parent && event.source !== window.parent) return;
+    var data = event.data;
+    if (!data || typeof data !== "object" || typeof data.type !== "string") return;
+    if (data.type === "xder:init") handleInit(data);
+    else if (data.type === "xder:theme") handleTheme(data);
+    else if (data.type === "xder:dispose") dispose();
+  }
+
+  function start() {
+    if (started || disposed) return;
+    started = true;
+    window.addEventListener("message", onMessage);
+    try {
+      mediaQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    } catch (error) {
+      mediaQuery = null;
+    }
+    if (mediaQuery) {
+      if (typeof mediaQuery.addEventListener === "function") mediaQuery.addEventListener("change", onSystemThemeChange);
+      else if (typeof mediaQuery.addListener === "function") mediaQuery.addListener(onSystemThemeChange);
+    }
+    applyTheme(hostTheme);
+    postToHost({ type: "xder:ready" });
+    later(function () {
+      if (!initialized) setStatus("独立预览：尚未收到宿主消息", "standalone");
+    }, 2000);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
+  else start();
+})();
+</script>
+</body>
+</html>
