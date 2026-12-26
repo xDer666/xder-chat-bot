@@ -328,3 +328,75 @@ body {
     min-height: var(--chat-target);
   }
 }
+
+/* 陪伴应用外壳。只在主屏和独立窗口内生效，聊天、记录抽屉和输入栏沿用原主题。 */
+[data-companion-ui] {
+  --hub-ink: #233c59;
+  --hub-muted: #536987;
+  --hub-accent: #156481;
+  --hub-accent-ink: #fff;
+  --hub-hover: #0e5470;
+  --hub-soft: #d8f3f6;
+  --hub-paper: #fff;
+  --hub-wash: #eff8fc;
+  --hub-line: #c6dfe9;
+  --hub-divider: #e2eef4;
+  --hub-pressed: #b4e2e8;
+  --hub-focus: #1983a628;
+  --hub-shadow: 0 14px 52px #163b5f29;
+  --hub-foam: #f7fcfe;
+  --hub-marker: #ffb39c;
+  --hub-on: #13856f;
+  --hub-round: 1.125rem;
+  --chat-accent: var(--hub-accent);
+  --chat-accent-ink: var(--hub-accent-ink);
+  --chat-accent-hover: var(--hub-hover);
+  --chat-accent-soft: var(--hub-soft);
+  --chat-focus-ring: var(--hub-focus);
+  --chat-text: var(--hub-ink);
+  --chat-secondary: var(--hub-muted);
+  --chat-muted: var(--hub-muted);
+  --chat-line: var(--hub-line);
+  --chat-line-strong: var(--hub-line);
+  --chat-divider: var(--hub-divider);
+  --chat-hairline: var(--hub-divider);
+  --chat-surface: var(--hub-paper);
+  --chat-chrome: var(--hub-wash);
+  --chat-control-bg: var(--hub-paper);
+  --chat-input-bg: var(--hub-foam);
+  --chat-hover-bg: var(--hub-wash);
+  --mantine-color-body: var(--hub-paper);
+  --mantine-color-text: var(--hub-ink);
+  --mantine-color-dimmed: var(--hub-muted);
+  --mantine-color-default: var(--hub-paper);
+  --mantine-color-default-hover: var(--hub-wash);
+  --mantine-color-default-color: var(--hub-ink);
+  --mantine-color-default-border: var(--hub-line);
+  --mantine-primary-color-filled: var(--hub-accent);
+  --mantine-primary-color-filled-hover: var(--hub-hover);
+  --mantine-primary-color-contrast: var(--hub-accent-ink);
+  --mantine-primary-color-light: var(--hub-soft);
+  --mantine-primary-color-light-color: var(--hub-accent);
+  --mantine-primary-color-light-hover: var(--hub-pressed);
+  --mantine-color-anchor: var(--hub-accent);
+  font-family: "SF Pro Rounded", "Hiragino Maru Gothic ProN", var(--chat-sans);
+}
+
+[data-mantine-color-scheme="dark"] [data-companion-ui] {
+  --hub-ink: #e4f2ff;
+  --hub-muted: #b0c5d7;
+  --hub-accent: #87dce7;
+  --hub-accent-ink: #0d2a39;
+  --hub-hover: #afe9ef;
+  --hub-soft: #244759;
+  --hub-paper: #1c3041;
+  --hub-wash: #132535;
+  --hub-line: #385569;
+  --hub-divider: #30495b;
+  --hub-pressed: #365d71;
+  --hub-focus: #81dfe42e;
+  --hub-shadow: 0 14px 52px #03101f59;
+  --hub-foam: #182c3c;
+  --hub-marker: #f8ac9b;
+  --hub-on: #74dcc1;
+}

@@ -1,0 +1,117 @@
+.frame {
+  display: grid;
+  gap: var(--chat-space-4);
+  min-width: 0;
+  color: var(--chat-text);
+  font-size: var(--chat-font-base);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.section {
+  display: grid;
+  gap: var(--chat-space-3);
+  min-width: 0;
+  padding: var(--chat-space-4);
+  border: 1px solid var(--hub-line);
+  border-radius: var(--hub-round);
+  background: var(--hub-paper);
+}
+
+.sectionHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--chat-space-3);
+  min-width: 0;
+}
+
+.heading {
+  display: grid;
+  gap: var(--chat-space-1);
+  min-width: 0;
+}
+
+.heading h3,
+.heading p {
+  margin: 0;
+}
+
+.heading h3 {
+  font-size: var(--chat-font-md);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.heading p,
+.formStatus {
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-sm);
+}
+
+.sectionActions,
+.actionButtons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--chat-space-2);
+  min-width: 0;
+}
+
+.details {
+  min-width: 0;
+  border-top: 1px solid var(--hub-divider);
+}
+
+.details > summary {
+  min-height: var(--chat-target);
+  padding: var(--chat-space-3) var(--chat-space-4);
+  color: var(--chat-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.details > summary:focus-visible {
+  outline: 2px solid var(--chat-accent);
+  outline-offset: -2px;
+}
+
+.detailsBody {
+  display: grid;
+  gap: var(--chat-space-3);
+  min-width: 0;
+  padding: 0 var(--chat-space-4) var(--chat-space-4);
+}
+
+.formActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--chat-space-3);
+  min-width: 0;
+  padding-top: var(--chat-space-3);
+  border-top: 1px solid var(--chat-divider);
+}
+
+@media (max-width: 47rem), (max-height: 32rem) and (pointer: coarse) {
+  .section {
+    padding: var(--chat-space-3);
+  }
+
+  .sectionHead,
+  .formActions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .sectionActions,
+  .actionButtons {
+    justify-content: stretch;
+  }
+
+  .actionButtons > * {
+    flex: 1 1 auto;
+  }
+}
