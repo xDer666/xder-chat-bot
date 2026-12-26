@@ -41,10 +41,10 @@ func TestOpenAIRequestsAndReportsUsage(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		writeDeltaFrame(t, w, "好")
 		writeUsageFrame(t, w, map[string]any{
-			"prompt_tokens"         30403,
-			"completion_tokens"     12,
-			"total_tokens"          30415,
-			"prompt_tokens_details" map[string]any{"cached_tokens": 30342},
+			"prompt_tokens":        30403,
+			"completion_tokens":    12,
+			"total_tokens":         30415,
+			"prompt_tokens_details": map[string]any{"cached_tokens": 30342},
 		})
 		writeDone(w)
 	}))
@@ -93,10 +93,10 @@ func TestOpenAIUsageFrameWithoutChoices(t *testing.T) {
 		writeDeltaFrame(t, w, "ok")
 		// 只带 usage、完全没有 choices 的收尾帧，并且用 DeepSeek 那套缓存字段名。
 		payload, err := json.Marshal(map[string]any{"usage": map[string]any{
-			"prompt_tokens"           120,
-			"completion_tokens"       3,
-			"total_tokens"            123,
-			"prompt_cache_hit_tokens" 118,
+			"prompt_tokens":          120,
+			"completion_tokens":      3,
+			"total_tokens":           123,
+			"prompt_cache_hit_tokens": 118,
 		}})
 		if err != nil {
 			t.Errorf("encode usage frame: %v", err)
