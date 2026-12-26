@@ -58,38 +58,6 @@ function lazyPanel({
   });
 }
 
-/** 纯界面插件只接收人物标识，不能把它们写进后端目录缓存。 */
-export type WebPanel = {
-  id: `web:${string}`;
-  name: string;
-  state: "local";
-  Panel: ComponentType<{ characterId: string }>;
-};
-
-export const WEB_PANELS: readonly WebPanel[] = [
-  {
-    id: "web:scene-cards",
-    name: "双人场景笺",
-    state: "local",
-    Panel: lazy(() => import("./SceneCardsPanel")),
-  },
-  {
-    id: "web:fish-room",
-    name: "海边小屋",
-    state: "local",
-    Panel: lazy(() => import("./fish-room/FishRoomPanel")),
-  },
-];
-
-/** 只在同名官方包已经接管该能力时隐藏本地入口。 */
-export function browserPanels(entries: PluginEntry[]): (PluginEntry | WebPanel)[] {
-  if (!entries.length) return [];
-  const local = WEB_PANELS.filter(
-    (panel) => !entries.some((entry) => entry.official && panel.id === `web:${entry.id}`),
-  );
-  return [...entries, ...local];
-}
-
 /**
  * Plugin id -> the panel that owns its detail page. A registered panel becomes
  * the first tab (`设置`); any plugin missing here keeps the shared template.
@@ -126,9 +94,11 @@ export const PLUGIN_PANELS: Record<string, ComponentType<PluginPanelProps>> = {
     exportName: "PortraitSettings",
     load: () => import("../live2d/PortraitSettings"),
   }),
-  ...Object.fromEntries(
-    WEB_PANELS.map(({ id, Panel }) => [id.slice("web:".length), Panel]),
-  ),
+  "scene-cards": lazyPanel({
+    name: "双人场景笺",
+    exportName: "SceneCardsPanel",
+    load: () => import("./SceneCardsPanel"),
+  }),
 };
 
 type PluginPanelBoundaryProps = {
