@@ -9,15 +9,11 @@ templates/plugin/skills-only/
   README.md
 ```
 
-## 1. 复制到哪里
+## 1. 先复制到草稿目录
 
-复制整个目录到数据目录下的 `plugin-packages/`，目录名建议与 `plugin.json` 里的 `id` 一致：
+把 `templates/plugin/skills-only` 整个目录复制为 `$HOME/my-notes`（示例，目标目录应不存在）。只编辑副本，确保 `plugin.json` 直接位于副本根目录。先别放进 `plugin-packages/`。
 
-```text
-<dataDir>/plugin-packages/example-skills/
-  plugin.json
-  skills/example/SKILL.md
-```
+在副本的 `plugin.json` 中把顶层 `id` 从 `example-skills` 改成 `my-notes`，再改 `name` 和 `description`。只改文件夹名不会创建新的插件身份。
 
 `<dataDir>` 是应用的数据目录：
 
@@ -31,22 +27,24 @@ templates/plugin/skills-only/
 
 ## 2. 怎么改
 
-- `id`：改成你自己的包 id。规则 ^[a-z][a-z0-9_-]{1,31}$（2–32 位，首字符小写字母）；不能占用 `voice`、`terminal`、`proactive`、`iterative-persona`、`mcp-bridge`。
+- `id`：应全局唯一，匹配 `^[a-z][a-z0-9_-]{1,31}$`（2–32 位，首字符小写字母），不要占用内置包或宿主保留的 id。
 - `name` / `description`：插件中心里的显示名与简介，不进入模型上下文。
 - `version`：改成你自己的版本号。宿主只要求它是非空字符串，不解析语义化版本。
 - `skills[]`：`name` 是模型看到的技能名（同一包内唯一），`description` 是它据以判断「要不要读」的摘要，`path` 是包内相对路径（用正斜杠）。
 - 技能正文：直接改 `skills/example/SKILL.md`。可以加多个技能，每个一条 `skills[]` 记录加一个 `.md` 文件。
 
-改完先自检：
+从仓库根目录校验副本（换成你的实际路径）：
 
 ```sh
-node scripts/validate-plugin.mjs templates/plugin/skills-only
+node scripts/validate-plugin.mjs "$HOME/my-notes"
 ```
+
+确认无错误、逐条检查警告后，把整个副本放到 `<dataDir>/plugin-packages/my-notes/`，不要覆盖已有包或与其他包重名。
 
 ## 3. 怎么安装启用
 
 1. 打开聊天页右上角菜单 →「插件管理」，进入当前人物的插件中心。
-2. 在列表里找到「示例技能包」，右侧详情能看到类型与技能数。
+2. 在列表里按你设置的 `name` 找到插件，打开详情。
 3. 点「安装」。安装记录属于**当前人物**；换一个人物要再装一次，各自独立。
 4. 安装后默认就是启用状态；之后可以在同一页停用/启用，配置与安装记录会保留。
 
@@ -56,7 +54,7 @@ node scripts/validate-plugin.mjs templates/plugin/skills-only
 
 1. **插件中心**：该插件状态为已启用，详情页能看到技能。
 2. **接口**：`GET /api/v1/characters/<cid>/plugins` 里该条目的 `state` 为 `active`，`diagnostics.skills` 为 `1`，`diagnostics.skillHashes.example` 是一串 SHA-256。
-3. **聊天**：发一句「用 example 技能的要求，把这段话缩短：……」。模型应先调用 `plugin__example_skills__load_skill`（参数 `name: "example"`）再回答。
+3. **聊天**：发一句「用 example 技能的要求，把这段话缩短：……」。包 id 为 `my-notes`、技能仍叫 `example` 时，模型应先调用 `plugin__my_notes__load_skill`（参数 `name: "example"`）再回答。
 
 补充：插件中心的「日志」页在该插件启动成功后会有一条 `plugin.skills_ready`。
 

@@ -14,27 +14,24 @@ templates/plugin/with-mcp/
 
 - 本机有 `node` 命令（Node 18 及以上）。宿主不执行任何安装/构建脚本，也不会 `npm install`，所以插件包必须自带可直接运行的文件。
 
-## 1. 复制到哪里
+## 1. 先复制到草稿目录
 
-```text
-<dataDir>/plugin-packages/example-mcp/
-  plugin.json
-  mcp/server.mjs
-  skills/example/SKILL.md
-```
+把 `templates/plugin/with-mcp` 整个目录复制为 `$HOME/my-echo`（示例，目标目录应不存在）。只编辑副本，确保 `plugin.json` 直接位于副本根目录。先别放进 `plugin-packages/`。
+
+在副本的 `plugin.json` 中把顶层 `id` 从 `example-mcp` 改成 `my-echo`，再改 `name` 和 `description`。只改文件夹名不会创建新的插件身份。
 
 `<dataDir>`：Windows 默认 `%LOCALAPPDATA%/XDerChatBot`，Linux 默认 `$XDG_DATA_HOME/xder-chat-bot`（未设置时 `~/.local/share/xder-chat-bot`），`XDER_DATA_DIR` 优先。
 
-## 2. 必须改一处：`__PACKAGE_DIR__`
+## 2. 替换工作目录和工具名
 
-宿主**不解析包内相对路径**：`mcpServers.command` / `args` / `cwd` 会原样交给操作系统，子进程的工作目录不会自动变成包目录。所以清单里的占位符必须换成你复制过去的**绝对路径**：
+宿主不会把工作目录自动切到包目录。请把 `mcpServers[0].cwd` 中的 `__PACKAGE_DIR__` 换成**最终部署的包目录绝对路径**，不是草稿目录。以下仅示范数据目录为 `D:/XDerData` 时的写法：
 
 ```json
     {
       "id": "demo",
       "command": "node",
       "args": ["mcp/server.mjs"],
-      "cwd": "<dataDir>/plugin-packages/example-mcp",
+      "cwd": "D:/XDerData/plugin-packages/my-echo",
       "env": { "EXAMPLE_MCP_GREETING": "你好，这是宿主显式传进来的环境变量" }
     }
 ```
@@ -43,29 +40,37 @@ templates/plugin/with-mcp/
 - `args` 里写相对路径是有意的：它相对 `cwd` 解析，只改一处就能落地。
 - 想更稳就把 `command` 改成 node 的绝对路径（`node -p process.execPath` 可以查），这样不受 PATH 影响。
 
-其余可改项：`id`（改完工具全名跟着变）、`name`、`description`、`version`、`mcpServers[].id`、工具本体在 `mcp/server.mjs`。
+改包 `id` 或服务 `mcpServers[].id` 后，同步更新 `skills/example/SKILL.md` 中两个工具名的前缀。本例保留服务 id `demo`，把 `mcp__example-mcp__demo__` 换成 `mcp__my-echo__demo__`。工具实现在 `mcp/server.mjs`。
+
+从仓库根目录校验副本（换成你的实际路径）：
+
+```sh
+node scripts/validate-plugin.mjs "$HOME/my-echo"
+```
+
+校验器不会启动进程或确认目标路径可用。`cwd` 占位符只会触发警告，必须替换后再部署；`args` 的相对路径应能从最终的 `cwd` 找到脚本。
 
 ## 3. 先手动验证服务能跑
 
-不要一上来就装进应用，先在终端里单独跑一次（PowerShell）：
+以下是可选的手动调试，不属于只读校验：会直接运行草稿中的脚本，请先确认代码可信。用 PowerShell 执行：
 
-```sh
-cd <包目录>
-'{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | node mcp/server.mjs
+```powershell
+'{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | node "$HOME/my-echo/mcp/server.mjs"
 ```
 
 应当立刻输出一行 `{"jsonrpc":"2.0","id":1,"result":{"tools":[...]}}`。再试一次 `tools/call`：
 
-```sh
-cd <包目录>
-'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"echo_text","arguments":{"text":"ping"}}}' | node mcp/server.mjs
+```powershell
+'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"echo_text","arguments":{"text":"ping"}}}' | node "$HOME/my-echo/mcp/server.mjs"
 ```
 
 看到 `"content":[{"type":"text","text":"ping"}]` 就说明协议实现没问题。手动运行时 stderr 上的 `server.started` 也能看到；装进应用后宿主会丢弃 stderr。
 
 ## 4. 怎么安装启用
 
-1. 打开「插件管理」（人物插件中心），找到「示例 MCP 工具包」。
+确认无错误、逐条检查警告后，把整个副本放到 `<dataDir>/plugin-packages/my-echo/`，不要覆盖已有包或与其他包重名。
+
+1. 打开当前人物的插件中心，按你设置的 `name` 找到插件。
 2. 类型显示为 bundle（既有 MCP 服务也有技能）。
 3. 点「安装」，安装记录属于当前人物；装完默认启用，宿主会立即拉起 MCP 子进程。
 4. 之后每次「启用」「停用」「保存配置」都会重建该人物的插件运行时：子进程会被关掉再重开。
@@ -77,7 +82,7 @@ cd <包目录>
 1. **插件中心**：状态 `active`。若为 `error`，状态里会给出 `MCP server demo: ...` 的具体原因（命令找不到、cwd 不存在、initialize 超时等）。
 2. **接口**：`GET /api/v1/characters/<cid>/plugins` 里该条目的 `diagnostics` 应为 `skills: 1`、`mcpServers: 1`、`tools: 3`（2 个 MCP 工具 + 1 个加载技能工具）。
 3. **日志**：插件中心的「日志」页会出现 `plugin.mcp_ready`（带 server 名与工具数）与 `plugin.skills_ready`。
-4. **聊天**：发「用 echo_text 把这句原样返回：你好世界」。模型应调用 `mcp__example-mcp__demo__echo_text` 并把 `你好世界` 回给你；问「工具服务版本是多少」应触发 `server_info`，回答里带着清单里配的那句问候语——这同时证明 `env` 传进去了。
+4. **聊天**：发「用 echo_text 把这句原样返回：你好世界」。模型应调用 `mcp__my-echo__demo__echo_text` 并把 `你好世界` 回给你；问「工具服务版本是多少」应触发 `server_info`，回答里带着清单里配的那句问候语——这同时证明 `env` 传进去了。
 
 ## 6. 常见错误
 

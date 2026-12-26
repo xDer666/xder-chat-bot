@@ -157,7 +157,9 @@ function checkIdentity(manifest, root) {
 
   if (typeof id === "string" && id !== "") {
     const dirName = path.basename(path.resolve(root));
-    if (dirName !== id) warn("目录名 \"" + dirName + "\" 与 id \"" + id + "\" 不一致：宿主以 plugin.json 的 id 为准，只有报错信息里会看到目录名");
+    if (dirName !== id) {
+      warn("目录名 \"" + dirName + "\" 与 id \"" + id + "\" 不一致：宿主以 plugin.json 的 id 为准。复制模板创建新包时请改用唯一 id，建议目录同名");
+    }
   }
 }
 
@@ -409,7 +411,7 @@ function checkServers(manifest, configKeys) {
         fail(label + " 的 cwd 必须是字符串");
         clean = false;
       } else if (PLACEHOLDER.test(server.cwd)) {
-        warn(label + " 的 cwd 还是占位符 \"" + server.cwd + "\"：复制到 plugin-packages 后必须换成该目录的绝对路径（用正斜杠），否则子进程起在工作目录不对的位置");
+        warn(label + " 的 cwd 还是占位符 \"" + server.cwd + "\"：请填最终部署的包目录绝对路径（含包名，用正斜杠），不是草稿目录或 plugin-packages 父目录");
       } else if (!isAbsoluteish(toSlash(server.cwd))) {
         fail(label + " 的 cwd 必须是绝对路径（\"" + server.cwd + "\"）；相对路径会按宿主进程的工作目录解析");
         clean = false;
@@ -572,7 +574,7 @@ function checkUi(manifest, root) {
   if (unknownKeys(manifest.ui, UI_FIELDS, "ui").length > 0) return;
   const entry = manifest.ui.entry;
   if (typeof entry !== "string" || entry.trim() === "") {
-    fail("ui.entry 必填：包内相对 .html 路径");
+    fail("ui.entry 必填：请指定包内相对 .html 路径（如 ui/index.html），ui.slots 不能替代入口");
     return;
   }
   if (isAbsoluteish(entry)) {
@@ -609,7 +611,7 @@ function checkUi(manifest, root) {
       const unknownSlots = slots.filter((slot) => !KNOWN_SLOTS.includes(slot));
       if (slots.length === 0) warn("ui.slots 是空数组；不需要这个字段就整个删掉");
       else if (unknownSlots.length > 0)
-        warn("ui.slots 里的 " + unknownSlots.join("、") + " 宿主不渲染，那份界面会被跳过；当前可用槽位：" + KNOWN_SLOTS.join("、"));
+        warn("ui.slots 里的 " + unknownSlots.join("、") + " 会被跳过；当前可用槽位：" + KNOWN_SLOTS.join("、") + "。仅在详情页展示时可省略 ui.slots");
       else pass("ui.slots 都是宿主已知的槽位：" + slots.join("、"));
     }
   }
@@ -692,6 +694,8 @@ function checkHygiene(root) {
 function usage() {
   process.stdout.write([
     "用法：node scripts/validate-plugin.mjs <包目录>",
+    '示例：node scripts/validate-plugin.mjs "$HOME/my-notes"',
+    "请传入包含 plugin.json 的副本目录，不是清单文件或 plugin-packages 父目录。",
     "",
     "校验一个声明式插件包（plugin.json 所在目录）。只读，不联网，不执行包内代码。",
     "有错误时退出码为 1；只有警告时为 0。",
@@ -746,7 +750,7 @@ function main() {
     return;
   }
   if (args.length > 1) {
-    fail("一次只校验一个包目录；收到 " + args.length + " 个参数");
+    process.stderr.write("一次只校验一个包目录；收到 " + args.length + " 个参数。路径含空格时请用双引号包住整个路径。\n");
     usage();
     process.exitCode = 1;
     return;
@@ -763,7 +767,11 @@ function main() {
     return;
   }
   if (!stats.isDirectory()) {
-    fail("不是目录：" + root);
+    if (path.basename(root) === "plugin.json") {
+      fail("请传入 plugin.json 所在的目录，而不是清单文件：" + path.dirname(root));
+    } else {
+      fail("不是目录：" + root);
+    }
     printReport(root, null);
     process.exitCode = 1;
     return;
@@ -773,8 +781,12 @@ function main() {
   let raw;
   try {
     raw = readFileSync(manifestPath);
-  } catch {
-    fail("缺少 plugin.json。宿主只读取名为 plugin.json 的文件（plugin.json.template 之类不会被读取）");
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      fail("缺少 plugin.json。请直接选择包含 plugin.json 的包目录，检查是否多套了一层模板目录；plugin.json.template 不会被读取");
+    } else {
+      fail("无法读取 plugin.json，请检查文件类型与读取权限：" + error.message);
+    }
     printReport(root, null);
     process.exitCode = 1;
     return;

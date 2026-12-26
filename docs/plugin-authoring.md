@@ -35,7 +35,7 @@
 }
 ```
 
-把目录放到 `<dataDir>/plugin-packages/` 下，打开人物插件中心 →「安装」→ 默认启用。不需要重启应用，也不需要编译。
+先在 `plugin-packages/` **之外**写包，在仓库根目录运行 `node scripts/validate-plugin.mjs "$HOME/hello-pkg"`（替换为实际草稿目录）。检查错误和警告后，再把整个包放到上图位置，打开人物插件中心 →「安装」→ 默认启用。不需要重启应用，也不需要编译。想从模板开始，见第 12 节。
 
 `<dataDir>` 的默认位置：Windows `%LOCALAPPDATA%/XDerChatBot`，Linux `$XDG_DATA_HOME/xder-chat-bot`（未设置时 `~/.local/share/xder-chat-bot`）；环境变量 `XDER_DATA_DIR` 优先。
 
@@ -159,13 +159,13 @@
 
 | 状态 | 插件中心显示 | 模型侧 | 你的界面 |
 | --- | --- | --- | --- |
-| 未安装 | 出现在列表里，状态 `available`，可以安装 | 不注册工具，不注入技能 | **仍然可以打开**（页签由清单决定，与安装态无关） |
+| 未安装 | 出现在列表里，状态 `available`，可以安装 | 不注册工具，不注入技能 | 仅显示宿主提供的版本和说明，不加载包内页面 |
 | 已安装已停用 | 状态 `disabled` | 工具与技能消失，MCP 子进程关闭 | 仍可打开 |
 | 已安装已启用 | 状态 `active`（启动失败则是 `error` 加错误信息） | 工具与技能上线 | 仍可打开 |
 
 所以：
 
-- **界面必须能在「没装」时打开**，并且说清「未安装状态下这个界面只是说明页」。不要假设后端进程在跑。
+- **安装前请用清单的 `description` 说明用途**。安装后即使停用，详情页仍可打开自带界面，不能假设后端进程在跑。
 - **技能与工具不能互相依赖对方的在场。** 停用后两者同时消失，不要写「先调我的工具再按技能说的做」这种只在启用时才成立的强耦合说明。
 - **停用会重建该人物的整个插件运行时**：你的 MCP 子进程被关闭；再次启用会重新拉起。进程内的内存状态会丢，落盘的东西要能自恢复。
 - **卸载不等于删数据。** 宿主不会删你的技能文件（在只读包里）和插件日志；MCP 自己写到别处的数据也不受影响。要不要清理，是你的文档该告诉用户的事。
@@ -317,7 +317,7 @@
 | `description` | string | 否 | `""` | 随清单返回，当前界面不展示 |
 | `slots` | string[] | 否 | `[]` | 这份界面还要铺进哪些命名槽位（当前只有 `chat.stage` / `chat.background`，见 7.2）。宿主把**同一个 `ui.entry` 页面**在那些槽位里再开一块铺满父容器的沙箱 iframe；自己在槽位里是装饰层（指针穿透、不可聚焦）。未知槽位名跳过并告警，不会让包加载失败 |
 
-有个容易误解的点：**判定「有没有界面页签」的是 `ui.entry`，不是 `ui` 块本身。** 只有 `entry` 非空，插件详情页才多一个「界面」页签，也才会真的去加载那个页面；官方原生插件 `live2d` 就是只声明 `ui.slots`、没有 `entry`，所以它没有页签（见 7.2）。页签顺序由前端按「是否有专属面板 / 是否有 ui / 是否 config 非空」决定。未安装的包同样会显示这个页签（见 2.5）。
+安装后，只有 `ui.entry` 非空才显示「界面」页签；只声明 `ui.slots` 的官方 `live2d` 没有该页签（见 7.2）。内置面板优先显示「设置」，没有面板时优先展示自带界面。通用「配置」只展示面板尚未接管的字段；没有剩余字段就不显示。版本、说明、概览、日志和数据归入「更多」；没有其他页面的包直接展示这些信息。
 
 所以 `slots` 里**不要写** `plugin.detail.view`：详情页只看 `entry`，这个名字不是命名槽位（`chat.stage` / `chat.background` 才是），写进去会被当成未知槽位跳过并在控制台告警。`slots` 只回答一个问题——「这份界面还要出现在聊天页的哪个位置」。
 
@@ -886,15 +886,33 @@ unknown config key "oldName"   → buildRuntime 失败 → 插件系统初始化
 | `templates/plugin/with-mcp/` | 一个 `mcpServers` + 一个 `skills`（`kind: bundle`） | 手写 stdio MCP、`cwd` 绝对路径、`env` 传参、工具命名 | `diagnostics.tools = 3`，聊天里触发 `echo_text` 得到原文 |
 | `templates/plugin/with-ui/` | 一个 `ui` | 沙箱 iframe、`xder:init/theme/dispose/ready`、资产白名单 | 「界面」页签出现、握手字段填满、切深色跟随 |
 
-三个模板都通过校验器：
+### 12.1 从模板创建自己的包
 
-```sh
-node scripts/validate-plugin.mjs templates/plugin/skills-only
-node scripts/validate-plugin.mjs templates/plugin/with-mcp
-node scripts/validate-plugin.mjs templates/plugin/with-ui
+以下在仓库根目录操作，以技能包 `my-notes` 为例。先在 `plugin-packages/` 之外制作副本；如果目标已存在，另选一个新目录，避免覆盖或多套一层。两种复制命令选一种：
+
+```powershell
+# PowerShell
+if (-not (Test-Path -LiteralPath "$HOME/my-notes")) {
+  Copy-Item -LiteralPath templates/plugin/skills-only -Destination "$HOME/my-notes" -Recurse
+} else { throw "目标已存在，请另选目录" }
 ```
 
-注意模板目录名（`skills-only` 等）与模板里的 `id`（`example-skills` 等）**故意不一致**，所以校验器会给一条「目录名与 id 不一致」的警告。复制成自己的包时改名即可。
+```sh
+# Linux
+test ! -e "$HOME/my-notes" && cp -R templates/plugin/skills-only "$HOME/my-notes"
+```
+
+1. 打开副本根目录的 `plugin.json`，把 `id` 从 `example-skills` 改成 `my-notes`，再改 `name`、`description` 和技能正文。**只改目录名或显示名不改变插件身份**；全局选择不与已有包、内置包和保留 id 重复的 id，规则见 4.1。
+2. 若选 `with-ui`，保留指向实际 HTML 文件的 `ui.entry`；仅在详情页展示时不需要 `ui.slots`。若选 `with-mcp`，把 `__PACKAGE_DIR__` 换成最终部署的包目录绝对路径，并同步修改技能正文里的工具名前缀。详见各模板 README。
+3. 从仓库根目录校验**副本**，不是模板原件。传入直接包含 `plugin.json` 的目录，路径有空格时保留双引号：
+
+```sh
+node scripts/validate-plugin.mjs "$HOME/my-notes"
+```
+
+4. 解决错误并核实警告后，将整个副本放到 `<dataDir>/plugin-packages/my-notes/`，确认清单路径为 `my-notes/plugin.json`，而非 `my-notes/skills-only/plugin.json`。再按第 15 节手动验收。
+
+### 12.2 最小清单
 
 最小清单长这样（就是开头「快速开始」那段，可以直接改）：
 
@@ -992,8 +1010,8 @@ node scripts/validate-plugin.mjs <包目录>
 
 - 只读：不联网、不改文件、不执行包内任何代码。
 - 输出分「通过 / 警告 / 错误」三档；**有错误时退出码 1**，只有警告时退出码 0。
-- 校验范围和宿主源码一一对应：清单字段与 id 规则、`kind`、`config` 类型与默认值、`mcpServers`（命令/参数/环境变量/cwd/`${config.*}` 插值）、`skills`（存在性、越界、128 KiB）、`ui.entry` 与资产白名单、目录卫生（符号链接、可执行文件、`node_modules`、超大文件）。
-- 它比宿主更严的地方只有两处，都标成**警告**而不是错误：`kind` 与贡献不一致（宿主不管）、界面源码里出现 `fetch`/`localStorage`/远程 URL（沙箱里会失败）。
+- 静态检查覆盖清单字段、id 格式与保留列表、`kind`、配置类型与默认值、MCP 声明与 `${config.*}` 插值、技能文件、UI 入口与资产，以及目录卫生。
+- 校验一次只读一个包，**不能发现与其他包的 id 冲突，也不会启动 MCP 或加载界面**。退出码 0 仍须查看警告：例如模板的 `cwd` 占位符不会自动替换，必须改成最终部署的包目录绝对路径。
 
 ### 15.2 手动验收（照这个顺序走）
 
@@ -1013,7 +1031,8 @@ node scripts/validate-plugin.mjs <包目录>
 
 ### 15.3 发布前清单
 
-- [ ] `node scripts/validate-plugin.mjs <包目录>` 没有错误
+- [ ] 已校验要发布的副本而非模板原件，确认 `node scripts/validate-plugin.mjs <包目录>` 没有错误
+- [ ] 新包的 `id` 不与现有包冲突；改名后已同步更新技能正文引用的工具名
 - [ ] 警告都确认过（尤其是占位符、相对路径、`kind` 不一致）
 - [ ] README 写清：装到哪、怎么改、会启动什么进程、访问什么网络、数据写在哪、卸载后怎么清理
 - [ ] `config` 每个字段都有 `default`，`secret` 字段没有明文密钥
@@ -1105,4 +1124,3 @@ node scripts/validate-plugin.mjs <包目录>
 | 槽位 | 宿主外壳里预留的命名区域，由插件注册内容进去（实现在 `apps/web/src/plugins/slots/`，见第 7 节） |
 | 槽位声明表 | `PLUGIN_SLOT_CONTRIBUTIONS`：官方插件「谁往哪个槽位放什么」的静态清单，宿主按当前人物启用了哪些插件来装配 |
 | 核心插件 | 全人物自带、自动安装、不可卸载、不可停用的官方插件 |
-

@@ -9,21 +9,20 @@ templates/plugin/with-ui/
   README.md
 ```
 
-## 1. 复制到哪里
+## 1. 先复制到草稿目录
 
-```text
-<dataDir>/plugin-packages/example-ui/
-  plugin.json
-  ui/index.html
-```
+把 `templates/plugin/with-ui` 整个目录复制为 `$HOME/my-panel`（示例，目标目录应不存在）。只编辑副本，确保 `plugin.json` 直接位于副本根目录。先别放进 `plugin-packages/`。
+
+在副本的 `plugin.json` 中把顶层 `id` 从 `example-ui` 改成 `my-panel`，再改 `name` 和 `description`。只改文件夹名不会创建新的插件身份。
 
 `<dataDir>`：Windows 默认 `%LOCALAPPDATA%/XDerChatBot`，Linux 默认 `$XDG_DATA_HOME/xder-chat-bot`，`XDER_DATA_DIR` 优先。
 
 ## 2. 怎么改
 
-- `id`：改成你自己的包 id（^[a-z][a-z0-9_-]{1,31}$，不能占用官方保留 id）。
+- `id`：应全局唯一，匹配 `^[a-z][a-z0-9_-]{1,31}$`（2–32 位，首字符小写字母），不要占用内置包或宿主保留的 id。
 - `ui.title`：iframe 的无障碍标题。
 - `ui.entry`：**必须是包内相对路径、且是 `.html` 文件**。可以改目录（例如 `panel/index.html`），但不能是绝对路径、不能有 `..`、不能指向目录。
+- `ui.slots`：只在详情页展示时不写。若要额外铺到聊天页，可选 `chat.stage`、`chat.background`，共用同一个 `ui.entry`，作为不可交互的装饰层。`plugin.detail.view` 是详情页握手标识，不要填进 `slots`。
 - 页面本身：`ui/index.html` 是完全自包含的 HTML（内联样式与脚本），没有任何外部依赖。
 
 本模板故意不写 `kind`：只有 `ui`、既没有 `mcpServers` 也没有 `skills` 时，宿主会把包推断成 `kind: "skills"`，这只影响插件中心的分类展示，不影响界面。以后加了技能或 MCP 服务，再按实际情况写 `kind`（`skills` / `mcp` / `bundle`）。
@@ -39,9 +38,17 @@ templates/plugin/with-ui/
 
 ## 4. 怎么安装启用
 
-1. 打开「插件管理」（人物插件中心），找到「示例界面包」。
+从仓库根目录校验副本（换成你的实际路径）：
+
+```sh
+node scripts/validate-plugin.mjs "$HOME/my-panel"
+```
+
+确认无错误、逐条检查警告后，把整个副本放到 `<dataDir>/plugin-packages/my-panel/`，不要覆盖已有包或与其他包重名。
+
+1. 打开当前人物的插件中心，按你设置的 `name` 找到插件。
 2. 点「安装」。界面属于包本身，但**安装记录按人物隔离**；换人物要再装一次。
-3. 安装后页签顺序是：界面 / 概览 / 配置 / 日志 / 数据，默认停在「界面」。
+3. 本模板安装后默认展示「界面」，版本、说明与日志等信息在「更多」中。
 
 ## 5. 怎么验证成功
 
@@ -68,7 +75,7 @@ templates/plugin/with-ui/
 
 ```js
 // 页面 onload 之后立刻发一次
-{ type: "xder:init", slot: "plugin.detail.view", locale: "zh-CN", theme: "light" | "dark", characterId: "…", pluginId: "example-ui", pluginName: "示例界面包" }
+{ type: "xder:init", slot: "plugin.detail.view", locale: "zh-CN", theme: "light" | "dark", characterId: "…", pluginId: "my-panel", pluginName: "我的面板" }
 // 应用主题变化时
 { type: "xder:theme", theme: "light" | "dark" }
 // 切走页签、切换插件、卸载时（之后这个文档会被替换，不会复活）
