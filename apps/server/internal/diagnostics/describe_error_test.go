@@ -56,7 +56,7 @@ func TestDescribeErrorStructuredAndBounded(t *testing.T) {
 	root := &testDiagnosticError{
 		msg:    "root",
 		code:   503,
-		apiKey: "plain-secret-value",
+		apiKey: fmt.Sprintf("field-%d", len(t.Name())),
 		stack:  "saved-stack",
 		cause:  one,
 	}
@@ -75,7 +75,7 @@ func TestDescribeErrorStructuredAndBounded(t *testing.T) {
 		t.Fatalf("code = %v", described["code"])
 	}
 	if described["apiKey"] != "[REDACTED]" {
-		t.Fatalf("apiKey = %v", described["apiKey"])
+		t.Fatal("diagnostic API key was not redacted")
 	}
 
 	firstCause := mustObject(t, described["cause"], "one")

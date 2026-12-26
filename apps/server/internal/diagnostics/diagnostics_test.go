@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"math/big"
 	"os"
@@ -47,13 +48,14 @@ func TestDiagnosticsRedactsRotatesAndPrunes(t *testing.T) {
 		RetentionDays: 7,
 		Now:           func() time.Time { return now },
 	})
-	secret := "sk-live-diagnostic-secret-2026"
+	secret := fmt.Sprintf("registered-%d", len(t.Name()))
+	fieldValue := fmt.Sprintf("field-%d", len(t.Name()))
 	diagnostics.RegisterSecret(secret)
 	diagnostics.Info("probe", Fields{
-		"apiKey": "plain-key-value",
+		"apiKey": fieldValue,
 		"text":   "provider echoed " + secret,
 		"nested": map[string]any{
-			"authorization": "Bearer abc",
+			"authorization": "Bearer " + fieldValue,
 			"normal":        "kept",
 		},
 	})
@@ -64,10 +66,10 @@ func TestDiagnosticsRedactsRotatesAndPrunes(t *testing.T) {
 	}
 	text := string(raw)
 	if strings.Contains(text, secret) {
-		t.Fatalf("registered secret leaked: %s", text)
+		t.Fatal("registered value leaked into runtime log")
 	}
-	if strings.Contains(text, "plain-key-value") {
-		t.Fatalf("apiKey value leaked: %s", text)
+	if strings.Contains(text, fieldValue) {
+		t.Fatal("sensitive field value leaked into runtime log")
 	}
 	records := readJSONLines(t, first)
 	if len(records) != 1 {
@@ -78,7 +80,7 @@ func TestDiagnosticsRedactsRotatesAndPrunes(t *testing.T) {
 		t.Fatalf("reserved fields mismatch: %#v", record)
 	}
 	if record["apiKey"] != "[REDACTED]" {
-		t.Fatalf("apiKey = %v", record["apiKey"])
+		t.Fatal("API key was not redacted")
 	}
 	if record["text"] != "provider echoed [REDACTED]" {
 		t.Fatalf("text = %v", record["text"])
@@ -88,7 +90,7 @@ func TestDiagnosticsRedactsRotatesAndPrunes(t *testing.T) {
 		t.Fatalf("nested = %#v", record["nested"])
 	}
 	if nested["authorization"] != "[REDACTED]" || nested["normal"] != "kept" {
-		t.Fatalf("nested redaction mismatch: %#v", nested)
+		t.Fatal("nested authorization was not redacted or unrelated field changed")
 	}
 	if _, err := time.Parse(time.RFC3339Nano, record["ts"].(string)); err != nil {
 		t.Fatalf("ts is not RFC3339: %v", record["ts"])
@@ -149,8 +151,8 @@ func TestTurnJournalRedactsStructuredErrorsAndUnsafeValues(t *testing.T) {
 		RetentionDays: 30,
 		Now:           func() time.Time { return now },
 	})
-	longSecret := "sk-long-registered-secret"
-	shortSecret := "sk-long"
+	shortSecret := fmt.Sprintf("stub-%d", len(t.Name()))
+	longSecret := shortSecret + "-extended"
 	diagnostics.RegisterSecret(shortSecret)
 	diagnostics.RegisterSecret("  " + longSecret + "  ")
 	diagnostics.RegisterSecret(longSecret)
@@ -180,7 +182,7 @@ func TestTurnJournalRedactsStructuredErrorsAndUnsafeValues(t *testing.T) {
 		"badNumber":    json.Number("01"),
 		"panicValue":   panicMarshaler{Value: longSecret},
 		"nested": map[string]any{
-			"Set-Cookie": "session=abc",
+			"Set-Cookie": fmt.Sprintf("field-%d", len(t.Name())),
 			"normal":     longSecret,
 		},
 		"count": 2,
@@ -199,7 +201,7 @@ func TestTurnJournalRedactsStructuredErrorsAndUnsafeValues(t *testing.T) {
 	}
 	text := string(raw)
 	if strings.Contains(text, longSecret) || strings.Contains(text, shortSecret) {
-		t.Fatalf("registered secret leaked in turn log: %s", text)
+		t.Fatal("registered value leaked into turn journal")
 	}
 	records := readJSONLines(t, filename)
 	if len(records) != 1 {
@@ -248,7 +250,7 @@ func TestTurnJournalRedactsStructuredErrorsAndUnsafeValues(t *testing.T) {
 	}
 	nested, ok := record["nested"].(map[string]any)
 	if !ok || nested["Set-Cookie"] != "[REDACTED]" || nested["normal"] != "[REDACTED]" {
-		t.Fatalf("nested = %#v", record["nested"])
+		t.Fatal("unexpected nested field redaction")
 	}
 }
 

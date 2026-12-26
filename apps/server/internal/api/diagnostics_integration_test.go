@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -127,7 +128,7 @@ func runtimeLogRecords(t *testing.T, runtimeDir string) []map[string]any {
 
 func TestTurnDiagnosticsRecordRequestMemoryTimingsReceiptAndCompaction(t *testing.T) {
 	dataDir := t.TempDir()
-	secret := "sk-diagnostic-integration-secret-2026"
+	secret := fmt.Sprintf("snapshot-%d", len(t.Name()))
 	recalled := strings.Join([]string{"【长期记忆召回】", "- 主人喜欢蓝色", "【记忆结束】"}, "\n")
 	upstream := newUpstreamServer(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
@@ -169,6 +170,9 @@ func TestTurnDiagnosticsRecordRequestMemoryTimingsReceiptAndCompaction(t *testin
 			strings.Contains(text, `"phase":"finished"`)
 	})
 	a.close()
+	if strings.Contains(allLogText(t, filepath.Join(dataDir, "logs")), secret) {
+		t.Fatal("diagnostics logs leaked the API key")
+	}
 
 	turnEvents := readJSONLines(t, turnFile)
 	types := make(map[string]bool)
@@ -335,14 +339,11 @@ func TestTurnDiagnosticsRecordRequestMemoryTimingsReceiptAndCompaction(t *testin
 	if !foundHTTPRequest {
 		t.Fatal("runtime log missing http.request status 200")
 	}
-	if strings.Contains(allLogText(t, filepath.Join(dataDir, "logs")), secret) {
-		t.Fatal("diagnostics logs leaked the API key")
-	}
 }
 
 func TestTurnDiagnosticsRecordRetriesAndRedactedUpstreamError(t *testing.T) {
 	dataDir := t.TempDir()
-	secret := "sk-upstream-body-secret-2026"
+	secret := fmt.Sprintf("retry-%d", len(t.Name()))
 	var count atomic.Int32
 	upstream := newUpstreamServer(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
@@ -375,6 +376,10 @@ func TestTurnDiagnosticsRecordRetriesAndRedactedUpstreamError(t *testing.T) {
 		t.Fatalf("failed generation end = %+v", end)
 	}
 	a.close()
+	allLogs := allLogText(t, filepath.Join(dataDir, "logs"))
+	if strings.Contains(allLogs, secret) {
+		t.Fatal("diagnostics logs leaked the API key or upstream body")
+	}
 
 	turnFile := filepath.Join(dataDir, "logs", "turns", time.Now().In(time.Local).Format("2006-01-02"), generationID+".jsonl")
 	turnEvents := readJSONLines(t, turnFile)
@@ -435,10 +440,6 @@ func TestTurnDiagnosticsRecordRetriesAndRedactedUpstreamError(t *testing.T) {
 	}
 	if count.Load() != 2 {
 		t.Fatalf("upstream requests = %d, want 2", count.Load())
-	}
-	allLogs := allLogText(t, filepath.Join(dataDir, "logs"))
-	if strings.Contains(allLogs, secret) {
-		t.Fatal("diagnostics logs leaked the API key or upstream body")
 	}
 	if !strings.Contains(allLogs, "model.upstream_attempt") {
 		t.Fatal("runtime logs missing model.upstream_attempt")

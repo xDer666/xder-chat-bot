@@ -121,6 +121,13 @@ func loadPackages(dataDir string) (map[string]*Package, error) {
 		pkg.Dir = dir
 		pkg.Native = false
 		pkg.Official = false
+		for i := range pkg.Config {
+			field := &pkg.Config[i]
+			if field.Type == "secret" {
+				field.Type = "string"
+				field.Secret = true
+			}
+		}
 		if err := validateDeclarative(&pkg); err != nil {
 			return nil, fmt.Errorf("plugin package %s: %w", entry.Name(), err)
 		}

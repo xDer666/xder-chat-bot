@@ -288,6 +288,9 @@ func (s *Server) resolveModel(characterID string) modelAdapter {
 		s.diag.Warn("model.settings_invalid", diagnostics.Fields{"characterId": characterID, "error": err})
 		return s.defaultModel()
 	}
+	if resolved.Mode == domain.ModelModeOpenAI {
+		s.diag.RegisterSecret(resolved.APIKey)
+	}
 	return modelAdapter{config: resolved, stream: model.New(resolved, s.mockDelay)}
 }
 

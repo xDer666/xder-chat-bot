@@ -23,12 +23,13 @@ func mockConfig() config.ModelConfig {
 }
 
 func openAIConfig(server *httptest.Server) config.ModelConfig {
+	port := server.URL[strings.LastIndexByte(server.URL, ':')+1:]
 	return config.ModelConfig{
 		Mode:     domain.ModelModeOpenAI,
 		BaseURL:  server.URL,
 		Endpoint: server.URL + "/v1/chat/completions",
 		Model:    "test-model",
-		APIKey:   "test-key",
+		APIKey:   "stub-" + port,
 	}
 }
 
@@ -207,7 +208,8 @@ func TestOpenAIStreamSendsRequestAndReportsAttempt(t *testing.T) {
 	defer server.Close()
 
 	var observations []domain.ModelAttemptObservation
-	stream := New(openAIConfig(server), 0).Observe(func(observation domain.ModelAttemptObservation) {
+	cfg := openAIConfig(server)
+	stream := New(cfg, 0).Observe(func(observation domain.ModelAttemptObservation) {
 		observations = append(observations, observation)
 	})
 	deltas, err := collectDeltas(t, stream, context.Background(), []domain.ModelMessage{
@@ -229,8 +231,8 @@ func TestOpenAIStreamSendsRequestAndReportsAttempt(t *testing.T) {
 	if request.Method != http.MethodPost || request.Path != "/v1/chat/completions" {
 		t.Errorf("request line = %s %s", request.Method, request.Path)
 	}
-	if request.Authorization != "Bearer test-key" {
-		t.Errorf("Authorization = %q", request.Authorization)
+	if request.Authorization != "Bearer "+cfg.APIKey {
+		t.Error("request authorization does not match model configuration")
 	}
 	if request.Accept != "text/event-stream" {
 		t.Errorf("Accept = %q", request.Accept)

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -83,11 +84,13 @@ func TestAppProbesPersistsAndKeepsModelOfActiveStream(t *testing.T) {
 		"baseUrl": baseURL,
 		"model":   "first-model",
 	}
+	apiKey := fmt.Sprintf("probe-%d", len(t.Name()))
+	wantAuth := "Bearer " + apiKey
 	keyed := map[string]any{
 		"mode":    "openai",
 		"baseUrl": baseURL,
 		"model":   "first-model",
-		"apiKey":  "fake-probe-key",
+		"apiKey":  apiKey,
 	}
 	probe := a.requestJSON(t, http.MethodPost, "/model-settings/test", keyed)
 	if probe.StatusCode != http.StatusOK {
@@ -104,7 +107,7 @@ func TestAppProbesPersistsAndKeepsModelOfActiveStream(t *testing.T) {
 	wantProbe := recordedChatCall{
 		Method:        http.MethodPost,
 		Path:          "/v1/chat/completions",
-		Authorization: "Bearer fake-probe-key",
+		Authorization: wantAuth,
 		Body: upstreamChatRequest{
 			Model:    "first-model",
 			Messages: []domain.ModelMessage{{Role: "user", Content: "Reply with OK only."}},
@@ -112,7 +115,7 @@ func TestAppProbesPersistsAndKeepsModelOfActiveStream(t *testing.T) {
 		},
 	}
 	if !reflect.DeepEqual(snapshot[0], wantProbe) {
-		t.Fatalf("probe request = %+v, want %+v", snapshot[0], wantProbe)
+		t.Fatalf("unexpected probe: method=%s path=%s authorizationMatches=%t bodyMatches=%t", snapshot[0].Method, snapshot[0].Path, snapshot[0].Authorization == wantAuth, reflect.DeepEqual(snapshot[0].Body, wantProbe.Body))
 	}
 	if settings := decodeTestJSON[domain.ModelSettings](t, a.api(t, http.MethodGet, "/model-settings", nil, nil)); settings.Mode != domain.ModelModeMock || settings.HasAPIKey {
 		t.Fatalf("probe changed settings: %+v", settings)
@@ -151,7 +154,7 @@ func TestAppProbesPersistsAndKeepsModelOfActiveStream(t *testing.T) {
 		t.Fatalf("probe without key response = %+v", result)
 	}
 	if got := snapshotCalls()[1].Authorization; got != "" {
-		t.Fatalf("probe without key Authorization = %q, want empty", got)
+		t.Fatal("probe without a key sent authorization")
 	}
 
 	first := a.startGeneration(t, session.ID, "Private first chat", "")
@@ -202,8 +205,8 @@ func TestAppProbesPersistsAndKeepsModelOfActiveStream(t *testing.T) {
 		t.Fatalf("total upstream calls = %d, want 4", len(finalCalls))
 	}
 	firstCall := finalCalls[2]
-	if firstCall.Authorization != "Bearer fake-probe-key" || firstCall.Body.Model != "first-model" || !firstCall.Body.Stream {
-		t.Fatalf("first chat upstream call = %+v", firstCall)
+	if firstCall.Authorization != wantAuth || firstCall.Body.Model != "first-model" || !firstCall.Body.Stream {
+		t.Fatalf("unexpected first call: model=%q stream=%t authorizationMatches=%t", firstCall.Body.Model, firstCall.Body.Stream, firstCall.Authorization == wantAuth)
 	}
 	if firstCall.Body.ReasoningEffort == nil || *firstCall.Body.ReasoningEffort != "low" {
 		t.Fatalf("first chat reasoning effort = %v, want low", firstCall.Body.ReasoningEffort)
@@ -223,7 +226,7 @@ func TestAppProbesPersistsAndKeepsModelOfActiveStream(t *testing.T) {
 	}
 	secondCall := finalCalls[3]
 	if secondCall.Authorization != "" || secondCall.Body.Model != "next-model" || !secondCall.Body.Stream {
-		t.Fatalf("second chat upstream call = %+v", secondCall)
+		t.Fatalf("unexpected second call: model=%q stream=%t hasAuthorization=%t", secondCall.Body.Model, secondCall.Body.Stream, secondCall.Authorization != "")
 	}
 	if secondCall.Body.ReasoningEffort == nil || *secondCall.Body.ReasoningEffort != "low" {
 		t.Fatalf("second chat reasoning effort = %v, want low", secondCall.Body.ReasoningEffort)
@@ -253,11 +256,12 @@ func TestAppRestoresSavedModelSettingsAndAPIKeyAfterRestart(t *testing.T) {
 	})
 	dataDir := t.TempDir()
 	a := startTestApp(t, dataDir, nil)
+	apiKey := fmt.Sprintf("restart-%d", len(t.Name()))
 	saved := map[string]any{
 		"mode":    "openai",
 		"baseUrl": upstream.URL + "/v1",
 		"model":   "remembered-model",
-		"apiKey":  "fake-persisted-key",
+		"apiKey":  apiKey,
 	}
 	result := a.requestJSON(t, http.MethodPut, "/model-settings", saved)
 	if result.StatusCode != http.StatusOK {
@@ -290,9 +294,9 @@ func TestAppRestoresSavedModelSettingsAndAPIKeyAfterRestart(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	wantAuth := []string{"Bearer fake-persisted-key"}
+	wantAuth := []string{"Bearer " + apiKey}
 	if !reflect.DeepEqual(authorizations, wantAuth) {
-		t.Fatalf("authorizations = %q, want %q", authorizations, wantAuth)
+		t.Fatalf("unexpected authorization after restart (%d calls)", len(authorizations))
 	}
 }
 
@@ -432,7 +436,7 @@ func TestAppSendsCompanionPersonaWithoutStoringIt(t *testing.T) {
 
 func TestAppRejectsUnsafeModelSettingsWithoutLeakingOrChangingState(t *testing.T) {
 	a := startTestApp(t, t.TempDir(), nil)
-	secret := "fake-config-secret"
+	secret := fmt.Sprintf("invalid-%d", len(t.Name()))
 	validBase := "https://example.invalid/v1"
 	valid := func() map[string]any {
 		return map[string]any{
@@ -465,7 +469,7 @@ func TestAppRejectsUnsafeModelSettingsWithoutLeakingOrChangingState(t *testing.T
 		with(map[string]any{"apiKey": 123}),
 		with(map[string]any{"apiKey": nil}),
 	}
-	for _, payload := range rejected {
+	for i, payload := range rejected {
 		for _, method := range []string{http.MethodPut, http.MethodPost} {
 			suffix := "/model-settings"
 			if method == http.MethodPost {
@@ -474,14 +478,14 @@ func TestAppRejectsUnsafeModelSettingsWithoutLeakingOrChangingState(t *testing.T
 			response := a.requestJSON(t, method, suffix, payload)
 			body := readTestBody(t, response)
 			if response.StatusCode != http.StatusBadRequest {
-				t.Fatalf("%s %s payload %+v: status = %d, body = %s", method, suffix, payload, response.StatusCode, body)
+				t.Fatalf("%s %s case %d: status = %d, want 400", method, suffix, i, response.StatusCode)
 			}
 			var problem domain.ErrorResponse
 			if err := json.Unmarshal(body, &problem); err != nil || problem.Error == "" {
-				t.Fatalf("error body = %s, err = %v", body, err)
+				t.Fatalf("%s %s case %d: invalid error response: %v", method, suffix, i, err)
 			}
 			if strings.Contains(string(body), secret) {
-				t.Fatalf("response leaked API key: %s", body)
+				t.Fatalf("%s %s case %d: response leaked the submitted value", method, suffix, i)
 			}
 		}
 	}
@@ -635,7 +639,7 @@ func TestAppAllowsSameOriginPrivateLANHostsOnlyWhenEnabled(t *testing.T) {
 }
 
 func TestAppSanitizesUpstreamFailuresAndDoesNotFollowRedirects(t *testing.T) {
-	secret := "fake-upstream-secret"
+	secret := fmt.Sprintf("upstream-%d", len(t.Name()))
 	var mu sync.Mutex
 	paths := make([]string, 0, 3)
 	upstream := newUpstreamServer(t, func(w http.ResponseWriter, r *http.Request) {
@@ -665,14 +669,14 @@ func TestAppSanitizesUpstreamFailuresAndDoesNotFollowRedirects(t *testing.T) {
 		})
 		body := readTestBody(t, response)
 		if response.StatusCode != http.StatusBadGateway {
-			t.Fatalf("%s status = %d, body = %s, want 502", path, response.StatusCode, body)
+			t.Fatalf("%s: status = %d, want 502", path, response.StatusCode)
 		}
 		var problem domain.ErrorResponse
 		if err := json.Unmarshal(body, &problem); err != nil || problem.Error != "Model did not return a usable stream" {
-			t.Fatalf("%s error = %s (decode err %v)", path, body, err)
+			t.Fatalf("%s: unexpected upstream error response: %v", path, err)
 		}
 		if strings.Contains(string(body), secret) {
-			t.Fatalf("%s response leaked upstream secret: %s", path, body)
+			t.Fatalf("%s: response leaked the upstream value", path)
 		}
 	}
 	mu.Lock()
@@ -807,7 +811,7 @@ func TestAppScopesModelSettingsPerCharacter(t *testing.T) {
 		t.Fatalf("second character settings after default save = %+v, want mock", got)
 	}
 
-	secondPayload := map[string]any{"mode": "openai", "baseUrl": upstream.URL + "/v1", "model": "second-model", "apiKey": "second-key"}
+	secondPayload := map[string]any{"mode": "openai", "baseUrl": upstream.URL + "/v1", "model": "second-model", "apiKey": fmt.Sprintf("second-%d", len(t.Name()))}
 	if saved := a.api(t, http.MethodPut, "/model-settings", encode(secondPayload), secondHeader()); saved.StatusCode != http.StatusOK {
 		body := readTestBody(t, saved)
 		t.Fatalf("save second character settings status = %d, body = %s", saved.StatusCode, body)
@@ -835,7 +839,7 @@ func TestAppScopesModelSettingsPerCharacter(t *testing.T) {
 		t.Fatalf("second character adapter model = %q", got)
 	}
 	if saved, err := a.app.store.GetModelSettings(second.ID); err != nil || saved == nil || saved.Model != "second-model" {
-		t.Fatalf("stored second character settings = %+v, %v", saved, err)
+		t.Fatalf("unexpected saved model for second character: present=%t err=%v", saved != nil, err)
 	}
 
 	// 默认人物的会话只用默认人物的模型。

@@ -438,9 +438,11 @@ func (m *Manager) Catalog(characterID string) (Catalog, error) {
 	m.mu.RUnlock()
 	out := Catalog{CharacterID: characterID, Plugins: make([]CatalogEntry, 0, len(pkgs))}
 	for _, pkg := range pkgs {
-		e := CatalogEntry{ID: pkg.ID, Name: pkg.Name, Version: pkg.Version, Description: pkg.Description, Kind: pkg.Kind, Official: pkg.Official, Core: pkg.Core, ConfigSchema: pkg.Config, State: "available", Config: plugin.DefaultConfig(pkg.Config), UI: pkg.UI}
-		if e.ConfigSchema == nil {
-			e.ConfigSchema = []plugin.ConfigField{}
+		e := CatalogEntry{ID: pkg.ID, Name: pkg.Name, Version: pkg.Version, Description: pkg.Description, Kind: pkg.Kind, Official: pkg.Official, Core: pkg.Core, ConfigSchema: append([]plugin.ConfigField{}, pkg.Config...), State: "available", Config: plugin.DefaultConfig(pkg.Config), UI: pkg.UI}
+		for i := range e.ConfigSchema {
+			if e.ConfigSchema[i].Secret {
+				e.ConfigSchema[i].Default = nil
+			}
 		}
 		if b, ok := byID[pkg.ID]; ok {
 			e.Installed = true
@@ -449,7 +451,7 @@ func (m *Manager) Catalog(characterID string) (Catalog, error) {
 			e.UpdatedAt = b.UpdatedAt
 			e.State = "disabled"
 			if normalized, err := normalizedConfig(pkg, b.ConfigJSON); err == nil {
-				e.Config = plugin.RedactConfig(pkg.Config, configMaps(normalized))
+				e.Config = configMaps(normalized)
 			}
 			if b.Enabled {
 				if snap, ok := states[pkg.ID]; ok {
@@ -459,6 +461,7 @@ func (m *Manager) Catalog(characterID string) (Catalog, error) {
 				e.Diagnostics = runtime.PluginDiagnostics(pkg.ID)
 			}
 		}
+		e.Config = plugin.RedactConfig(pkg.Config, e.Config)
 		out.Plugins = append(out.Plugins, e)
 	}
 	return out, nil
