@@ -1,265 +1,144 @@
 .page {
+  --gutter: clamp(1.25rem, 5.4vw, 5rem);
   position: relative;
+  isolation: isolate;
   height: 100dvh;
   overflow: auto;
   overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  color: var(--chat-home-ink);
   background: var(--chat-home-bg);
 }
 
+.sea {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: -1;
+  width: 100%;
+  height: clamp(6rem, 24svh, 20rem);
+  pointer-events: none;
+}
+
 .header {
-  position: sticky;
-  z-index: 10;
-  top: 0;
-  border-bottom: 1px solid var(--chat-hairline);
-  background: var(--chat-glass-bg);
-  backdrop-filter: blur(16px);
-}
-
-.headerInner,
-.content {
-  width: min(100%, 64rem);
+  width: min(100%, 84rem);
   margin-inline: auto;
-  padding-inline: var(--chat-gutter);
-}
-
-.headerInner {
+  padding: max(var(--chat-space-5), env(safe-area-inset-top)) max(var(--gutter), env(safe-area-inset-right)) var(--chat-space-5) max(var(--gutter), env(safe-area-inset-left));
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  min-height: 4.5rem;
-  padding-block: max(0.5rem, env(safe-area-inset-top)) 0.5rem;
+  gap: var(--chat-space-3);
+}
+
+.brand,
+.tools,
+.greeting,
+.enter {
+  display: inline-flex;
+  align-items: center;
 }
 
 .brand {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  min-width: 0;
+  gap: var(--chat-space-3);
+  font-size: var(--chat-font-title);
+  font-weight: 720;
+  line-height: 1;
+  letter-spacing: -0.025em;
+  font-family: system-ui, var(--chat-sans);
 }
 
-.brandIcon {
+.tools {
+  gap: var(--chat-space-1);
+}
+
+.tools .settings {
+  height: var(--chat-target);
+  min-width: var(--chat-target);
+  padding: 0 var(--chat-space-3);
+  border-radius: var(--chat-radius-md);
+  color: var(--chat-home-ink);
+  font-size: var(--chat-font-base);
+  font-weight: 550;
+  background: transparent;
+}
+
+.settingLabel {
+  margin-inline-start: var(--chat-space-2);
+}
+
+.tools .settings:is(:hover, :focus-visible) {
+  background: var(--chat-hover-bg);
+}
+
+.scene {
   display: grid;
-  flex: none;
-  place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 0.75rem;
-  background: var(--chat-accent-soft);
-  color: var(--chat-accent);
-  box-shadow: var(--chat-avatar-ring);
-}
-
-.product {
-  color: var(--chat-secondary);
-  font-size: var(--chat-font-xs);
-  font-weight: 650;
-  letter-spacing: 0.015em;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-
-.crumb {
-  width: 1px;
-  height: 0.875rem;
-  background: var(--chat-line-strong);
-}
-
-.brand h1 {
-  margin: 0;
-  color: var(--chat-text);
-  font-size: var(--chat-font-lg);
-  font-weight: 780;
-  letter-spacing: -0.02em;
-  line-height: 1.3;
-}
-
-.headerActions {
-  display: flex;
-  flex: none;
+  flex: 1 0 auto;
   align-items: center;
-  gap: 0.5rem;
+  width: 100%;
+  padding: var(--chat-space-6) var(--gutter) max(11svh, 4rem, env(safe-area-inset-bottom));
 }
 
-.settings {
-  flex: none;
-  min-height: 2.5rem;
-  padding-inline: 0.75rem;
-  border: 1px solid var(--chat-card-border);
-  border-radius: var(--chat-radius-pill);
-  background: var(--chat-control-bg);
-  color: var(--chat-accent);
-  font-size: var(--chat-font-sm);
-  font-weight: 650;
-  box-shadow: var(--chat-control-shadow);
-  transition:
-    background var(--chat-motion),
-    border-color var(--chat-motion),
-    box-shadow var(--chat-motion),
-    transform var(--chat-motion);
-}
-
-.settings:hover {
-  border-color: var(--chat-hover-border);
-  background: var(--chat-accent-soft);
-  color: var(--chat-accent);
-  box-shadow: var(--chat-control-hover-shadow);
-  transform: translateY(-1px);
-}
-
-.settings:active {
-  transform: translateY(0) scale(0.98);
-}
-
-.content {
-  display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(19rem, 22rem);
-  grid-template-areas:
-    "hero card"
-    "note card";
-  align-items: center;
-  align-content: center;
-  column-gap: clamp(2rem, 6vw, 5rem);
-  row-gap: 1rem;
-  min-height: calc(100dvh - 4.5rem);
-  padding-block: clamp(1.75rem, 4vh, 3rem);
-}
-
-.hero {
-  grid-area: hero;
-  align-self: end;
-  min-width: 0;
-}
-
-.eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin: 0 0 1.05rem;
-  padding: 0.3rem 0.65rem;
-  border: 1px solid var(--chat-accent-border);
-  border-radius: var(--chat-radius-pill);
-  background: var(--chat-control-bg);
-  color: var(--chat-accent);
-  font-size: var(--chat-font-xs);
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  line-height: 1.4;
-}
-
-.eyebrowDot {
-  width: 0.375rem;
-  height: 0.375rem;
-  border-radius: 50%;
-  background: var(--chat-accent);
-  box-shadow: 0 0 0 3px var(--chat-focus-ring);
-}
-
-.headline {
-  margin: 0;
-  color: var(--chat-text);
-  font-size: var(--chat-font-display);
-  font-weight: 800;
-  letter-spacing: -0.035em;
-  line-height: 1.27;
-}
-
-.headline span {
-  color: var(--chat-accent);
-}
-
-.lead {
-  max-width: 26rem;
-  margin: 1.125rem 0 0;
-  color: var(--chat-secondary);
-  font-size: clamp(0.95rem, 0.9rem + 0.2vw, 1.0625rem);
-  line-height: 1.8;
-}
-
-.list {
-  grid-area: card;
-  align-self: center;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
+.people {
   list-style: none;
-}
-
-.listItem {
+  width: min(100%, 61rem);
+  margin: 0 auto;
+  padding: 0;
   min-width: 0;
-  will-change: transform;
 }
 
 .person {
-  display: block;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+  align-items: center;
+  justify-content: center;
+  gap: clamp(3rem, 8.5vw, 8rem);
+  padding: var(--chat-space-4);
   width: 100%;
-  min-width: 0;
-  padding: 0.625rem;
-  border: 1px solid var(--chat-card-border);
-  border-radius: var(--chat-radius-xl);
-  background: var(--chat-card-bg);
-  color: inherit;
-  text-align: left;
+  border-radius: var(--chat-radius-lg);
   text-decoration: none;
-  box-shadow: var(--chat-shadow-float);
-  transition:
-    border-color var(--chat-motion),
-    box-shadow var(--chat-motion);
-}
-
-.person:hover {
-  border-color: var(--chat-hover-border);
-  box-shadow: var(--chat-card-shadow-hover);
+  color: var(--chat-home-ink);
+  -webkit-tap-highlight-color: transparent;
 }
 
 .person:focus-visible {
   outline: 2px solid var(--chat-accent);
-  outline-offset: 4px;
+  outline-offset: 2px;
 }
 
+/* 一个近方形的舷窗，保留人物面部与原画四周的海底环境。 */
 .portrait {
+  --porthole: 49% 51% 48% 52% / 55% 45% 55% 45%;
   position: relative;
-  display: grid;
-  place-items: center;
-  height: clamp(12rem, 24vw, 14.5rem);
-  padding: 1.5rem 0.75rem 0.75rem;
-  overflow: hidden;
-  border-radius: 1.25rem;
-  background: var(--chat-portrait-bg);
   isolation: isolate;
-}
-
-.greeting {
-  position: absolute;
-  z-index: 3;
-  top: 0.75rem;
-  right: 0.75rem;
-  padding: 0.3rem 0.6rem;
-  border-radius: 0.9rem 0.9rem 0.9rem 0.25rem;
-  background: var(--chat-speech-bg);
-  color: var(--chat-text);
-  box-shadow: var(--chat-speech-shadow);
-  font-size: var(--chat-font-xs);
-  font-weight: 600;
-  line-height: 1.5;
-  white-space: nowrap;
-}
-
-/* Borderless rounded mask: the opaque portrait is clipped to this box and
-   lifted only by a soft shadow, with no ring or decorative halo behind it. */
-.avatarFrame {
-  position: relative;
-  z-index: 2;
-  display: grid;
-  width: clamp(8.5rem, 34vw, 10rem);
   aspect-ratio: 1;
-  place-items: center;
-  overflow: hidden;
-  border-radius: 2rem;
-  box-shadow: 0 16px 30px -18px #27466680;
+  width: min(100%, 59svh, 31rem);
+  justify-self: end;
+  border-radius: var(--porthole);
+  background: var(--chat-home-halo);
 }
 
-.mascot {
+.portrait::before,
+.portrait::after {
+  position: absolute;
+  content: "";
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.portrait::before {
+  inset: -4% -1% -3% -5%;
+  border-radius: 47% 53% 51% 49% / 48% 47% 53% 52%;
+  background: var(--chat-home-halo);
+}
+
+.portrait::after {
+  inset: -3% -5.5% -2.5% -2.5%;
+  border-radius: 54% 46% 48% 52% / 51% 53% 47% 49%;
+  border: 1.5px solid var(--chat-home-sheen);
+}
+
+.art {
   display: block;
   width: 100%;
   height: 100%;
@@ -268,177 +147,193 @@
   border-radius: inherit;
 }
 
-.sparkleOne,
-.sparkleTwo {
+.bubbles,
+.bubbles::before,
+.bubbles::after {
   position: absolute;
-  z-index: 1;
+  content: "";
+  box-sizing: border-box;
+  border: 1.5px solid var(--chat-home-sheen);
   border-radius: 50%;
-  background: #ffffffd9;
-  box-shadow: 0 0 0 0.25rem #ffffff4d;
+  background: radial-gradient(circle at 32% 22%, var(--chat-home-glint) 0 5%, transparent 11%), var(--chat-home-halo);
 }
 
-.sparkleOne {
-  top: 2.35rem;
-  left: 1.5rem;
-  width: 0.5rem;
-  height: 0.5rem;
+.bubbles {
+  width: 8%;
+  aspect-ratio: 1;
+  top: 9%;
+  left: 6%;
 }
 
-.sparkleTwo {
-  right: 1.85rem;
-  bottom: 1.75rem;
-  width: 0.4375rem;
-  height: 0.4375rem;
-  background: #8edcb1;
-  box-shadow: 0 0 0 0.25rem #ffffff75;
+.bubbles::before {
+  width: 46%;
+  height: 46%;
+  top: -84%;
+  left: 140%;
 }
 
-.identity {
-  padding: 1rem 0.5rem 0.875rem;
+.bubbles::after {
+  width: 63%;
+  height: 63%;
+  top: 129%;
+  left: -116%;
 }
 
-.nameRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
+.shoal {
+  position: absolute;
+  width: 22%;
+  bottom: 0;
+  right: -6%;
+  color: var(--chat-home-line);
+  transform: rotate(-7deg);
 }
 
-.identity h3 {
+.copy {
+  display: grid;
+  justify-items: start;
+  gap: var(--chat-space-4);
+  align-content: center;
+  min-width: 0;
+}
+
+.greeting {
+  gap: var(--chat-space-3);
+  color: var(--chat-home-muted);
+  font-size: var(--chat-font-md);
+  font-weight: 550;
+  letter-spacing: 0.06em;
+}
+
+.copy :is(h1, p) {
   margin: 0;
-  color: var(--chat-text);
-  font-size: var(--chat-font-lg);
-  font-weight: 780;
-  letter-spacing: -0.02em;
-  line-height: 1.3;
 }
 
-.role {
-  padding: 0.125rem 0.5rem;
-  border-radius: var(--chat-radius-pill);
-  background: var(--chat-accent-soft);
-  color: var(--chat-accent);
-  font-size: var(--chat-font-xs);
-  font-weight: 650;
-  line-height: 1.55;
-  white-space: nowrap;
+.copy h1 {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: var(--chat-font-display);
+  font-weight: 750;
+  line-height: var(--chat-leading-title);
+  letter-spacing: 0.04em;
+  text-wrap: balance;
 }
 
-.identity p {
-  margin: 0.375rem 0 0;
-  color: var(--chat-muted);
-  font-size: var(--chat-font-sm);
-  line-height: 1.65;
+.caption {
+  color: var(--chat-home-muted);
+  line-height: var(--chat-leading);
+  font-size: var(--chat-font-md);
+  font-variant-numeric: tabular-nums;
 }
 
 .enter {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  height: 2.75rem;
-  margin: 0 0.5rem 0.5rem;
+  min-height: 3.25rem;
+  margin-top: var(--chat-space-4);
+  justify-content: space-between;
+  gap: var(--chat-space-6);
+  padding-inline: var(--chat-space-8);
+  color: var(--chat-accent-ink);
+  background: var(--chat-accent);
   border-radius: var(--chat-radius-pill);
-  background: var(--chat-accent-soft);
-  color: var(--chat-accent);
-  font-size: var(--chat-font-sm);
-  font-weight: 750;
-  letter-spacing: 0.02em;
-  transition:
-    background var(--chat-motion),
-    color var(--chat-motion);
+  font-size: var(--chat-font-md);
+  font-weight: 650;
+  transition: background-color var(--chat-motion);
 }
 
 .enter svg {
   transition: transform var(--chat-motion);
 }
 
-.person:hover .enter,
-.person:focus-visible .enter {
-  background: var(--chat-accent);
-  color: var(--chat-accent-ink);
+.person:is(:hover, :focus-visible, :active) .enter {
+  background: var(--chat-accent-hover);
 }
 
-.person:hover .enter svg,
-.person:focus-visible .enter svg {
-  transform: translateX(3px);
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .person:hover .enter svg {
+    transform: translateX(3px);
+  }
 }
 
-.note {
-  grid-area: note;
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  align-self: start;
-  margin: 0.15rem 0 0;
-  color: var(--chat-muted);
-  font-size: var(--chat-font-xs);
-  line-height: 1.6;
-}
-
-.note::before {
-  flex: none;
-  width: 0.375rem;
-  height: 0.375rem;
-  border-radius: 50%;
-  background: var(--chat-accent);
-  opacity: 0.6;
-  content: "";
-}
-
-@media (max-width: 47.99rem) {
-  .content {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    width: 100%;
-    max-width: 30rem;
-    min-height: 0;
-    gap: 0;
-    padding-block: 1.5rem 2rem;
+@media (max-width: 45rem) and (orientation: portrait) {
+  .header {
+    padding-block: max(var(--chat-space-3), env(safe-area-inset-top)) var(--chat-space-3);
   }
-
-  .eyebrow {
-    margin-bottom: 0.75rem;
+  .scene {
+    padding-block: var(--chat-space-5) max(8svh, 3rem, env(safe-area-inset-bottom));
   }
-
-  .lead {
-    margin-top: 0.75rem;
-  }
-
-  .headerActions {
-    gap: 0.375rem;
-  }
-
-  .settings {
-    padding-inline: 0.625rem;
-  }
-
-  .list {
-    align-self: center;
-    width: 100%;
-    max-width: 23rem;
-    margin-top: 1.25rem;
-  }
-
-  .note {
-    align-self: center;
-    justify-content: center;
-    margin-top: 1rem;
+  .person {
+    grid-template-columns: minmax(0, 1fr);
+    gap: clamp(1.5rem, 5svh, 3rem);
+    padding: var(--chat-space-2);
     text-align: center;
   }
+  .portrait {
+    width: min(78vw, 40svh, 24rem);
+    justify-self: center;
+  }
+  .copy {
+    justify-items: center;
+    gap: var(--chat-space-2);
+  }
+  .greeting {
+    font-size: var(--chat-font-base);
+    gap: var(--chat-space-2);
+  }
+  .greeting svg {
+    width: 1.5rem;
+  }
+  .caption {
+    font-size: var(--chat-font-base);
+  }
+  .enter {
+    min-height: 3rem;
+    margin-top: var(--chat-space-3);
+    gap: var(--chat-space-5);
+  }
+  .sea {
+    height: 17svh;
+  }
 }
 
-@media (max-width: 23rem) {
-  .product {
+@media (max-width: 24rem) {
+  .brand {
+    gap: var(--chat-space-2);
+    font-size: var(--chat-font-md);
+  }
+  .tools .settings {
+    padding-inline: var(--chat-space-2);
+  }
+  .settingLabel {
     display: none;
   }
+}
 
-  .crumb {
-    display: none;
+@media (max-height: 32rem) and (orientation: landscape) {
+  .header {
+    padding-block: max(var(--chat-space-1), env(safe-area-inset-top)) var(--chat-space-1);
   }
-
-  .settings {
-    padding-inline: 0.625rem;
+  .scene {
+    padding-block: var(--chat-space-3) max(var(--chat-space-6), env(safe-area-inset-bottom));
+  }
+  .person {
+    gap: 6vw;
+    padding: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .portrait {
+    width: min(100%, 60svh);
+  }
+  .copy {
+    gap: var(--chat-space-1);
+  }
+  .copy h1 {
+    font-size: 2rem;
+  }
+  .caption {
+    font-size: var(--chat-font-base);
+  }
+  .enter {
+    min-height: var(--chat-target);
+    margin-top: var(--chat-space-2);
+    padding-inline: var(--chat-space-5);
   }
 }

@@ -99,8 +99,8 @@ export function VoiceBar({
             <button
               type="button"
               className={styles.round}
-              aria-label="打断大肥鱼的回复"
-              title="打断大肥鱼的回复"
+              aria-label="打断当前回复"
+              title="打断当前回复"
               onClick={onInterrupt}
             >
               <Icon name="stop" width="17" height="17" />

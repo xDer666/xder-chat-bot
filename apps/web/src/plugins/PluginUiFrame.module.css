@@ -1,6 +1,7 @@
 .frame {
   display: grid;
-  gap: 0.6rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--chat-space-3);
   min-width: 0;
 }
 .stage {
@@ -10,27 +11,28 @@
 .canvas {
   display: block;
   width: 100%;
-  height: 480px;
-  border: 1px solid var(--chat-line);
-  border-radius: 0.8rem;
-  background: var(--chat-bg);
+  height: 30rem;
+  border: 1px solid var(--chat-divider);
+  border-radius: var(--chat-radius-sm);
+  background: var(--chat-chrome);
 }
 .loading {
   position: absolute;
   inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   pointer-events: none;
-  color: var(--chat-muted);
-  font-size: 0.82rem;
 }
+.loading,
 .note {
   margin: 0;
-  color: var(--chat-muted);
-  font-size: 0.75rem;
-  line-height: 1.55;
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 .retry {
-  margin-top: 0.65rem;
+  margin-top: var(--chat-space-3);
+  min-height: var(--chat-target);
+  font-size: var(--chat-font-base);
 }

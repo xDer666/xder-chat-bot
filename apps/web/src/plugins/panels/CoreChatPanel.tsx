@@ -35,10 +35,10 @@ import { Array as ArraySchema, type Static, type TSchema } from "typebox";
 import { Check } from "typebox/value";
 import { chatApi } from "../../chatApi";
 import { companionHref } from "../../companionRoutes";
-import { Icon } from "../../Icon";
 import { systemPromptsApi } from "../../systemPromptsApi";
 import { characterHeader } from "../scope";
 import styles from "./CoreChatPanel.module.css";
+import ui from "./Panel.module.css";
 
 /**
  * 基础对话（core-chat）插件面板：这是本应用唯一的「基础能力」入口。
@@ -159,21 +159,10 @@ export type CoreChatPanelProps = { characterId: string; entry: PluginEntry };
 
 export function CoreChatPanel({ characterId, entry }: CoreChatPanelProps) {
   return (
-    <div className={styles.panel}>
-      <header className={styles.head}>
-        <div className={styles.headText}>
-          <h2 className={styles.title}>基础对话</h2>
-          <p className={styles.lead}>
-            本插件提供基础对话能力：模型接入、核心提示词与上下文窗口都在这里。
-            停用或缺失时无法聊天——程序本身只提供界面，能力由这个插件提供。
-          </p>
-        </div>
-      </header>
-
+    <div className={ui.panel}>
       {entry.installed === false && (
         <Alert color="red" title="基础对话插件没有安装到当前人物">
-          没有它这个人物就没有可用的对话能力。官方核心插件随人物自动安装、不能卸载也不能停用；
-          如果这里显示未安装，说明插件目录被改过，请重启服务让核心插件按内置清单补齐。
+          基础对话随人物安装，不能停用或卸载。请重启服务补齐插件后再聊天。
         </Alert>
       )}
 
@@ -196,8 +185,8 @@ function SectionHead({
   children?: React.ReactNode;
 }) {
   return (
-    <div className={styles.sectionHead}>
-      <div className={styles.sectionText}>
+    <div className={ui.head}>
+      <div className={ui.heading}>
         <h3>
           {title}
           <span className={styles.scopeTag} data-scope={scope}>
@@ -220,22 +209,22 @@ function ModelAccessSection({ characterId }: { characterId: string }) {
     staleTime: 0,
   });
   return (
-    <section className={styles.section} aria-label="模型接入">
+    <section className={ui.section} aria-label="模型接入">
       <SectionHead
         title="模型接入"
         scope="character"
-        scopeHint="人物级：只对当前人物生效，换人物就是另一份接入配置；模型服务商、地址与密钥都存在本机。"
+        scopeHint="只对当前人物生效，所有会话共用。"
       >
         {settings.data && (
-          <Badge size="sm" variant="light" color={settings.data.mode === "openai" ? "green" : "yellow"}>
+          <Badge size="sm" variant="light" color="gray">
             {`当前生效：${modeLabels[settings.data.mode]}`}
           </Badge>
         )}
       </SectionHead>
 
       {settings.isPending && (
-        <div className={styles.skeletonWrap} role="status" aria-live="polite">
-          <p className={styles.note}>正在读取模型接入…</p>
+        <div className={ui.stack} role="status" aria-live="polite">
+          <p className={ui.note}>正在读取模型接入…</p>
           <Skeleton height={96} radius="md" />
         </div>
       )}
@@ -312,7 +301,7 @@ function ModelAccessForm({
   const message =
     modelMessages[phase] ||
     (real
-      ? "请先测试连接。测试仅发送固定示例，不发送聊天记录，也不更改配置。"
+      ? "请先测试连接。测试只发固定示例，不发送聊天记录或更改配置。"
       : "演示模式使用模拟回复，不连接模型服务。");
 
   // 面板被切走时中止还在飞的测试/保存请求。
@@ -382,7 +371,7 @@ function ModelAccessForm({
 
   return (
     <form
-      className={styles.form}
+      className={ui.stack}
       ref={form}
       onSubmit={onSubmit}
       autoComplete="off"
@@ -404,10 +393,11 @@ function ModelAccessForm({
           {(["mock", "openai"] as const).map((value) => (
             <Radio
               key={value}
+              labelPosition="right"
               value={value}
               color="var(--chat-accent)"
               className={styles.modeOption}
-              classNames={{ label: styles.modeLabel }}
+              classNames={{ inner: styles.modeControl, label: styles.modeLabel }}
               label={modeLabels[value]}
             />
           ))}
@@ -415,12 +405,13 @@ function ModelAccessForm({
       </Radio.Group>
 
       {real && (
-        <div className={styles.fields}>
-          <div className={styles.fieldRow}>
+        <div className={ui.stack}>
+          <div className={ui.fields}>
             <TextInput
               required
               type="url"
               label="Base URL"
+              description="HTTPS 地址填到 /v1；本机回环可用 HTTP。"
               placeholder="https://api.example.com/v1"
               spellCheck={false}
               disabled={busy}
@@ -453,7 +444,6 @@ function ModelAccessForm({
               }}
             />
           </div>
-          <p className={styles.fieldHint}>HTTPS，地址填到 /v1；本机回环可用 HTTP。</p>
           <TextInput
             ref={keyInput}
             type="password"
@@ -482,15 +472,9 @@ function ModelAccessForm({
         </div>
       )}
 
-      <div className={styles.disclosure}>
-        <span className={styles.disclosureIcon} aria-hidden="true">
-          <Icon name="alert" width="16" height="16" />
-        </span>
-        <p>
-          这是人物级的全局接入配置：只属于当前人物，其他人物互不影响。
-          配置（含 API Key）保存在本机数据库，重启后仍然生效；真实模型会收到当前会话的上下文。
-        </p>
-      </div>
+      <p className={ui.note}>
+        配置和 API Key 保存在本机数据库，重启后仍生效。真实模型会收到当前会话上下文。
+      </p>
       <p
         className={styles.feedback}
         data-tone={isFailure ? "error" : isSuccess ? "success" : undefined}
@@ -499,11 +483,11 @@ function ModelAccessForm({
       >
         {message}
       </p>
-      <div className={styles.actions} aria-busy={busy}>
+      <div className={ui.actions} aria-busy={busy}>
         {real && (
           <Button
             type="button"
-            variant="outline"
+            variant="default"
             size="sm"
             disabled={busy && phase !== "testing"}
             aria-disabled={phase === "testing"}
@@ -580,22 +564,22 @@ function PromptsSection({ characterId }: { characterId: string }) {
   }
 
   return (
-    <section className={styles.section} aria-label="核心提示词与分条规则">
+    <section className={ui.section} aria-label="核心提示词与分条规则">
       <SectionHead
         title="核心提示词与分条规则"
         scope="character"
-        scopeHint="人物级：只保存当前人物的表达与人格指引，对这个人物下的每个会话都一样，从下一轮对话开始生效。"
+        scopeHint="适用于当前人物的所有会话，下次回复生效。"
       >
         {data && (
-          <span className={styles.meta}>
+          <span className={ui.note}>
             {data.customized ? "已自定义" : "默认文案"}
           </span>
         )}
       </SectionHead>
 
       {prompts.isPending && (
-        <div className={styles.skeletonWrap} role="status" aria-live="polite">
-          <p className={styles.note}>正在读取核心提示词…</p>
+        <div className={ui.stack} role="status" aria-live="polite">
+          <p className={ui.note}>正在读取核心提示词…</p>
           <Skeleton height={96} radius="md" />
           <Skeleton height={96} radius="md" />
         </div>
@@ -617,16 +601,15 @@ function PromptsSection({ characterId }: { characterId: string }) {
 
       {data && (
         <>
-          <div className={styles.field}>
-            <div className={styles.fieldHead}>
+          <div className={ui.field}>
+            <div className={ui.head}>
               <strong>核心系统提示词</strong>
-              <span className={styles.count} data-over={coreOver || undefined}>
+              <span className={ui.count} data-over={coreOver || undefined}>
                 {`${coreChars} / ${data.maxCoreChars}`}
               </span>
             </div>
-            <p className={styles.hint}>
-              每轮最先发送。可以清空；清空后不会发送这一层。注意：若清空，助手回复仍需遵守下方
-              分条规则与隐藏的格式协议。
+            <p className={ui.note}>
+              每轮最先发送。留空则跳过，分条规则和格式协议仍生效。
             </p>
             <Textarea
               aria-label="核心系统提示词"
@@ -637,22 +620,20 @@ function PromptsSection({ characterId }: { characterId: string }) {
                 if (save.isError) save.reset();
               }}
               autosize
-              minRows={4}
-              maxRows={14}
+              minRows={3}
               classNames={{ input: styles.textarea }}
             />
           </div>
 
-          <div className={styles.field}>
-            <div className={styles.fieldHead}>
+          <div className={ui.field}>
+            <div className={ui.head}>
               <strong>多条文字气泡的分条规则</strong>
-              <span className={styles.count} data-over={bubbleOver || undefined}>
+              <span className={ui.count} data-over={bubbleOver || undefined}>
                 {`${bubbleChars} / ${data.maxBubbleChars}`}
               </span>
             </div>
-            <p className={styles.hint}>
-              告诉模型什么时候用双竖线分成多个文字气泡。可以自己改短或重写；留空则不发送这段规则。
-              程序仍只识别顶层 || / ｜｜，不会把标点替换掉。
+            <p className={ui.note}>
+              留空则不发送。只按顶层 || 或 ｜｜ 分条，不改写标点。
             </p>
             <Textarea
               aria-label="多条文字气泡的分条规则"
@@ -663,8 +644,7 @@ function PromptsSection({ characterId }: { characterId: string }) {
                 if (save.isError) save.reset();
               }}
               autosize
-              minRows={4}
-              maxRows={18}
+              minRows={3}
               classNames={{ input: styles.textarea }}
             />
           </div>
@@ -675,17 +655,17 @@ function PromptsSection({ characterId }: { characterId: string }) {
             </Alert>
           )}
           {status && (
-            <p className={styles.status} data-tone={status.tone} role="status">
+            <p className={ui.note} data-tone={status.tone} role="status">
               {status.text}
             </p>
           )}
           {(coreOver || bubbleOver) && (
-            <p className={styles.status} data-tone="error" role="alert">
+            <p className={ui.note} data-tone="error" role="alert">
               内容超过字数上限，请精简后再保存；当前不会截断或提交。
             </p>
           )}
 
-          <div className={styles.actions}>
+          <div className={ui.actions}>
             {dirty && <span className={styles.unsaved}>有未保存修改</span>}
             <Button
               variant="default"
@@ -754,16 +734,14 @@ function ContextWindowSection({ characterId }: { characterId: string }) {
   }));
 
   return (
-    <section className={styles.section} aria-label="上下文窗口">
+    <section className={ui.section} aria-label="上下文窗口">
       <SectionHead
         title="上下文窗口"
         scope="session"
-        scopeHint="会话级：压缩触发点、摘要长度、最近保留的原文都按这个数值算；换一个会话就是另一份数值，互不影响。"
+        scopeHint="只调整所选会话的压缩时机、摘要长度和保留原文的范围。"
       >
         {chosen !== null && chosen === currentSessionId && (
-          <Badge size="sm" variant="light" color="green">
-            打开中的会话
-          </Badge>
+          <span className={ui.note}>打开中的会话</span>
         )}
       </SectionHead>
 
@@ -782,25 +760,23 @@ function ContextWindowSection({ characterId }: { characterId: string }) {
       )}
 
       {sessions.isPending && (
-        <div className={styles.skeletonWrap} role="status" aria-live="polite">
-          <p className={styles.note}>正在读取会话…</p>
+        <div className={ui.stack} role="status" aria-live="polite">
+          <p className={ui.note}>正在读取会话…</p>
           <Skeleton height={58} radius="md" />
         </div>
       )}
 
       {sessions.isSuccess && list.length === 0 && (
         <Alert color="gray" title="还没有可以调整的会话">
-          上下文窗口是按会话保存的，这个人物下现在还没有任何会话，所以没有可以改的数值。
-          先去聊几句生成一个会话，再回到这里；这一节只是说明，不会写任何东西。
+          先和当前人物聊几句，创建会话后再调整上下文窗口。
         </Alert>
       )}
 
       {list.length > 0 && chosen !== null && (
         <>
-          <div className={styles.picker}>
+          <div className={ui.field}>
             <Select
               label="选择会话"
-              description="只有选中的这个会话会被改动。"
               data={options}
               value={chosen}
               allowDeselect={false}
@@ -818,8 +794,8 @@ function ContextWindowSection({ characterId }: { characterId: string }) {
           </div>
 
           {settings.isPending && (
-            <div className={styles.skeletonWrap} role="status" aria-live="polite">
-              <p className={styles.note}>正在读取这个会话的上下文窗口…</p>
+            <div className={ui.stack} role="status" aria-live="polite">
+              <p className={ui.note}>正在读取这个会话的上下文窗口…</p>
               <Skeleton height={72} radius="md" />
             </div>
           )}
@@ -894,11 +870,11 @@ function ContextWindowForm({
         ? "已保存。这个会话下一轮回复起使用新的上下文窗口设置。"
         : phase === "failed"
           ? "保存失败，输入已保留，请重试。"
-          : "修改后点击保存；仅作用于选中的这个会话，不会改动聊天原文和长期记忆。";
+          : "保存只影响当前会话，不会改动原文或长期记忆。";
 
   return (
     <form
-      className={styles.form}
+      className={ui.stack}
       autoComplete="off"
       onSubmit={(event) => {
         event.preventDefault();
@@ -915,7 +891,7 @@ function ContextWindowForm({
         max={maxK}
         step={1}
         label="上下文窗口（K tokens）"
-        description={`默认 ${defaultK}K。只作用于选中的这个会话。`}
+        description={`默认 ${defaultK}K，可设为 ${minK}–${maxK}K。`}
         classNames={{
           label: styles.label,
           description: styles.description,
@@ -928,20 +904,38 @@ function ContextWindowForm({
           if (phase !== "editing") setPhase("editing");
         }}
       />
-      <p className={styles.fieldHint}>
-        {valid
-          ? `达到约 ${Math.floor((tokens * percents.compressTrigger) / 100 / 1000).toLocaleString("zh-CN")}K 时后台压缩较早对话，压到约 ${Math.floor((tokens * percents.compactTarget) / 100 / 1000).toLocaleString("zh-CN")}K；最近约 ${Math.floor((tokens * percents.recentRaw) / 100 / 1000).toLocaleString("zh-CN")}K 保留原文，摘要上限 ${Math.floor((tokens * percents.summary) / 100 / 1000).toLocaleString("zh-CN")}K。记忆召回约 ${percents.memoryRecall}%，回复预留约 ${percents.outputReserve}%。`
-          : `请输入 ${minK}–${maxK} 之间的整数 K tokens（默认 ${defaultK}K）。`}
-      </p>
-      <div className={styles.disclosure}>
-        <span className={styles.disclosureIcon} aria-hidden="true">
-          <Icon name="alert" width="16" height="16" />
-        </span>
-        <p>
-          每次压缩都是后台进行，不阻塞当前回复；原始消息永久保留在本地，摘要仅用于当前上下文，
-          失败时不会丢失原话。
+      {valid ? (
+        <>
+          <dl className={styles.budget} aria-label="上下文预算估算">
+            {([
+              ["触发压缩", percents.compressTrigger],
+              ["压缩目标", percents.compactTarget],
+              ["最近原文", percents.recentRaw],
+              ["摘要上限", percents.summary],
+            ] as const).map(([label, percent]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>约 {Math.floor((tokens * percent) / 100 / 1000).toLocaleString("zh-CN")}K</dd>
+              </div>
+            ))}
+            <div>
+              <dt>记忆召回</dt>
+              <dd>约 {percents.memoryRecall}%</dd>
+            </div>
+            <div>
+              <dt>回复预留</dt>
+              <dd>约 {percents.outputReserve}%</dd>
+            </div>
+          </dl>
+          <p className={ui.note}>
+            后台压缩不阻塞回复。原文永久保留在本机，摘要只用于当前上下文。
+          </p>
+        </>
+      ) : (
+        <p className={ui.note} data-tone="error" role="alert">
+          请输入 {minK}–{maxK} 之间的整数 K tokens（默认 {defaultK}K）。
         </p>
-      </div>
+      )}
       <p
         className={styles.feedback}
         data-tone={
@@ -952,7 +946,7 @@ function ContextWindowForm({
       >
         {feedback}
       </p>
-      <div className={styles.actions} aria-busy={saving}>
+      <div className={ui.actions} aria-busy={saving}>
         <Button
           type="submit"
           size="sm"

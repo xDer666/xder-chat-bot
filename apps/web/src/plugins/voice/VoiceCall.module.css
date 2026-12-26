@@ -415,34 +415,37 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: var(--chat-space-3);
   min-height: 0;
-  padding: 0 0.5rem;
+  padding-inline: var(--chat-space-2);
+  overflow-wrap: anywhere;
+}
+
+.hero,
+.identity {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--chat-space-1);
+  min-width: 0;
+  text-align: center;
 }
 
 .hero {
-  display: flex;
   flex: none;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.25rem;
-  padding-top: 0.25rem;
+  padding-block: var(--chat-space-1);
 }
 
 .live .avatarStage {
-  width: 7.5rem;
-  height: 7.5rem;
+  width: var(--stage-size, 7.5rem);
+  height: var(--stage-size, 7.5rem);
   margin-block: 0;
 }
 
 .live .avatarHalo {
-  width: 5.75rem;
-  height: 5.75rem;
-}
-
-.live .heroAvatar {
-  width: 100%;
-  height: 100%;
+  width: 78%;
+  height: 78%;
+  box-shadow: none;
 }
 
 .status {
@@ -450,18 +453,46 @@
   margin: 0;
   color: var(--chat-secondary);
   font-size: var(--chat-font-base);
+  line-height: var(--chat-leading);
 }
 
-.transcript {
+.live .alert {
+  align-self: center;
+  flex: none;
+  max-height: 22dvh;
+  overflow-y: auto;
+}
+
+.transcript,
+.callInfo {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 0.625rem;
+  gap: var(--chat-space-3);
   min-height: 0;
-  padding: 0.5rem 0.25rem;
+  padding: var(--chat-space-2) var(--chat-space-1);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+}
+
+.callInfo {
+  --stage-size: clamp(7rem, 20dvh, 10rem);
+  align-items: center;
+  padding-block: clamp(1rem, 11dvh, 8rem) var(--chat-space-4);
+}
+
+.callReply {
+  flex: none;
+  max-width: min(100%, 26rem);
+  margin: 0;
+  padding: var(--chat-space-3) var(--chat-space-4);
+  border-radius: var(--chat-radius-md);
+  background: var(--chat-surface);
+  color: var(--chat-text);
+  font-size: var(--chat-font-md);
+  line-height: var(--chat-leading);
+  text-align: center;
 }
 
 .placeholder {
@@ -504,12 +535,11 @@
   color: var(--chat-muted);
   font-size: var(--chat-font-xs);
   font-weight: 600;
-  white-space: nowrap;
+  min-width: 0;
 }
 
 .line[data-role="user"] .speaker {
   color: inherit;
-  opacity: 0.65;
 }
 
 .said {
@@ -534,41 +564,50 @@
 .controls {
   display: flex;
   flex: none;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 0.625rem;
-  padding: 0.25rem 0 0.5rem;
+  gap: var(--chat-space-2);
+  padding-block: var(--chat-space-1) var(--chat-space-2);
 }
 
-.control {
-  min-width: 5.75rem;
+.controls button {
+  min-height: var(--chat-target);
+  min-width: 0;
+  padding-inline: var(--chat-space-3);
+  font-size: var(--chat-font-base);
+  border-radius: var(--chat-radius-pill);
 }
 
+.control,
 .hangup {
-  min-width: 6.75rem;
-  border-color: transparent;
-  background: var(--chat-error);
-  color: var(--chat-surface);
+  flex: 0 1 7rem;
 }
 
+.controls button:only-child {
+  flex-basis: 9rem;
+}
+
+.control[aria-pressed="true"] {
+  border-color: var(--chat-warning);
+  background: var(--chat-warning-soft);
+  color: var(--chat-warning);
+}
+
+.hangup,
 .hangup:hover {
   border-color: transparent;
   background: var(--chat-error);
   color: var(--chat-surface);
-  filter: brightness(1.06);
 }
 
 .hangup:active {
   filter: brightness(0.96);
-  transform: scale(0.97);
 }
 
 .hangup svg {
   transform: rotate(135deg);
 }
 
-/* Ringing: a calm, full-screen WeChat-style call page with the avatar breathing. */
 .avatarStage[data-phase="ringing"] .ring {
   animation: voicePulse 1.4s ease-out infinite;
 }
@@ -577,52 +616,44 @@
   animation-delay: 0.7s;
 }
 
-.live[data-call-state="ringing"] .hero {
-  padding-top: 12vh;
+@media (max-width: 24rem) {
+  .controls button {
+    padding-inline: var(--chat-space-1);
+    font-size: var(--chat-font-sm);
+  }
+
+  .controls :global(.mantine-Button-section) {
+    margin-inline-end: var(--chat-space-1);
+  }
 }
 
-.live[data-call-state="ringing"] .avatarStage {
-  width: 9.5rem;
-  height: 9.5rem;
-}
+@media (max-height: 35rem) {
+  .live {
+    gap: var(--chat-space-1);
+  }
 
-.live[data-call-state="ringing"] .avatarHalo {
-  width: 7.5rem;
-  height: 7.5rem;
-}
+  .callInfo {
+    padding-block: var(--chat-space-3);
+  }
 
-.live[data-call-state="declined"] .hero,
-.live[data-call-state="missed"] .hero {
-  padding-top: 12vh;
-}
+  .hero {
+    --stage-size: 4rem;
+    flex-direction: row;
+    justify-content: center;
+    gap: var(--chat-space-3);
+  }
 
-.live[data-call-state="declined"] .avatarStage,
-.live[data-call-state="missed"] .avatarStage {
-  width: 9.5rem;
-  height: 9.5rem;
-}
+  .identity {
+    align-items: flex-start;
+    gap: 0;
+    text-align: start;
+  }
 
-.live[data-call-state="declined"] .avatarHalo,
-.live[data-call-state="missed"] .avatarHalo {
-  width: 7.5rem;
-  height: 7.5rem;
-}
+  .name {
+    font-size: var(--chat-font-title);
+  }
 
-.callSpacer {
-  flex: 1 1 auto;
-  min-height: 1rem;
-}
-
-.callReply {
-  align-self: center;
-  max-width: 24rem;
-  margin: 0.5rem 0 0;
-  padding: 0.65rem 0.95rem;
-  border-radius: var(--chat-radius-md);
-  background: var(--chat-surface);
-  color: var(--chat-text);
-  font-size: var(--chat-font-base);
-  line-height: 1.65;
-  text-align: center;
-  overflow-wrap: anywhere;
+  .ring {
+    inset: var(--chat-space-1);
+  }
 }

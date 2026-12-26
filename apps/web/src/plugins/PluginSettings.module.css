@@ -1,479 +1,557 @@
-.lead {
-  margin: 0 0 1rem;
-  flex: 0 0 auto;
-  color: var(--chat-muted);
-  font-size: 0.86rem;
-  line-height: 1.65;
-}
 .modalContent {
+  --hub-gutter: var(--chat-space-6);
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
-  width: min(74rem, 96vw, 140.8vh) !important;
-  height: auto !important;
-  max-width: min(74rem, 96vw, 140.8vh) !important;
+  width: min(74rem, 96vw, 140.8vh);
   max-height: 88vh;
   aspect-ratio: 16 / 10;
   overflow: hidden;
+  background: var(--chat-surface);
+  color: var(--chat-text);
+  font-size: var(--chat-font-base);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.modalHeader {
+  flex: none;
+  justify-content: flex-start;
+  gap: var(--chat-space-3);
+  min-height: 0;
+  padding: var(--chat-space-2) var(--chat-space-3) var(--chat-space-2) var(--hub-gutter);
+  border-bottom: 1px solid var(--chat-divider);
+  background: var(--chat-surface);
+}
+.title {
+  flex: none;
+  font-size: var(--chat-font-title);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.character {
+  padding-inline-start: var(--chat-space-3);
+  border-inline-start: 1px solid var(--chat-line);
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-base);
+  line-height: 1.3;
+}
+.close {
+  flex: none;
+  width: var(--chat-target);
+  height: var(--chat-target);
+  margin-inline-start: auto;
+  color: var(--chat-secondary);
 }
 .modalBody {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
-  overflow: hidden !important;
+  padding: 0;
+  overflow: hidden;
 }
 .center {
   display: grid;
   flex: 1 1 auto;
-  height: auto;
   min-height: 0;
-  grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
-  gap: 1rem;
-  align-items: stretch;
+  grid-template-columns: clamp(12rem, 22vw, 16rem) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
 .list {
   display: grid;
-  gap: 0.65rem;
-  min-height: 0;
-  max-height: 100%;
-  overflow: auto;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  padding-right: 0.2rem;
+  gap: var(--chat-space-1);
+  padding: var(--chat-space-3) var(--chat-space-2);
+  border-inline-end: 1px solid var(--chat-divider);
+  background: var(--chat-sidebar);
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 .card {
-  display: block;
-  width: 100%;
-  border: 1px solid var(--chat-line);
-  border-radius: 1rem;
-  padding: 0.8rem 0.85rem;
-  background: var(--chat-surface);
-  color: inherit;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--chat-space-1) var(--chat-space-2);
+  min-width: 0;
+  min-height: var(--chat-target);
+  padding: var(--chat-space-2) var(--chat-space-3);
+  border: 0;
+  border-radius: var(--chat-radius-sm);
+  background: transparent;
+  color: var(--chat-text);
   font: inherit;
-  text-align: left;
+  line-height: 1.5;
+  text-align: start;
+  overflow-wrap: anywhere;
   cursor: pointer;
-  transition:
-    border-color 140ms ease,
-    background 140ms ease;
+  transition: background-color var(--chat-motion);
 }
-.card:hover {
+.card:hover,
+.tab:hover {
   background: var(--chat-hover-bg);
 }
 .card[data-selected] {
-  border-color: var(--mantine-color-green-6);
-  box-shadow: 0 0 0 1px var(--mantine-color-green-6);
+  background: var(--chat-accent-soft);
 }
-.card[data-state="error"] {
-  border-color: var(--mantine-color-red-5);
+.card[data-selected]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: var(--chat-space-3);
+  width: var(--chat-space-1);
+  border-radius: var(--chat-radius-sm);
+  background: var(--chat-accent);
 }
-.heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 0.6rem;
-}
-.heading h3 {
-  margin: 0;
-  font-size: 0.95rem;
+.card[data-selected] .pluginName {
   font-weight: 650;
+  color: var(--chat-accent);
+}
+.version,
+.state,
+.meta {
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-xs);
 }
 .version {
-  color: var(--chat-muted);
-  font-size: 0.72rem;
+  grid-column: 1 / -1;
+  font-variant-numeric: tabular-nums;
 }
-/* 「核心」+ 运行状态两枚徽标并排，窄屏也不会把标题挤成两行。 */
-.badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.3rem;
-  justify-content: flex-end;
-  flex: 0 0 auto;
+[data-state="error"] > .state,
+.stat strong[data-state="error"],
+.stat strong[data-state="missing"],
+.logRow[data-level="error"] strong {
+  color: var(--chat-error);
 }
-/* 核心插件的说明：停用与卸载都被锁住，这里讲清为什么。 */
-.coreHint {
-  flex: 0 0 auto;
-  margin: 0.6rem 0 0;
-  color: var(--chat-muted);
-  font-size: 0.76rem;
-  line-height: 1.6;
-}
-.detail {
+
+.detail,
+.tabs {
   display: flex;
   flex-direction: column;
-  height: 100%;
   min-height: 0;
   min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--chat-line);
-  border-radius: 1rem;
-  padding: 1rem;
-  background: var(--chat-surface);
 }
 .detailHead {
   display: flex;
-  flex: 0 0 auto;
-  justify-content: space-between;
-  gap: 1rem;
-  align-items: flex-start;
   flex-wrap: wrap;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--chat-space-1) var(--chat-space-3);
+  padding: var(--chat-space-4) var(--hub-gutter) var(--chat-space-2);
+  max-height: 44%;
+  overflow: auto;
+}
+.heading {
+  display: flex;
+  flex: 1 1 12rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--chat-space-1) var(--chat-space-3);
+  min-width: 0;
+}
+.heading h2 {
+  margin: 0;
+  font-size: var(--chat-font-title);
+  line-height: 1.3;
+  font-weight: 600;
+}
+.description,
+.note,
+.empty,
+.installHint,
+.dataPanel > p {
+  margin: 0;
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-sm);
+  line-height: 1.6;
+}
+.description,
+.confirm,
+.detailHead > :global(.mantine-Alert-root) {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.headActions,
+.formActions,
+.confirm,
+.logToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--chat-space-2);
+}
+.headActions button,
+.formActions button,
+.confirm button,
+.logToolbar button {
+  min-height: var(--chat-target-sm);
+  font-size: var(--chat-font-base);
+}
+.confirm {
+  justify-content: space-between;
+  color: var(--chat-warning);
+  font-size: var(--chat-font-sm);
+}
+.installHint {
+  margin: var(--chat-space-3) var(--hub-gutter);
+  padding-top: var(--chat-space-4);
+  border-top: 1px solid var(--chat-divider);
+  overflow: auto;
 }
 .tabs {
-  display: flex;
   flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
 }
-.tabs [role="tablist"] {
-  flex: 0 0 auto;
+.tabList {
+  flex: none;
+  padding-inline: var(--hub-gutter);
+  gap: var(--chat-space-2);
+  background: var(--chat-surface);
 }
-.tabs [role="tabpanel"] {
+.tabList::before {
+  border: 0;
+  border-bottom: 1px solid var(--chat-divider);
+}
+.tab {
+  min-height: var(--chat-target);
+  padding: var(--chat-space-2) var(--chat-space-4);
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-base);
+  transition: background-color var(--chat-motion);
+}
+.tab[aria-selected="true"] {
+  color: var(--chat-accent);
+  border-color: var(--chat-accent);
+  font-weight: 600;
+}
+.tabPanel {
   flex: 1 1 auto;
   min-height: 0;
+  padding: var(--chat-space-5) var(--hub-gutter) var(--chat-space-6);
   overflow: auto;
-  padding-right: 0.25rem;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--chat-space-4);
 }
-.detailHead h2 {
-  margin: 0;
-  font-size: 1.1rem;
+.card:focus-visible,
+.tabPanel:focus-visible,
+.tab:focus-visible,
+.close:focus-visible,
+.advanced summary:focus-visible {
+  outline: 2px solid var(--chat-accent);
+  outline-offset: -2px;
 }
-.detailHead p {
-  margin: 0.35rem 0 0;
-  color: var(--chat-muted);
-  font-size: 0.82rem;
-  line-height: 1.6;
-  max-width: 38rem;
+.modalBody > .panelStage,
+.modalBody > .empty {
+  padding: var(--hub-gutter);
+  overflow: auto;
 }
-.headActions {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  flex-wrap: wrap;
+.panelStage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--chat-space-3);
+  min-width: 0;
+}
+
+.overview,
+.logList {
+  min-width: 0;
 }
 .statGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
-  gap: 0.65rem;
-  margin-bottom: 0.9rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: var(--chat-space-4);
+  margin-bottom: var(--chat-space-5);
 }
 .stat {
   display: grid;
-  gap: 0.2rem;
-  border: 1px solid var(--chat-line);
-  border-radius: 0.8rem;
-  padding: 0.75rem;
-  background: var(--chat-bg);
+  align-content: start;
+  gap: var(--chat-space-1);
   min-width: 0;
+  padding-bottom: var(--chat-space-3);
+  border-bottom: 1px solid var(--chat-divider);
 }
-.stat > span {
-  color: var(--chat-muted);
-  font-size: 0.74rem;
+.stat > span,
+.stat small {
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-sm);
 }
 .stat strong {
-  font-size: 1.05rem;
-  overflow-wrap: anywhere;
-}
-.stat strong[data-state="ready"] {
-  color: var(--mantine-color-green-7);
-}
-.stat strong[data-state="error"],
-.stat strong[data-state="missing"] {
-  color: var(--mantine-color-red-7);
-}
-.stat small {
-  color: var(--chat-muted);
-  font-size: 0.72rem;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.configForm {
-  display: grid;
-  gap: 0.85rem;
-}
-.configGroup {
-  border: 1px solid var(--chat-line);
-  border-radius: 0.8rem;
-  padding: 0.85rem;
-  background: var(--chat-bg);
-}
-.configGroup h4 {
-  margin: 0 0 0.65rem;
-  font-size: 0.86rem;
-}
-.fields {
-  display: grid;
-  gap: 0.8rem;
-}
-.advanced {
-  margin-top: 0.8rem;
-  border-top: 1px dashed var(--chat-line);
-  padding-top: 0.65rem;
-}
-.advanced summary {
-  cursor: pointer;
-  color: var(--chat-muted);
-  font-size: 0.8rem;
-  margin-bottom: 0.65rem;
-}
-.formActions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.55rem;
-}
-.note {
-  margin: 0;
-  color: var(--chat-muted);
-  font-size: 0.75rem;
-  line-height: 1.55;
-}
-.logs {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  height: 100%;
-  min-height: 0;
-}
-.logToolbar {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-}
-.logToolbar > :first-child {
-  width: 9rem;
-}
-.logList {
-  display: grid;
-  flex: 1 1 auto;
-  gap: 0.4rem;
-  min-height: 0;
-  max-height: none;
-  overflow: auto;
-  align-content: start;
-}
-.logRow {
-  border-bottom: 1px solid var(--chat-line);
-  padding: 0.45rem 0;
-  font-size: 0.76rem;
-}
-.logRow > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  align-items: center;
-}
-.logRow time {
-  color: var(--chat-muted);
+  font-size: var(--chat-font-md);
   font-variant-numeric: tabular-nums;
 }
-.logRow code {
-  font-size: 0.74rem;
-  color: var(--chat-text, inherit);
+
+.configForm,
+.configGroup,
+.configFooter,
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--chat-space-4);
 }
-.logRow pre {
-  margin: 0.3rem 0 0;
-  padding: 0.4rem;
-  border-radius: 0.45rem;
+.configGroup + .configGroup,
+.configFooter,
+.selfDocs {
+  border-top: 1px solid var(--chat-divider);
+  padding-top: var(--chat-space-5);
+}
+.configGroup h4,
+.dataPanel h4,
+.selfDoc header strong {
+  margin: 0;
+  font-size: var(--chat-font-md);
+  font-weight: 600;
+  line-height: 1.35;
+}
+.fields > * {
+  min-width: 0;
+}
+.fields :global(.mantine-Switch-body) {
+  width: 100%;
+  min-height: var(--chat-target);
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+.fields :global(.mantine-Switch-labelWrapper) {
+  min-width: 0;
+  flex: 1;
+}
+.fields :global(.mantine-Switch-label),
+.fields :global(.mantine-InputWrapper-label) {
+  font-size: var(--chat-font-base);
+  font-weight: 500;
+  line-height: 1.6;
+}
+.fields :global(.mantine-Switch-description),
+.fields :global(.mantine-InputWrapper-description) {
+  font-size: var(--chat-font-sm);
+  line-height: 1.6;
+  color: var(--chat-secondary);
+}
+.fields :global(.mantine-Input-input) {
+  min-height: var(--chat-target-sm);
+}
+.fields :global(.mantine-NumberInput-controls) {
+  flex-direction: row-reverse;
+  max-width: none;
+  height: 100%;
+}
+.fields :global(.mantine-NumberInput-control) {
+  height: 100%;
+  border-radius: 0;
+}
+.fields :global(.mantine-NumberInput-control):not(:disabled):hover {
   background: var(--chat-hover-bg);
+}
+.advanced summary {
+  min-height: var(--chat-target);
+  padding-block: var(--chat-space-2);
+  font-size: var(--chat-font-base);
+  cursor: pointer;
+}
+.advanced[open] summary {
+  margin-bottom: var(--chat-space-2);
+}
+.formActions {
+  justify-content: flex-end;
+}
+.formActions .note {
+  margin-inline-end: auto;
+}
+.formActions .note:empty {
+  display: none;
+}
+
+.logToolbar {
+  position: sticky;
+  top: calc(-1 * var(--chat-space-5));
+  z-index: 1;
+  margin-top: calc(-1 * var(--chat-space-5));
+  padding-block: var(--chat-space-4);
+  background: var(--chat-surface);
+}
+.logToolbar > :first-child {
+  width: 10rem;
+  min-width: 0;
+}
+.logRow,
+.dataRows > div,
+.hashes > div {
+  border-bottom: 1px solid var(--chat-divider);
+  padding-block: var(--chat-space-3);
+}
+.logRow > div,
+.selfDoc header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--chat-space-1) var(--chat-space-3);
+  align-items: baseline;
+  font-size: var(--chat-font-sm);
+}
+.logRow time,
+.selfDoc header span,
+.hashes code,
+.dataRows span {
+  color: var(--chat-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.logRow[data-level="warn"] strong {
+  color: var(--chat-warning);
+}
+.logRow code,
+.logs .logRow pre,
+.hashes code {
+  font-family: var(--chat-mono);
+  font-size: var(--chat-font-sm);
+}
+.logRow pre,
+.selfDoc pre {
+  margin: var(--chat-space-2) 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 0.72rem;
-  max-height: 6rem;
-  overflow: auto;
+  font: inherit;
 }
-.empty {
-  color: var(--chat-muted);
-  font-size: 0.82rem;
-  line-height: 1.65;
+.logs .logRow pre {
+  padding: var(--chat-space-2) var(--chat-space-3);
+  background: var(--chat-chrome);
+  border-radius: var(--chat-radius-sm);
 }
 .dataPanel h4 {
-  margin: 0 0 0.4rem;
-  font-size: 0.9rem;
+  margin-bottom: var(--chat-space-2);
 }
-.dataPanel > p {
-  margin: 0 0 0.75rem;
-  color: var(--chat-muted);
-  font-size: 0.82rem;
-  line-height: 1.65;
-}
-.dataRows {
-  display: grid;
-  gap: 0.3rem;
-  margin-bottom: 0.8rem;
-}
-.dataRows > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.5rem 0.65rem;
-  border-radius: 0.55rem;
-  background: var(--chat-bg);
-  font-size: 0.8rem;
-}
-.dataRows span {
-  color: var(--chat-muted);
-}
-.hashes {
-  display: grid;
-  gap: 0.3rem;
-  margin-bottom: 0.8rem;
-}
-.hashes > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  font-size: 0.76rem;
-}
-.hashes code {
-  color: var(--chat-muted);
-}
+.dataPanel > * + h4,
 .selfDocs {
-  display: grid;
-  gap: 0.75rem;
-  margin-top: 0.9rem;
+  margin-top: var(--chat-space-6);
 }
-.selfDoc {
-  min-width: 0;
-  border: 1px solid var(--chat-line);
-  border-radius: 0.8rem;
-  padding: 0.85rem;
-  background: var(--chat-bg);
+.dataRows,
+.hashes {
+  margin-bottom: var(--chat-space-4);
 }
+.dataRows > div,
+.hashes > div,
 .selfDoc header {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 0.3rem 0.75rem;
-  margin-bottom: 0.55rem;
+  gap: var(--chat-space-4);
 }
-.selfDoc header strong {
-  font-size: 0.9rem;
-}
-.selfDoc header span {
-  color: var(--chat-muted);
-  font-size: 0.74rem;
+.dataRows strong {
+  text-align: end;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.selfDoc pre {
-  max-height: 26rem;
-  margin: 0;
-  overflow: auto;
-  color: var(--chat-text, inherit);
-  font: inherit;
-  font-size: 0.86rem;
-  line-height: 1.75;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 .selfDoc[data-empty] pre {
-  color: var(--chat-muted);
-  opacity: 0.85;
+  color: var(--chat-secondary);
 }
-/* Stage for a plugin-owned panel and its loading / failure fallbacks: one
-   vertical rhythm, and no child may widen the tabpanel. */
-.panelStage {
-  display: grid;
-  gap: 0.75rem;
-  min-width: 0;
-}
-/* Phones use one scroll surface: a compact horizontal plugin picker followed
-   by the detail and its tabs. Short landscape phones take the same path. */
+
+/* 触屏横屏同样只让 Modal.Body 纵向滚动；标签相对它吸顶。 */
 @media (max-width: 47rem), (max-height: 32rem) and (pointer: coarse) {
   .modalContent {
-    width: 100vw !important;
-    max-width: 100vw !important;
-    height: 100vh !important;
-    height: 100dvh !important;
-    max-height: 100vh;
-    max-height: 100dvh;
+    --hub-gutter: var(--chat-space-4);
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
     aspect-ratio: auto;
+    border: 0;
     border-radius: 0 !important;
     padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0
       env(safe-area-inset-left, 0px);
   }
+  .modalHeader {
+    padding-block: var(--chat-space-1);
+    padding-inline-end: var(--chat-space-2);
+    border-radius: 0;
+  }
+  .title {
+    font-size: var(--chat-font-md);
+  }
   .modalBody {
-    max-height: none;
-    overflow-x: hidden !important;
-    overflow-y: auto !important;
+    overflow-x: hidden;
+    overflow-y: auto;
     overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-    padding-bottom: max(1rem, env(safe-area-inset-bottom)) !important;
+    scroll-padding-block-start: calc(var(--chat-target) + var(--chat-space-2));
+    padding-bottom: max(var(--chat-space-4), env(safe-area-inset-bottom, 0px));
+  }
+  .center,
+  .detail,
+  .tabs,
+  .tabPanel {
+    flex: none;
+    min-height: auto;
+    overflow: visible;
   }
   .center {
     display: flex;
-    flex: 0 0 auto;
     flex-direction: column;
-    height: auto;
-    gap: 0.85rem;
-  }
-  .statGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.55rem;
   }
   .list {
     display: flex;
-    flex: 0 0 auto;
-    gap: 0.55rem;
-    max-height: none;
+    flex: none;
+    gap: var(--chat-space-2);
+    padding: var(--chat-space-2) var(--hub-gutter);
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--chat-divider);
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
     scroll-snap-type: x proximity;
-    padding: 2px 2px 0.5rem;
-    -webkit-overflow-scrolling: touch;
+    scroll-padding-inline: var(--hub-gutter);
   }
   .card {
     flex: 0 0 auto;
-    width: auto;
     max-width: 85%;
-    padding: 0.65rem 0.8rem;
-    border-radius: 0.9rem;
-    scroll-snap-align: start;
+    scroll-snap-align: center;
   }
-  .detail {
-    flex: 0 0 auto;
-    height: auto;
-    overflow: visible;
-    padding: 0.85rem;
-    border-radius: 0.9rem;
-  }
-  .tabs {
-    flex: 0 0 auto;
-    min-height: auto;
-    margin-inline: -0.85rem;
-  }
-  .tabs [role="tablist"] {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    padding-inline: 0.85rem;
-    background: var(--chat-surface);
-  }
-  .tabs [role="tabpanel"] {
-    flex: 0 0 auto;
-    min-height: auto;
-    overflow: visible;
-    padding-inline: 0.85rem;
-  }
-  .logs {
-    height: auto;
-    min-height: auto;
-  }
-  .logList,
-  .logRow pre,
-  .selfDoc pre {
+  .detailHead,
+  .installHint,
+  .modalBody > .panelStage,
+  .modalBody > .empty {
     max-height: none;
     overflow: visible;
   }
-  .dataRows > div {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.2rem;
+  .heading {
+    flex-basis: 8rem;
+    gap: var(--chat-space-1) var(--chat-space-2);
   }
-  .dataRows strong,
-  .hashes code {
-    overflow-wrap: anywhere;
+  .headActions button,
+  .formActions button,
+  .confirm button,
+  .logToolbar button,
+  .logToolbar :global(.mantine-Input-input),
+  .fields :global(.mantine-Input-input) {
+    min-height: var(--chat-target);
   }
+  .tabList {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    gap: 0;
+  }
+  .tab {
+    flex: 1 1 auto;
+    padding-inline: var(--chat-space-1);
+  }
+  .tabPanel {
+    padding-block: var(--chat-space-4) 0;
+  }
+  .statGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .logToolbar {
+    position: static;
+    margin-top: 0;
+    padding-top: 0;
+  }
+  .formActions .note {
+    flex-basis: 100%;
+  }
+  .dataRows > div,
   .hashes > div {
-    flex-wrap: wrap;
-    gap: 0.15rem 0.5rem;
+    flex-direction: column;
+    gap: var(--chat-space-1);
+  }
+  .dataRows strong {
+    text-align: start;
   }
 }

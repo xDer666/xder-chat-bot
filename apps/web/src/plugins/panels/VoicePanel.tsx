@@ -1,6 +1,5 @@
 import {
   Alert,
-  Badge,
   Button,
   FileButton,
   NumberInput,
@@ -41,6 +40,7 @@ import {
   type VoiceSpeed,
 } from "../voice/voiceTempo";
 import styles from "./VoicePanel.module.css";
+import ui from "./Panel.module.css";
 
 const PLUGIN_ID = "voice";
 /** /voice/prepare keeps preparing in the background; poll briefly after it returns. */
@@ -99,40 +99,9 @@ const ENGINE_STATE_HINT: Record<string, string> = {
  */
 const ENGINE_SETTLED = ["ready", "error", "missing"];
 
-type BadgeTone = "green" | "blue" | "yellow" | "red" | "gray";
-
 function engineText(state?: string) {
   if (!state) return "未知";
   return ENGINE_STATE_TEXT[state] ?? state;
-}
-
-function engineTone(state?: string): BadgeTone {
-  switch (state) {
-    case "ready":
-      return "green";
-    case "starting":
-      return "yellow";
-    case "loading":
-      return "blue";
-    case "error":
-    case "missing":
-      return "red";
-    default:
-      return "gray";
-  }
-}
-
-function pluginStateText(plugin: PluginEntry) {
-  if (!plugin.installed) return "未安装";
-  if (plugin.state === "active") return "运行中";
-  if (plugin.state === "error") return "启动失败";
-  return plugin.enabled ? "等待启用" : "已停用";
-}
-
-function pluginStateTone(plugin: PluginEntry): BadgeTone {
-  if (plugin.state === "active") return "green";
-  if (plugin.state === "error") return "red";
-  return plugin.installed ? "yellow" : "gray";
 }
 
 function formatBytes(bytes: number) {
@@ -218,14 +187,12 @@ const MIC_SWITCHES = [
   {
     key: "micNoiseSuppression",
     label: "浏览器降噪",
-    description:
-      "关闭可避免录音空洞，但环境噪声会一并录进去；SenseVoice 对底噪鲁棒，默认保持关闭。",
+    description: "噪声较大时再开启。关闭可减少声音断续，但会保留环境音。",
   },
   {
     key: "micEchoCancellation",
     label: "浏览器回声消除",
-    description:
-      "用耳机时保持关闭；如果你用外放而不是耳机，打开它可以避免角色语音回灌进麦克风。",
+    description: "外放时可减少回声；使用耳机或排查录音问题时建议关闭。",
   },
 ] as const;
 
@@ -570,38 +537,19 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
     return "还没有读到引擎状态。";
   };
 
+  const showSettings =
+    !catalog.isPending && plugin.installed && plugin.enabled && plugin.state !== "error";
+  const toolbar = (
+    <div className={ui.inline}>
+      <Button size="xs" variant="default" onClick={refresh} loading={refreshing}>
+        刷新
+      </Button>
+    </div>
+  );
+
   return (
-    <div className={styles.panel}>
-      <header className={styles.head}>
-        <div className={styles.headMain}>
-          <h2 className={styles.title}>语音</h2>
-          <p className={styles.lead}>
-            语音条、实时通话与声纹都由 voice 插件独立管理。这里读取它在当前人物下的
-            真实引擎状态、声纹与附件占用，并修改语音开关。
-          </p>
-        </div>
-        <div className={styles.headActions}>
-          <Badge size="sm" variant="light" color={pluginStateTone(plugin)}>
-            {pluginStateText(plugin)}
-          </Badge>
-          <Button
-            size="xs"
-            variant="default"
-            onClick={refresh}
-            loading={refreshing}
-          >
-            刷新
-          </Button>
-          <Button
-            size="xs"
-            onClick={() => warm.mutate()}
-            loading={warm.isPending}
-            disabled={!engineRouteMounted}
-          >
-            一键预热
-          </Button>
-        </div>
-      </header>
+    <div className={ui.panel}>
+      {!showSettings && toolbar}
 
       {catalog.isError && (
         <Alert
@@ -619,11 +567,6 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
           {status.error.message}
         </Alert>
       )}
-      {warm.isError && (
-        <Alert color="red" title="预热没有启动">
-          {warm.error.message}
-        </Alert>
-      )}
       {restart.isError && (
         <Alert color="red" title="启用没有成功">
           {restart.error.message}
@@ -636,11 +579,11 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
       )}
 
       {catalog.isPending ? (
-        <div className={styles.skeletons}>
+        <div className={ui.stack}>
           <Skeleton height={58} radius="md" />
           <Skeleton height={104} radius="md" />
           <Skeleton height={168} radius="md" />
-          <p className={styles.loadingText}>正在读取语音插件状态…</p>
+          <p className={ui.note}>正在读取语音插件状态…</p>
         </div>
       ) : !plugin.installed ? (
         // The host only renders this panel for an installed plugin, so this is a
@@ -648,10 +591,7 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
         // install button next to the detail header's own.
         <div className={styles.empty}>
           <h3>voice 插件还没有安装到当前人物</h3>
-          <p>
-            请在详情页头部点「安装到当前人物」；装好之后这里才会显示语音引擎状态、
-            声纹档案与开关。
-          </p>
+          <p>请在详情页头部点「安装到当前人物」。</p>
         </div>
       ) : !plugin.enabled ? (
         <div className={styles.empty}>
@@ -669,9 +609,7 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
         <div className={styles.empty}>
           <h3>voice 插件启动失败</h3>
           <p>
-            具体报错已经显示在详情页头部。下面这个按钮会重新启用插件：后端每次都会重建
-            当前人物的 voice 运行时，所以即使插件本来就是启用状态，也能真正重启一次并
-            重新预热引擎。
+            请查看详情页头部的报错。重新启动会重建当前人物的语音服务并预热引擎。
           </p>
           <Button
             size="sm"
@@ -684,112 +622,21 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
         </div>
       ) : (
         <>
-          <section className={styles.section} aria-label="语音引擎状态">
-            <h3 className={styles.sectionTitle}>
-              引擎状态
-              <small>来自 /voice/status</small>
-            </h3>
-            <div className={styles.engines}>
-              <article className={styles.engine}>
-                <div className={styles.engineHead}>
-                  <span className={styles.engineName}>
-                    Breeze TTS
-                    <span className={styles.engineRole}>语音合成</span>
-                  </span>
-                  <Badge
-                    size="sm"
-                    variant="light"
-                    color={engineTone(breeze?.state)}
-                  >
-                    {engineText(breeze?.state)}
-                  </Badge>
-                </div>
-                <p className={styles.engineNote} data-state={breeze?.state}>
-                  {engineNote(breeze)}
-                </p>
-              </article>
-              <article className={styles.engine}>
-                <div className={styles.engineHead}>
-                  <span className={styles.engineName}>
-                    SenseVoice ASR
-                    <span className={styles.engineRole}>语音识别</span>
-                  </span>
-                  <Badge
-                    size="sm"
-                    variant="light"
-                    color={engineTone(asr?.state)}
-                  >
-                    {engineText(asr?.state)}
-                  </Badge>
-                </div>
-                <p className={styles.engineNote} data-state={asr?.state}>
-                  {engineNote(asr)}
-                </p>
-              </article>
-            </div>
-            {warming && (
-              <p className={styles.note}>
-                预热请求已提交，引擎在后台启动；状态每 2 秒自动刷新，最多观察 45 秒。
-              </p>
-            )}
-            {!engineRouteMounted && (
-              <p className={styles.note}>
-                语音条和实时语音通话都关闭时，voice 插件不挂载预热接口，因此这里无法
-                预热引擎。
-              </p>
-            )}
-          </section>
-
-          <section className={styles.section} aria-label="语音数据占用">
-            <h3 className={styles.sectionTitle}>数据占用</h3>
-            <div className={styles.statGrid}>
-              <div className={styles.stat}>
-                <span>声纹档案</span>
-                <strong>{profileCount} 份</strong>
-                <small>
-                  {profileCount === 0
-                    ? "还没有学到任何声音"
-                    : "只属于当前人物，换人物不共享"}
-                </small>
-              </div>
-              <div className={styles.stat}>
-                <span>语音附件</span>
-                <strong>{audioFiles === 0 ? "暂无" : audioFiles + " 个"}</strong>
-                <small>
-                  {audioFiles === 0
-                    ? "聊天里还没有保存过语音条"
-                    : "共占用 " + formatBytes(audioBytes)}
-                </small>
-              </div>
-              <div className={styles.stat}>
-                <span>共享引擎租约</span>
-                <strong>{diagnostics?.poolRefs ?? 0}</strong>
-                <small>多人启用时复用同一份本地权重</small>
-              </div>
-              <div className={styles.stat}>
-                <span>插件运行时长</span>
-                <strong>{formatUptime(diagnostics?.uptimeMs ?? 0)}</strong>
-                <small>
-                  {diagnostics?.active === false ? "运行时没有启动" : "当前人物实例"}
-                </small>
-              </div>
-            </div>
-          </section>
-
-          <section className={styles.section} aria-label="当前人物语音开关">
-            <h3 className={styles.sectionTitle}>
-              语音开关
-              <small>保存会热重建当前人物的 voice 运行时</small>
-            </h3>
-            <div className={styles.switches}>
+          <section className={ui.section} aria-label="当前人物语音开关">
+            <header className={ui.head}>
+              <h3>语音开关</h3>
+              {toolbar}
+            </header>
+            <div className={ui.switches}>
               {VOICE_SWITCHES.map((item) => {
                 const field = plugin.configSchema.find(
                   (candidate) => candidate.key === item.key,
                 );
                 const saving = savingKey === item.key;
                 return (
-                  <div key={item.key} className={styles.switchRow}>
+                  <div key={item.key}>
                     <Switch
+                      labelPosition="left"
                       checked={Boolean(config[item.key])}
                       label={field?.label ?? item.label}
                       description={field?.description ?? item.description}
@@ -800,33 +647,29 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
                         })
                       }
                     />
-                    {saving && <span className={styles.savingHint}>保存中…</span>}
+                    {saving && <span className={ui.note}>保存中…</span>}
                   </div>
                 );
               })}
             </div>
-            <p className={styles.note}>
-              通话进行中不能修改，接口会拒绝并提示。音色 ID、语气指令、合成 Seed 与
-              声纹阈值请在插件中心的「配置」里调整。
+            <p className={ui.note}>
+              仅对当前人物生效。更改后自动保存并重启语音服务，通话中不能修改。
+              音色 ID、语气、Seed 和声纹阈值可在「配置」调整。
             </p>
           </section>
 
-          <section className={styles.section} aria-label="语音偏好（本机）">
-            <h3 className={styles.sectionTitle}>
+          <section className={ui.section} aria-label="语音偏好（本机）">
+            <h3 className={ui.head}>
               语音偏好
-              <small>本机偏好 · 存在这台浏览器里，换设备或换浏览器不会跟过去</small>
+              <small>本机偏好 · 自动保存</small>
             </h3>
-            <p className={styles.note}>
-              前四项写在浏览器 localStorage
-              里，不是「按人物保存到服务端」的配置：上面的语音开关和插件中心「配置」里的
-              音色 ID、默认语气、seed 都存在服务端，清理站点数据也不会动它们；而这里填的
-              值会在每次合成时随请求发出，优先级更高，但同样不会改动服务端配置。第五项
-              「克隆音色」相反——它真的往本机语音引擎的目录里写一份音色文件，换浏览器也还在。
+            <p className={ui.note}>
+              仅保存在当前浏览器，下次录音或合成时生效。清除站点数据会移除这些偏好，不会改动人物配置。
             </p>
-            <div className={styles.prefs}>
+            <div className={ui.fields}>
               <Select
                 label="停顿多久算说完"
-                description="默认 1.0 秒；稍微停顿补充信息不会马上变成新消息。觉得太灵敏就调长，想更快回复就调短。"
+                description="默认 1.0 秒，想多留一点时间就调长。"
                 data={SILENCE_OPTIONS}
                 value={String(silenceMs)}
                 allowDeselect={false}
@@ -834,7 +677,7 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
               />
               <Select
                 label="语速"
-                description="只改变说话的节奏，不改变音色和音高；范围 0.8×–1.3×，默认 1.0× 原速。"
+                description="0.8×–1.3×，不改变音色和音高。"
                 data={SPEED_OPTIONS}
                 value={String(speed)}
                 allowDeselect={false}
@@ -842,7 +685,8 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
               />
               <NumberInput
                 label="固定 seed"
-                description="整数 0–2147483647，默认 42。同一段文字配同一个 seed，合出来的细节才稳定可复现。"
+                rightSectionWidth="calc(2 * var(--chat-target-sm))"
+                description="0–2147483647，默认 42。固定合成细节。"
                 value={seedValue}
                 min={0}
                 max={seedMax}
@@ -855,111 +699,39 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
                 className={styles.prefWide}
                 label={
                   fixedVoiceId
-                    ? `语气描述（音色已固定为 ${fixedVoiceId}，这里只调语气）`
-                    : "语气 / 音色描述（还没有固定音色时用它描述音色）"
+                    ? `语气描述（音色已固定为 ${fixedVoiceId}）`
+                    : "语气 / 音色描述（未固定音色）"
                 }
-                description="模型为本轮给出了语气时以它为准；这里是你自己保存的默认表演指导。留空、或就是中性默认（Speak clearly and naturally.）时，服务端仍用自己的默认语气。"
+                description="优先使用角色本轮的语气。留空或填写 Speak clearly and naturally. 时回退到服务端默认语气。"
                 value={instruction}
                 onChange={(event) =>
                   changeInstruction(event.currentTarget.value)
                 }
                 autosize
                 minRows={2}
-                maxRows={4}
                 maxLength={1000}
               />
             </div>
-            <div className={styles.clone}>
-              <h4 className={styles.cloneTitle}>克隆音色</h4>
-              <p className={styles.note}>
-                准备 5–20 秒清晰人声 WAV，并填写这段音频里说的原话（必须一字不差）。
-                保存会覆盖当前固定音色（{fixedVoiceId ?? "dafeiyu"}），下一句立即生效。
-              </p>
-              <div className={styles.cloneFileRow}>
-                <FileButton
-                  accept=".wav,audio/wav,audio/x-wav"
-                  resetRef={cloneResetRef}
-                  disabled={cloneBusy}
-                  onChange={(file) => {
-                    void pickCloneFile(file);
-                  }}
-                >
-                  {(props) => (
-                    <Button
-                      {...props}
-                      size="sm"
-                      variant="default"
-                      aria-label="选择参考音频（WAV，不超过 8MB）"
-                    >
-                      选择参考音频
-                    </Button>
-                  )}
-                </FileButton>
-                <span className={styles.cloneFileName}>
-                  {cloneAudio
-                    ? `已选择：${cloneAudio.fileName}`
-                    : "还没有选择参考音频"}
-                </span>
-              </div>
-              <Textarea
-                label="参考音频里的原话"
-                description="必须和音频里说的一字不差，否则克隆出来的音色会走样。"
-                value={cloneText}
-                onChange={(event) => setCloneText(event.currentTarget.value)}
-                autosize
-                minRows={2}
-                maxRows={4}
-                maxLength={2000}
-                disabled={cloneBusy}
-              />
-              {cloneNotice && (
-                <p
-                  className={styles.cloneNotice}
-                  data-tone={cloneNotice.tone}
-                  role={cloneNotice.tone === "error" ? "alert" : "status"}
-                >
-                  {cloneNotice.text}
-                </p>
-              )}
-              <div className={styles.cloneActions}>
-                <Button
-                  size="sm"
-                  loading={cloneBusy}
-                  disabled={
-                    cloneBusy || !cloneAudio || cloneText.trim().length === 0
-                  }
-                  onClick={() => {
-                    void saveClone();
-                  }}
-                >
-                  {cloneBusy ? "正在保存音色…" : "保存克隆音色"}
-                </Button>
-              </div>
-            </div>
-            <p className={styles.note}>
-              前四项改完就写进本机，没有「保存」按钮；它们在下一次合成（语音条与通话）和
-              下一次录音的收句判定时被读走。克隆音色是唯一要点按钮的一项，结果由本地语音
-              引擎返回，成功后立刻成为固定音色。
-            </p>
           </section>
 
-          <section className={styles.section} aria-label="麦克风采集">
-            <h3 className={styles.sectionTitle}>
+          <section className={ui.section} aria-label="麦克风采集">
+            <h3 className={ui.head}>
               麦克风采集
-              <small>只影响本机浏览器，改完对下一次录音生效</small>
+              <small>更改后对下一次录音生效</small>
             </h3>
-            <div className={styles.switches}>
+            <div className={ui.switches}>
               {MIC_SWITCHES.map((item) => {
                 const field = plugin.configSchema.find(
                   (candidate) => candidate.key === item.key,
                 );
                 const saving = savingKey === item.key;
                 return (
-                  <div key={item.key} className={styles.switchRow}>
+                  <div key={item.key}>
                     <Switch
+                      labelPosition="left"
                       checked={config[item.key] === true}
                       label={field?.label ?? item.label}
-                      description={field?.description ?? item.description}
+                      description={item.description}
                       disabled={saveConfig.isPending}
                       onChange={(event) =>
                         saveConfig.mutate({
@@ -967,122 +739,277 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
                         })
                       }
                     />
-                    {saving && <span className={styles.savingHint}>保存中…</span>}
+                    {saving && <span className={ui.note}>保存中…</span>}
                   </div>
                 );
               })}
             </div>
-            <p className={styles.note}>
-              默认两项都关闭。浏览器降噪（WebRTC APM）会把判定为噪声的 10 ms 音频帧整帧
-              置成数字零，录音里出现一段段硬静音，听起来一卡一卡，识别也被切成碎片；
-              所以只有环境噪声实在太大时才值得打开。用外放而不是耳机时，再打开回声消除。
-            </p>
+            <details className={ui.details}>
+              <summary>降噪与回声消除说明</summary>
+              <div className={ui.stack}>
+                {MIC_SWITCHES.map((item) => (
+                  <p key={item.key} className={ui.note}>
+                    {plugin.configSchema.find((field) => field.key === item.key)?.description ?? item.description}
+                  </p>
+                ))}
+              </div>
+            </details>
           </section>
 
-          <section className={styles.section} aria-label="最近一次录音">
-            <h3 className={styles.sectionTitle}>
-              最近一次录音
-              <small>采集健康度，来自浏览器本地存储</small>
+          <section className={ui.section} aria-label="克隆音色">
+            <h3 className={ui.head}>
+              克隆音色
+              <small>保存到本地语音引擎</small>
             </h3>
-            {captureDiagnostics ? (
-              <>
-                <div className={styles.statGrid}>
-                  <div className={styles.stat}>
-                    <span>录音时长</span>
-                    <strong>{formatMs(captureDiagnostics.durationMs)}</strong>
-                    <small>
-                      {(captureDiagnostics.sampleRate ?? 0) / 1000} kHz 单声道
-                    </small>
+            <p className={ui.note}>
+              选择 5–20 秒清晰人声 WAV（不超过 8 MB）。保存会覆盖当前固定音色（{fixedVoiceId ?? "dafeiyu"}），下一句生效，换浏览器也保留。
+            </p>
+            <div className={ui.inline}>
+              <FileButton
+                accept=".wav,audio/wav,audio/x-wav"
+                resetRef={cloneResetRef}
+                disabled={cloneBusy}
+                onChange={(file) => {
+                  void pickCloneFile(file);
+                }}
+              >
+                {(props) => (
+                  <Button
+                    {...props}
+                    size="sm"
+                    variant="default"
+                    aria-label="选择参考音频（WAV，不超过 8MB）"
+                  >
+                    选择参考音频
+                  </Button>
+                )}
+              </FileButton>
+              <span className={ui.note}>
+                {cloneAudio
+                  ? `已选择：${cloneAudio.fileName}`
+                  : "还没有选择参考音频"}
+              </span>
+            </div>
+            <Textarea
+              label="参考音频里的原话"
+              description="必须和音频里说的一字不差，否则克隆出来的音色会走样。"
+              value={cloneText}
+              onChange={(event) => setCloneText(event.currentTarget.value)}
+              autosize
+              minRows={2}
+              maxLength={2000}
+              disabled={cloneBusy}
+            />
+            {cloneNotice && (
+              <p
+                className={ui.note}
+                data-tone={cloneNotice.tone}
+                role={cloneNotice.tone === "error" ? "alert" : "status"}
+              >
+                {cloneNotice.text}
+              </p>
+            )}
+            <div className={ui.actions}>
+              <Button
+                size="sm"
+                loading={cloneBusy}
+                disabled={
+                  cloneBusy || !cloneAudio || cloneText.trim().length === 0
+                }
+                onClick={() => {
+                  void saveClone();
+                }}
+              >
+                {cloneBusy ? "正在保存音色…" : "保存克隆音色"}
+              </Button>
+            </div>
+          </section>
+
+          <section className={ui.section} aria-label="语音引擎状态">
+            <header className={ui.head}>
+              <h3>引擎状态</h3>
+              <Button
+                size="sm"
+                variant="default"
+                onClick={() => warm.mutate()}
+                loading={warm.isPending}
+                disabled={!engineRouteMounted}
+              >
+                一键预热
+              </Button>
+            </header>
+            {warm.isError && (
+              <Alert color="red" title="预热没有启动">
+                {warm.error.message}
+              </Alert>
+            )}
+            <div className={styles.engines}>
+              {([
+                ["Breeze TTS", "语音合成", breeze],
+                ["SenseVoice ASR", "语音识别", asr],
+              ] as const).map(([name, role, snapshot]) => (
+                <article key={name} className={ui.field} data-state={snapshot?.state}>
+                  <div className={ui.head}>
+                    <strong>{name} <small>{role}</small></strong>
+                    <span>{engineText(snapshot?.state)}</span>
                   </div>
-                  <div className={styles.stat}>
-                    <span>精确零值段</span>
-                    <strong>{captureDiagnostics.zeroRuns} 段</strong>
-                    <small>
-                      合计 {formatMs(captureDiagnostics.zeroTotalMs)}，最长{" "}
-                      {formatMs(captureDiagnostics.longestZeroMs)}
-                    </small>
-                  </div>
-                  <div className={styles.stat}>
-                    <span>≥8 ms 空洞</span>
-                    <strong>{captureDiagnostics.holeRuns} 段</strong>
-                    <small>
-                      合计 {formatMs(captureDiagnostics.holeMs)}
-                      {captureDiagnostics.holeRuns > 0
-                        ? "，被整帧掐掉的可疑位置"
-                        : "，没有被整帧掐掉"}
-                    </small>
-                  </div>
-                  <div className={styles.stat}>
-                    <span>真实丢帧</span>
-                    <strong>{captureDiagnostics.gapCount} 次</strong>
-                    <small>
-                      缺失 {captureDiagnostics.lostSamples} 样本
-                      {captureDiagnostics.timelineOverflow ? "，时间轴溢出过" : ""}
-                    </small>
-                  </div>
-                  <div className={styles.stat}>
-                    <span>头尾裁剪</span>
-                    <strong>
-                      {formatMs(captureDiagnostics.trimmedHeadMs)} /{" "}
-                      {formatMs(captureDiagnostics.trimmedTailMs)}
-                    </strong>
-                    <small>开麦预热与结尾零值只保留 200 ms</small>
-                  </div>
-                  <div className={styles.stat}>
-                    <span>兜底填充</span>
-                    <strong>{captureDiagnostics.filledRuns} 段</strong>
-                    <small>
-                      合计 {formatMs(captureDiagnostics.filledMs)}，填成 -60 dBFS 抖动
-                    </small>
-                  </div>
-                </div>
-                <p className={styles.note}>
-                  采集设置：浏览器降噪
-                  {captureDiagnostics.noiseSuppression ? "开" : "关"} · 回声消除
-                  {captureDiagnostics.echoCancellation ? "开" : "关"} ·{" "}
-                  {new Date(captureDiagnostics.at).toLocaleString()}。≥8 ms 空洞
-                  基本只可能是降噪把整帧置零（或被掐帧的兜底结果）；「真实丢帧」才是
-                  采集链路真的缺了数据。两者一起看，才能分清是降噪又被打开，还是确实
-                  丢了帧。
-                </p>
-              </>
-            ) : (
-              <p className={styles.note}>
-                还没有录音记录。在聊天里发一条语音后，这里会显示时长、零值段、空洞、
-                丢帧与裁剪 / 填充的具体数字。
+                  <p className={ui.note}>{engineNote(snapshot)}</p>
+                </article>
+              ))}
+            </div>
+            <p className={ui.note}>来自 /voice/status</p>
+            {warming && (
+              <p className={ui.note}>
+                已请求预热，每 2 秒刷新一次状态，最多持续 45 秒。
+              </p>
+            )}
+            {!engineRouteMounted && (
+              <p className={ui.note}>
+                请先开启语音条或实时语音通话，再预热引擎。
               </p>
             )}
           </section>
 
-          <section className={styles.section} aria-label="当前生效的声音">
-            <h3 className={styles.sectionTitle}>
+          <section className={ui.section} aria-label="当前生效的声音">
+            <h3 className={ui.head}>
               当前生效的声音
               <small>只读</small>
             </h3>
-            <div className={styles.rows}>
-              <div className={styles.row}>
+            <div className={ui.rows}>
+              <div>
                 <span>默认音色</span>
                 <strong>{defaults?.voiceId || "dafeiyu（本机默认）"}</strong>
               </div>
-              <div className={styles.row}>
+              <div>
                 <span>默认语气指令</span>
                 <strong>
                   {defaults?.instruction || "Speak clearly and naturally."}
                 </strong>
               </div>
-              <div className={styles.row}>
+              <div>
                 <span>合成 Seed</span>
                 <strong>
                   {typeof defaults?.seed === "number" ? defaults.seed : "—"}
                 </strong>
               </div>
             </div>
-            <p className={styles.note}>
-              这三项是 voice 插件配置的当前生效值，这里只读展示；改动请在插件中心完成。
-              上面「语音偏好」里的语气描述与 seed 属于本机偏好，只在合成请求里覆盖它们，
-              不会改动这里显示的服务端配置。
+            <p className={ui.note}>
+              这里显示「配置」中的服务端默认值。本机语气和 seed 只覆盖当次合成请求。
             </p>
           </section>
+
+          <details className={ui.details}>
+            <summary>录音诊断与数据占用</summary>
+            <div className={ui.stack}>
+              <section className={ui.section} aria-label="最近一次录音">
+                <h3 className={ui.head}>
+                  最近一次录音
+                  <small>采集健康度，来自浏览器本地存储</small>
+                </h3>
+                {captureDiagnostics ? (
+                  <>
+                    <div className={ui.stats}>
+                      <div className={ui.stat}>
+                        <span>录音时长</span>
+                        <strong>{formatMs(captureDiagnostics.durationMs)}</strong>
+                        <small>
+                          {(captureDiagnostics.sampleRate ?? 0) / 1000} kHz 单声道
+                        </small>
+                      </div>
+                      <div className={ui.stat}>
+                        <span>精确零值段</span>
+                        <strong>{captureDiagnostics.zeroRuns} 段</strong>
+                        <small>
+                          合计 {formatMs(captureDiagnostics.zeroTotalMs)}，最长{" "}
+                          {formatMs(captureDiagnostics.longestZeroMs)}
+                        </small>
+                      </div>
+                      <div className={ui.stat}>
+                        <span>≥8 ms 空洞</span>
+                        <strong>{captureDiagnostics.holeRuns} 段</strong>
+                        <small>
+                          合计 {formatMs(captureDiagnostics.holeMs)}
+                          {captureDiagnostics.holeRuns > 0
+                            ? "，被整帧掐掉的可疑位置"
+                            : "，没有被整帧掐掉"}
+                        </small>
+                      </div>
+                      <div className={ui.stat}>
+                        <span>真实丢帧</span>
+                        <strong>{captureDiagnostics.gapCount} 次</strong>
+                        <small>
+                          缺失 {captureDiagnostics.lostSamples} 样本
+                          {captureDiagnostics.timelineOverflow ? "，时间轴溢出过" : ""}
+                        </small>
+                      </div>
+                      <div className={ui.stat}>
+                        <span>头尾裁剪</span>
+                        <strong>
+                          {formatMs(captureDiagnostics.trimmedHeadMs)} /{" "}
+                          {formatMs(captureDiagnostics.trimmedTailMs)}
+                        </strong>
+                        <small>开麦预热与结尾零值只保留 200 ms</small>
+                      </div>
+                      <div className={ui.stat}>
+                        <span>兜底填充</span>
+                        <strong>{captureDiagnostics.filledRuns} 段</strong>
+                        <small>
+                          合计 {formatMs(captureDiagnostics.filledMs)}，填成 -60 dBFS 抖动
+                        </small>
+                      </div>
+                    </div>
+                    <p className={ui.note}>
+                      采集设置：浏览器降噪
+                      {captureDiagnostics.noiseSuppression ? "开" : "关"} · 回声消除
+                      {captureDiagnostics.echoCancellation ? "开" : "关"} ·{" "}
+                      {new Date(captureDiagnostics.at).toLocaleString()}。≥8 ms 空洞
+                      通常与整帧降噪或兜底处理有关；「真实丢帧」才表示采集链路缺失数据。
+                    </p>
+                  </>
+                ) : (
+                  <p className={ui.note}>
+                    在聊天里发一条语音后，这里会显示时长、零值段、空洞、丢帧、裁剪与填充。
+                  </p>
+                )}
+              </section>
+
+              <section className={ui.section} aria-label="语音数据占用">
+                <h3 className={ui.head}>数据占用</h3>
+                <div className={ui.stats}>
+                  <div className={ui.stat}>
+                    <span>声纹档案</span>
+                    <strong>{profileCount} 份</strong>
+                    <small>
+                      {profileCount === 0
+                        ? "还没有学到任何声音"
+                        : "只属于当前人物，换人物不共享"}
+                    </small>
+                  </div>
+                  <div className={ui.stat}>
+                    <span>语音附件</span>
+                    <strong>{audioFiles === 0 ? "暂无" : audioFiles + " 个"}</strong>
+                    <small>
+                      {audioFiles === 0
+                        ? "聊天里还没有保存过语音条"
+                        : "共占用 " + formatBytes(audioBytes)}
+                    </small>
+                  </div>
+                  <div className={ui.stat}>
+                    <span>共享引擎租约</span>
+                    <strong>{diagnostics?.poolRefs ?? 0}</strong>
+                    <small>多人启用时复用同一份本地权重</small>
+                  </div>
+                  <div className={ui.stat}>
+                    <span>插件运行时长</span>
+                    <strong>{formatUptime(diagnostics?.uptimeMs ?? 0)}</strong>
+                    <small>
+                      {diagnostics?.active === false ? "运行时没有启动" : "当前人物实例"}
+                    </small>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </details>
         </>
       )}
     </div>

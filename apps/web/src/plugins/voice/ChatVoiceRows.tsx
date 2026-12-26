@@ -1,6 +1,6 @@
 import { Avatar, Modal } from "@mantine/core";
 import type { Message, VoiceCallRecord } from "@xder/contracts";
-import { m } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 import {
   memo,
   useEffect,
@@ -316,6 +316,7 @@ export const VoiceMessageRow = memo(function VoiceMessageRow({
   playback: VoicePlayback;
 }) {
   const { role, status, content } = message;
+  const reduceMotion = useReducedMotion();
   const isAssistant = role === "assistant";
   const isVoice = message.audio !== undefined;
   // 音频真正落库之后，流式朗读的无时长占位条就该退休了：这一刻渲染的已经是
@@ -334,7 +335,7 @@ export const VoiceMessageRow = memo(function VoiceMessageRow({
     <m.article
       className={styles.message}
       data-side={role}
-      initial={{ opacity: 0, y: 8, scale: 0.99 }}
+      initial={reduceMotion ? false : { opacity: 0, y: 8, scale: 0.99 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.22, ease: messageEase }}
       data-testid={`${role}-message`}
@@ -389,12 +390,13 @@ export const VoiceLiveRow = memo(function VoiceLiveRow({
 }: {
   message: Message;
 }) {
+  const reduceMotion = useReducedMotion();
   return (
     <m.article
       className={styles.message}
       data-side={message.role}
       data-live="true"
-      initial={{ opacity: 0, y: 8, scale: 0.99 }}
+      initial={reduceMotion ? false : { opacity: 0, y: 8, scale: 0.99 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.22, ease: messageEase }}
       data-testid="voice-live-reply"
@@ -423,11 +425,12 @@ export const CallRecordRow = memo(function CallRecordRow({
   onOpen: () => void;
 }) {
   const meta = callRecordMeta(call);
+  const reduceMotion = useReducedMotion();
   return (
     <m.article
       className={styles.callRecord}
       data-status={call.status}
-      initial={{ opacity: 0, y: 8, scale: 0.99 }}
+      initial={reduceMotion ? false : { opacity: 0, y: 8, scale: 0.99 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.22, ease: messageEase }}
       data-testid="voice-call-record"
@@ -466,12 +469,15 @@ export function VoiceCallDetail({
   onClose: () => void;
 }) {
   const meta = callRecordMeta(call);
+  const reduceMotion = useReducedMotion();
   const summary = call.status === "completed" ? `通话时长 ${meta}` : meta;
   return (
     <Modal
       opened
       onClose={onClose}
       title="语音通话详情"
+      transitionProps={{ duration: reduceMotion ? 0 : 200 }}
+      closeButtonProps={{ "aria-label": "关闭通话详情" }}
       centered
       size="md"
       radius="lg"

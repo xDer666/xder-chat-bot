@@ -1,70 +1,71 @@
 import { Button, UnstyledButton } from "@mantine/core";
-import { m } from "motion/react";
+import { useQuery } from "@tanstack/react-query";
+import { m, useReducedMotion } from "motion/react";
 import { Link } from "react-router";
+import { chatApi } from "./chatApi";
 import { companionHref } from "./companionRoutes";
+import { HomeSeascape, Shoal } from "./HomeSeascape";
 import { Icon } from "./Icon";
 import { ThemeControl } from "./ThemeControl";
+import { sessionsKey } from "./useChat";
 import { companionName, WhaleCompanion } from "./WhaleCompanion";
 import styles from "./Home.module.css";
 
-const easeOut: [number, number, number, number] = [0.22, 1, 0.36, 1];
-const reveal = (delay: number) => ({
-  initial: { opacity: 0, y: 16 },
-  animate: { opacity: 1, y: 0 },
-  transition: { delay, duration: 0.42, ease: easeOut },
+const lastChat = new Intl.DateTimeFormat("zh-CN", {
+  month: "long",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
 });
 
-/**
- * Home 顶栏的「模型配置」按钮不再自己渲染一份模型表单：模型接入是 core-chat
- * 「基础对话」插件的人物级设置，这里只负责把用户送到插件中心的那个面板。
- */
+function welcome(hour: number) {
+  if (hour < 5) return "夜深了";
+  if (hour < 11) return "早上好";
+  if (hour < 14) return "中午好";
+  if (hour < 18) return "下午好";
+  return "晚上好";
+}
+
+/** 首页只显示会话时间，私聊内容留在对话内。入口仍由聊天路由解析。 */
 export function Home({ onOpenPlugins }: { onOpenPlugins: () => void }) {
+  const reduceMotion = useReducedMotion();
+  const sessions = useQuery({
+    queryKey: sessionsKey,
+    queryFn: ({ signal }) => chatApi.sessions(signal),
+  });
+  const latest = sessions.data?.[0]?.updatedAt;
+  const date = latest ? new Date(latest) : null;
+  const returning = date !== null && Number.isFinite(date.getTime());
+
   return (
     <main className={styles.page}>
+      <HomeSeascape />
       <header className={styles.header}>
-        <div className={styles.headerInner}>
-          <div className={styles.brand}>
-            <span className={styles.brandIcon} aria-hidden="true">
-              <Icon name="home" width="18" height="18" />
-            </span>
-            <span className={styles.product}>XDerChatBot</span>
-            <span className={styles.crumb} aria-hidden="true" />
-            <h1>Home</h1>
-          </div>
-          <div className={styles.headerActions}>
-            <Button
-              variant="default"
-              className={styles.settings}
-              leftSection={<Icon name="settings" width="17" height="17" />}
-              title="打开插件中心里的「基础对话」设置：模型接入、核心提示词、上下文窗口"
-              onClick={onOpenPlugins}
-            >
-              模型配置
-            </Button>
-            <ThemeControl />
-          </div>
+        <div className={styles.brand}>
+          <img src="/companion.svg" width="34" height="34" alt="" />
+          XDerChatBot
+        </div>
+        <div className={styles.tools}>
+          <Button
+            className={styles.settings}
+            variant="subtle"
+            aria-label="模型配置"
+            title={`配置${companionName}的对话模型`}
+            onClick={onOpenPlugins}
+          >
+            <Icon name="settings" width="19" height="19" />
+            <span className={styles.settingLabel}>模型配置</span>
+          </Button>
+          <ThemeControl />
         </div>
       </header>
-      <section className={styles.content} aria-label="陪伴伙伴">
-        <div className={styles.hero}>
-          <m.p className={styles.eyebrow} {...reveal(0)}>
-            <span className={styles.eyebrowDot} aria-hidden="true" />
-            陪伴伙伴
-          </m.p>
-          <m.h2 className={styles.headline} {...reveal(0.05)}>
-            想聊的时候，
-            <br />
-            <span>她就在。</span>
-          </m.h2>
-          <m.p className={styles.lead} {...reveal(0.1)}>
-            点开大肥鱼的卡片，接着上次的话慢慢聊。
-          </m.p>
-        </div>
-        <m.ul className={styles.list} {...reveal(0.14)}>
+      <section className={styles.scene} aria-label="陪伴伙伴">
+        <ul className={styles.people}>
           <m.li
-            className={styles.listItem}
-            whileHover={{ y: -5 }}
-            whileTap={{ scale: 0.985 }}
+            initial={reduceMotion ? false : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: reduceMotion ? 0 : 0.22, ease: "easeOut" }}
           >
             <UnstyledButton
               component={Link}
@@ -73,38 +74,35 @@ export function Home({ onOpenPlugins }: { onOpenPlugins: () => void }) {
               aria-label={`和${companionName}聊天`}
             >
               <div className={styles.portrait} aria-hidden="true">
-                <span className={styles.greeting}>今天想聊什么？</span>
-                <m.span
-                  className={styles.avatarFrame}
-                  animate={{ y: [0, -5, 0] }}
-                  transition={{
-                    duration: 5.2,
-                    repeat: Infinity,
-                    ease: "easeInOut",
-                  }}
-                >
-                  <WhaleCompanion className={styles.mascot} />
-                </m.span>
-                <span className={styles.sparkleOne} />
-                <span className={styles.sparkleTwo} />
+                <WhaleCompanion className={styles.art} width="900" height="900" />
+                <span className={styles.bubbles} />
+                <Shoal />
               </div>
-              <div className={styles.identity}>
-                <div className={styles.nameRow}>
-                  <h3>{companionName}</h3>
-                  <span className={styles.role}>陪伴伙伴</span>
-                </div>
-                <p>蓝发鲸鱼少女，喜欢听你慢慢说。</p>
+              <div className={styles.copy}>
+                <p className={styles.greeting}>
+                  <svg width="34" height="12" viewBox="0 0 34 12" fill="none" aria-hidden="true">
+                    <path d="M1 7Q5 0 9 6T17 6 25 6 33 5" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" />
+                  </svg>
+                  {welcome(new Date().getHours())}
+                </p>
+                <h1>{companionName}</h1>
+                <p className={styles.caption}>
+                  {returning ? (
+                    <time dateTime={latest}>上次聊天 · {lastChat.format(date)}</time>
+                  ) : (
+                    "今天，想聊点什么？"
+                  )}
+                </p>
+                <span className={styles.enter}>
+                  {returning ? "继续聊天" : "开始聊天"}
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M4 12h15m-6-6 6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </span>
               </div>
-              <span className={styles.enter} aria-hidden="true">
-                <span>去找她聊聊</span>
-                <Icon name="next" width="16" height="16" />
-              </span>
             </UnstyledButton>
           </m.li>
-        </m.ul>
-        <m.p className={styles.note} {...reveal(0.22)}>
-          每次点开，都会回到你们最近的对话。
-        </m.p>
+        </ul>
       </section>
     </main>
   );

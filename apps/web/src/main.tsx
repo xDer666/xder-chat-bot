@@ -1,5 +1,6 @@
 import "@mantine/core/styles.layer.css";
 import {
+  Button,
   createTheme,
   localStorageColorSchemeManager,
   MantineProvider,
@@ -13,10 +14,22 @@ import { App } from "./App";
 import "./theme.css";
 
 const theme = createTheme({
-  fontFamily:
-    'system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif',
-  defaultRadius: "md",
+  fontFamily: '"PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif',
   primaryColor: "green",
+  cursorType: "pointer",
+  focusRing: "auto",
+  defaultRadius: "sm",
+  radius: { xs: "0.375rem", sm: "0.5rem", md: "0.75rem", lg: "1rem", xl: "1.5rem" },
+  fontSizes: { xs: "0.75rem", sm: "0.875rem", md: "1rem", lg: "1.125rem", xl: "1.25rem" },
+  spacing: { xs: "0.5rem", sm: "0.75rem", md: "1rem", lg: "1.5rem", xl: "2rem" },
+  primaryShade: { light: 9, dark: 8 },
+  components: {
+    Button: Button.extend({
+      vars: (_theme, { color, variant }) => ({
+        root: color || variant ? {} : { "--button-color": "var(--chat-accent-ink)" },
+      }),
+    }),
+  },
 });
 const colorSchemeManager = localStorageColorSchemeManager({
   key: "xder-chat-color-scheme",

@@ -36,6 +36,7 @@ export function History({
         classNames={{ root: styles.newChat, inner: styles.newChatInner }}
         leftSection={<Icon name="plus" width="18" height="18" />}
         aria-label="新对话"
+        aria-busy={creating}
         disabled={creating}
         onClick={onNew}
       >
@@ -49,26 +50,23 @@ export function History({
               role="status"
               aria-label="正在读取聊天记录"
             >
-              <Skeleton height={52} radius="lg" />
-              <Skeleton height={52} radius="lg" />
-              <Skeleton height={52} radius="lg" />
+              <Skeleton height={52} radius="var(--chat-radius-sm)" />
+              <Skeleton height={52} radius="var(--chat-radius-sm)" />
+              <Skeleton height={52} radius="var(--chat-radius-sm)" />
             </div>
           )}
           {error && (
-            <div className={styles.historyError}>
+            <div className={styles.historyError} role="alert">
               <p>无法读取聊天记录。</p>
-              <Button variant="subtle" size="compact-sm" onClick={onRetry}>
+              <Button variant="default" onClick={onRetry}>
                 重试
               </Button>
             </div>
           )}
           {!loading && !error && !sessions.length && (
-            <div className={styles.emptyHistory}>
-              <span className={styles.emptyIcon} aria-hidden="true">
-                <Icon name="message" width="22" height="22" />
-              </span>
+            <div className={styles.emptyHistory} role="status">
               <strong>还没有聊天记录</strong>
-              <p>和大肥鱼说的第一句话，会留在这里。</p>
+              <p>发送第一条消息后，就可以在这里继续聊天。</p>
             </div>
           )}
           {!!sessions.length && (
@@ -86,10 +84,7 @@ export function History({
                       }}
                       aria-current={id === sessionId ? "page" : undefined}
                       onClick={() => onSelect(id)}
-                      leftSection={
-                        <Icon name="message" width="16" height="16" />
-                      }
-                      title={title}
+                      title={title || "未命名对话"}
                       rightSection={
                         Number.isFinite(date.getTime()) ? (
                           <time aria-hidden="true" dateTime={updatedAt}>
@@ -109,7 +104,7 @@ export function History({
       </nav>
       <p className={styles.footnote}>
         <Icon name="storage" width="14" height="14" />
-        聊天记录只保存在这台设备上
+        聊天记录保存在本地服务器上
       </p>
     </div>
   );

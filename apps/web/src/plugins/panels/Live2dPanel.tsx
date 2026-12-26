@@ -6,6 +6,7 @@ import {
   type CharacterCredit,
 } from "../../character/live2d";
 import styles from "./Live2dPanel.module.css";
+import ui from "./Panel.module.css";
 
 /**
  * 角色立绘（live2d）插件面板：这个插件自己的设置页签。
@@ -76,8 +77,8 @@ function useCharacterCredit() {
 function Row({ term, children }: { term: string; children: ReactNode }) {
   return (
     <div className={styles.row}>
-      <dt className={styles.term}>{term}</dt>
-      <dd className={styles.value}>{children}</dd>
+      <dt>{term}</dt>
+      <dd>{children}</dd>
     </div>
   );
 }
@@ -93,29 +94,27 @@ function CharacterCreditSection({
   onRetry: () => void;
 }) {
   return (
-    <section className={styles.section} aria-labelledby="live2d-credit-heading">
-      <div className={styles.sectionHead}>
+    <section className={ui.section} aria-labelledby="live2d-credit-heading">
+      <div className={ui.head}>
         <h3 id="live2d-credit-heading">角色形象</h3>
-        <span className={styles.sectionHint}>
+        <span className={ui.note}>
           只读 · <code>GET /api/v1/live2d/descriptor</code>
         </span>
       </div>
-      <p className={styles.hint}>
-        立绘模型由作者免费配布，授权要求在界面上显示署名。
-        下面四项都来自当前加载的那个模型的描述文件，代码里不写死模型名、作者与来源。
+      <p className={ui.note}>
+        以下署名与许可来自当前模型的描述文件。
       </p>
 
       {phase === "loading" && (
-        <div className={styles.skeletonWrap} role="status" aria-live="polite">
-          <p className={styles.note}>正在读取角色形象信息…</p>
+        <div className={ui.stack} role="status" aria-live="polite">
+          <p className={ui.note}>正在读取角色形象信息…</p>
           <Skeleton height={92} radius="md" />
         </div>
       )}
 
       {phase === "missing" && (
         <Alert color="gray" title="没有读到角色形象描述文件">
-          聊天页会退回静态头像，所以这里没有模型名、作者与许可可以显示。
-          描述文件由服务从数据目录的 live2d/ 目录读出；这一条只说明本机还没有可读的模型描述，不代表插件坏了。
+          无法读取数据目录 live2d/ 下的描述文件，聊天页会改用静态头像。
           <Button mt="sm" size="xs" variant="default" onClick={onRetry}>
             重新读取
           </Button>
@@ -146,15 +145,15 @@ function CharacterCreditSection({
             <Row term="许可全文">{credit.licenseText}</Row>
           </dl>
           {credit.shortCredit ? (
-            <p className={styles.hint}>
-              聊天页立绘角落那行短署名也取自这份描述文件：{credit.shortCredit}；完整信息就是上面四项。
+            <p className={ui.note}>
+              聊天页短署名：{credit.shortCredit}
             </p>
           ) : null}
           {credit.attributionNote ? (
-            <p className={styles.hint}>{credit.attributionNote}</p>
+            <p className={ui.note}>{credit.attributionNote}</p>
           ) : null}
-          <p className={styles.source}>
-            描述文件 id {credit.id}；换模型就是换数据目录 live2d/ 下的描述文件，这个面板只读取，不修改。
+          <p className={ui.note}>
+            描述文件 ID：{credit.id} · 数据目录 live2d/
           </p>
         </>
       )}
@@ -168,31 +167,28 @@ function CharacterCreditSection({
  */
 function RenderSection() {
   return (
-    <section className={styles.section} aria-labelledby="live2d-render-heading">
-      <div className={styles.sectionHead}>
+    <section className={ui.section} aria-labelledby="live2d-render-heading">
+      <div className={ui.head}>
         <h3 id="live2d-render-heading">渲染</h3>
-        <span className={styles.sectionHint}>固定事实 · 界面不可调</span>
+        <span className={ui.note}>只读</span>
       </div>
       <dl className={styles.list}>
         <Row term="渲染栈">
-          pixi.js + pixi-live2d-display-mulmotion（Cubism 4 的 UMD 构建）。
-          用 mulmotion 分支而不是官方 pixi-live2d-display 0.4.0：官方把裁剪遮罩的上下文上限固定在 36，这个模型需要 49 个，
-          超出部分的 drawable 会静默出错（表现为脸部出现黑块）；mulmotion 把上限提到 999 就没问题。
+          pixi.js + pixi-live2d-display-mulmotion（Cubism 4 UMD）。
+          当前模型需要 49 个裁剪遮罩，超过官方 0.4.0 的 36 个上限；mulmotion 支持 999 个，可避免脸部黑块。
         </Row>
         <Row term="贴图分辨率">
-          2048：模型自带 textures-2048 这一档的贴图集，渲染时直接用，不额外生成或压缩。
+          2048 · 使用模型自带的 textures-2048 贴图，不额外生成或压缩。
         </Row>
         <Row term="运行时脚本">
-          Cubism Core、pixi、cubism4 三个文件按这个顺序注入，成功一次后整个页面共用；
-          优先用服务从数据目录 live2d/runtime/ 提供的本地副本，本地副本缺失才回退 CDN。
+          依次加载 Cubism Core、pixi、cubism4，页面内共用。优先读取 live2d/runtime/，缺失时回退 CDN。
         </Row>
         <Row term="加载失败时">
-          回退静态头像——模型不可用时聊天页不会白屏，只是没有立绘。
+          聊天页改用静态头像。
         </Row>
       </dl>
-      <p className={styles.hint}>
-        这几项都不能在界面上改：分辨率与图层是模型自带资产的一部分，改它等于改模型；
-        画布尺寸由聊天页的槽位自己决定（宽屏走 chat.stage，窄屏走 chat.background）。
+      <p className={ui.note}>
+        画布由聊天页提供：宽屏用 chat.stage，窄屏用 chat.background。分辨率和图层由模型决定。
       </p>
     </section>
   );
@@ -210,41 +206,38 @@ function RedistributionSection({
   redistributable: boolean | null;
 }) {
   return (
-    <section className={styles.section} aria-labelledby="live2d-redistribution-heading">
-      <div className={styles.sectionHead}>
+    <section className={ui.section} aria-labelledby="live2d-redistribution-heading">
+      <div className={ui.head}>
         <h3 id="live2d-redistribution-heading">不可再分发</h3>
         {phase === "ready" && redistributable !== null ? (
           <Badge
-            size="xs"
+            size="sm"
             variant="light"
-            color={redistributable ? "green" : "orange"}
+            color={redistributable ? "gray" : "orange"}
           >
             {redistributable ? "描述文件：可再分发" : "描述文件：禁止再分发"}
           </Badge>
         ) : (
-          <span className={styles.sectionHint}>许可状态待读取</span>
+          <span className={ui.note}>许可状态待读取</span>
         )}
       </div>
-      <p className={styles.notice}>
-        模型文件与三个运行时脚本都是使用者的本机资产，放在服务数据目录的 live2d/ 下（Windows 上是 %LOCALAPPDATA%\XDerChatBot\live2d\）。
-        它们不进这个仓库，也不随 live2d 插件分发：插件只负责把模型画到槽位上，
-        这个面板只呈现描述文件里的信息，没有导出、打包或下载模型的入口。
+      <p className={ui.note}>
+        模型和三个运行时脚本保存在服务数据目录 live2d/（Windows：%LOCALAPPDATA%\XDerChatBot\live2d\）。
+        这些文件不进仓库，也不随插件分发。此处不提供导出、打包或下载。
       </p>
       {phase === "missing" ? (
-        <p className={styles.hint}>
-          读不到描述文件，所以判断不了这份许可；但无论读得到读不到，模型文件都不会随插件分发。
+        <p className={ui.note}>
+          无法读取描述文件，请向作者确认许可。
         </p>
       ) : null}
       {phase === "ready" && redistributable === false ? (
-        <p className={styles.hint}>
-          描述文件把当前模型标为不可再分发：它只能在这台已经放好模型的机器上加载，换机器时模型文件要由使用者自己从作者那里取得。
-          界面上的署名也是这个条件的一部分，所以上面那四项不能删掉。
+        <p className={ui.note}>
+          当前模型仅限本机加载，必须显示署名。更换机器时请自行向作者获取模型。
         </p>
       ) : null}
       {phase === "ready" && redistributable === true ? (
-        <p className={styles.hint}>
-          描述文件把当前模型标为可再分发；
-          即便如此，仓库和插件包里也不带模型文件，能不能分发仍以作者自己的说明为准。
+        <p className={ui.note}>
+          描述文件标明可再分发，具体条件以作者说明为准。
         </p>
       ) : null}
     </section>
@@ -254,40 +247,22 @@ function RedistributionSection({
 export function Live2dPanel({ entry }: Live2dPanelProps) {
   const { phase, credit, reload } = useCharacterCredit();
   return (
-    <div className={styles.panel}>
-      <header className={styles.head}>
-        <div className={styles.headText}>
-          <h2 className={styles.title}>角色立绘</h2>
-          <p className={styles.lead}>
-            本插件提供聊天页的角色立绘：它往 chat.stage（宽屏左栏）与 chat.background（窄屏背景层）两个槽位注入立绘，
-            模型的署名与渲染方式也都归它。下面是只读信息，没有可以在这里改的设置。
-          </p>
-          <p className={styles.headMeta}>
-            插件 id {entry.id} · v{entry.version}
-          </p>
-        </div>
-        <Badge
-          size="sm"
-          variant="light"
-          color={entry.installed ? "green" : "gray"}
-        >
-          {entry.installed ? "已安装到当前人物" : "未安装到当前人物"}
-        </Badge>
-      </header>
-
+    <div className={ui.panel}>
       {entry.installed === false && (
         <Alert color="red" title="角色立绘插件没有安装到当前人物">
-          没有它聊天页就没有立绘，只剩静态头像。官方核心插件随人物自动安装、不能卸载也不能停用；
-          如果这里显示未安装，说明插件目录被改过，请重启服务让核心插件按内置清单补齐。
+          聊天页会改用静态头像。核心插件不能停用或卸载，请重启服务补齐插件。
         </Alert>
       )}
 
       <CharacterCreditSection phase={phase} credit={credit} onRetry={reload} />
-      <RenderSection />
       <RedistributionSection
         phase={phase}
         redistributable={credit?.redistributable ?? null}
       />
+      <RenderSection />
+      <p className={ui.note}>
+        插件 ID：{entry.id} · v{entry.version} · {entry.installed ? "已安装到当前人物" : "未安装到当前人物"}
+      </p>
     </div>
   );
 }

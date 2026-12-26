@@ -1,140 +1,20 @@
-/* 主动生活面板：沿用宿主的主题变量与卡片语言，浅色/深色都走同一组变量。 */
-.panel {
-  display: grid;
-  gap: 0.85rem;
-  min-width: 0;
-}
-
-.head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem 1rem;
-  align-items: flex-start;
-  justify-content: space-between;
-}
-
-.headTitle {
-  min-width: 0;
-}
-
-.headTitle h2 {
-  margin: 0;
-  font-size: 1.05rem;
-}
-
-.headTitle p {
-  max-width: 42rem;
-  margin: 0.3rem 0 0;
-  color: var(--chat-muted);
-  font-size: 0.82rem;
-  line-height: 1.6;
-}
-
-.headBadges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  align-items: center;
-}
-
-.skeletonWrap {
-  display: grid;
-  gap: 0.6rem;
-}
-
 .retryRow {
-  margin-top: 0.6rem;
-}
-
-.section {
-  display: grid;
-  gap: 0.7rem;
-  min-width: 0;
-  border: 1px solid var(--chat-line);
-  border-radius: 0.9rem;
-  padding: 0.85rem;
-  background: var(--chat-surface);
-}
-
-.sectionHead {
-  display: grid;
-  gap: 0.2rem;
-}
-
-.sectionHead h3 {
-  margin: 0;
-  font-size: 0.9rem;
-}
-
-.sectionHead p {
-  margin: 0;
-  color: var(--chat-muted);
-  font-size: 0.76rem;
-  line-height: 1.55;
-}
-
-.statGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
-  gap: 0.55rem;
-}
-
-.stat {
-  display: grid;
-  gap: 0.18rem;
-  min-width: 0;
-  border: 1px solid var(--chat-line);
-  border-radius: 0.7rem;
-  padding: 0.62rem 0.7rem;
-  background: var(--chat-bg);
-}
-
-.stat > span {
-  color: var(--chat-muted);
-  font-size: 0.72rem;
-}
-
-.stat strong {
-  font-size: 1rem;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.stat small {
-  color: var(--chat-muted);
-  font-size: 0.7rem;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
+  margin-top: var(--chat-space-3);
 }
 
 .meter {
   display: grid;
-  gap: 0.4rem;
-}
-
-.meterHead {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  align-items: baseline;
-  justify-content: space-between;
+  gap: var(--chat-space-2);
 }
 
 .meterValue {
-  font-size: 1.35rem;
-  font-variant-numeric: tabular-nums;
+  font-size: var(--chat-font-lg);
 }
 
-.meterTarget {
-  color: var(--chat-muted);
-  font-size: 0.76rem;
-  font-variant-numeric: tabular-nums;
-}
-
-/* 阈值是情绪化的参照线：条是劲儿，细线是她醒来所需的那一格。 */
 .meterTrack {
   position: relative;
-  padding-bottom: 0.45rem;
+  padding-block: var(--chat-space-1);
+  margin-inline: var(--chat-space-1);
 }
 
 .meterTrack .meterBar {
@@ -143,228 +23,27 @@
 
 .meterMark {
   position: absolute;
-  top: 0;
+  inset-block: 0;
   width: 2px;
-  height: 16px;
-  border-radius: 1px;
   background: var(--chat-warning);
   transform: translateX(-1px);
 }
 
-.meterMark::after {
-  content: "";
-  position: absolute;
-  bottom: -0.4rem;
-  left: 50%;
-  width: 0.3rem;
-  height: 0.3rem;
-  border-radius: 50%;
-  background: var(--chat-warning);
-  transform: translateX(-50%);
-}
-
-.meterHint {
-  margin: 0;
-  color: var(--chat-muted);
-  font-size: 0.76rem;
-  line-height: 1.55;
-}
-
-.fields {
-  display: grid;
-  gap: 0.7rem;
-}
-
-.fieldsInline {
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
-}
-
-.note {
-  margin: 0;
-  color: var(--chat-muted);
-  font-size: 0.75rem;
-  line-height: 1.6;
-}
-
-.alertText {
-  margin: 0 0 0.4rem;
-  font-size: 0.8rem;
-  line-height: 1.65;
-}
-
-.alertText:last-of-type {
-  margin-bottom: 0.6rem;
-}
-
-/* 有未保存修改时才出现的窄条：撤销在旁边，保存是唯一主动作。 */
 .draftBar {
-  position: sticky;
-  top: 0;
-  z-index: 2;
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  border: 1px solid var(--chat-accent-border-strong);
-  border-radius: 0.8rem;
-  padding: 0.55rem 0.7rem;
-  background: var(--chat-accent-soft);
-  color: var(--chat-text);
-}
-
-.draftBar span {
-  font-size: 0.78rem;
-  line-height: 1.5;
-}
-
-.draftActions {
-  display: flex;
-  gap: 0.4rem;
-}
-
-.list {
-  display: grid;
-  gap: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.row {
-  display: grid;
-  gap: 0.28rem;
-  border-bottom: 1px solid var(--chat-line);
-  padding: 0.45rem 0;
-}
-
-.row:last-child {
-  border-bottom: 0;
-  padding-bottom: 0;
+  gap: var(--chat-space-2);
+  padding-block: var(--chat-space-2);
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-sm);
 }
 
 .rowHead {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
   align-items: center;
-  font-size: 0.76rem;
-}
-
-.rowHead time {
-  color: var(--chat-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.rowMeta {
-  color: var(--chat-muted);
-  font-size: 0.72rem;
-}
-
-.rowReason {
-  margin: 0;
-  color: var(--chat-secondary);
-  font-size: 0.76rem;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
-
-.entryText {
-  max-height: 12rem;
-  margin: 0;
-  overflow: auto;
-  border-radius: 0.5rem;
-  padding: 0.5rem 0.6rem;
-  background: var(--chat-bg);
-  color: var(--chat-text);
-  font: inherit;
-  font-size: 0.8rem;
-  line-height: 1.7;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.kv {
-  display: grid;
-  gap: 0.3rem;
-}
-
-.kvRow {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  border-radius: 0.55rem;
-  padding: 0.45rem 0.6rem;
-  background: var(--chat-bg);
-  font-size: 0.78rem;
-}
-
-.kvRow span {
-  color: var(--chat-muted);
-}
-
-.kvRow strong {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.empty {
-  margin: 0;
-  color: var(--chat-muted);
-  font-size: 0.8rem;
-  line-height: 1.65;
-}
-
-.advanced {
-  border-top: 1px dashed var(--chat-line);
-  padding-top: 0.6rem;
-}
-
-.advanced > summary {
-  margin-bottom: 0.6rem;
-  color: var(--chat-muted);
-  font-size: 0.8rem;
-  cursor: pointer;
-}
-
-/* 手机和平板：单层滚动、两列统计、正文不内嵌滚动条，和宿主插件中心一致。 */
-@media (max-width: 47rem) {
-  .statGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.5rem;
-  }
-
-  .section {
-    padding: 0.75rem;
-    border-radius: 0.8rem;
-  }
-
-  .fieldsInline {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .kvRow {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.15rem;
-  }
-
-  .entryText {
-    max-height: none;
-    overflow: visible;
-  }
-
-  .draftBar {
-    position: sticky;
-    bottom: 0;
-    top: auto;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .draftBar,
-  .section {
-    transition: none;
-  }
+  gap: var(--chat-space-1) var(--chat-space-2);
+  font-size: var(--chat-font-sm);
 }

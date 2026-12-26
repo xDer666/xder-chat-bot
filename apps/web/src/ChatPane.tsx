@@ -1,6 +1,6 @@
 import { Avatar, Button, Skeleton } from "@mantine/core";
 import type { Message } from "@xder/contracts";
-import { m } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 import {
   Fragment,
   memo,
@@ -123,13 +123,14 @@ function Bubble({
 }
 
 const MessageRow = memo(function MessageRow({ message }: { message: Message }) {
+  const reduceMotion = useReducedMotion();
   const { role, status, content } = message;
   const isAssistant = role === "assistant";
   return (
     <m.article
       className={styles.message}
       data-side={role}
-      initial={{ opacity: 0, y: 8, scale: 0.99 }}
+      initial={reduceMotion ? false : { opacity: 0, y: 8, scale: 0.99 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.22, ease: messageEase }}
       data-testid={`${role}-message`}
@@ -186,24 +187,21 @@ interface ChatPaneProps {
 
 function Welcome() {
   return (
-    <article className={styles.welcome} aria-label="开场白">
-      <m.div
-        className={styles.welcomeRow}
-        initial={{ opacity: 0, y: 6 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.22, ease: messageEase }}
-      >
-        <span className={styles.welcomeAvatar} aria-hidden="true">
-          <WhaleCompanion className={styles.welcomeMascot} />
-        </span>
-        <div className={styles.welcomeBubbles}>
-          <p className={styles.welcomeBubble}>你好，我是{companionName}</p>
-          <p className={styles.welcomeBubble}>
-            嗨，今天过得怎么样？想聊的话，我在听。
-          </p>
+    <m.article
+      className={styles.message}
+      data-side="assistant"
+      aria-label="开场白"
+      initial={{ y: 4 }}
+      animate={{ y: 0 }}
+      transition={{ duration: 0.18, ease: messageEase }}
+    >
+      <Bubble side="assistant">
+        <div className={styles.welcome}>
+          <p>你好，我是{companionName}</p>
+          <p>嗨，今天过得怎么样？想聊的话，我在听。</p>
         </div>
-      </m.div>
-    </article>
+      </Bubble>
+    </m.article>
   );
 }
 
@@ -228,6 +226,7 @@ export function ChatPane({
    * 4. 这段等待里任何一次滚动都取消本次恢复，再按当前位置重新判断。
    */
   const hasBackdrop = backdrop !== undefined && backdrop !== null;
+  const [canFade, setCanFade] = useState(false);
   const [topFade, setTopFade] = useState(true);
   const fadeRestoreTimer = useRef<number | null>(null);
   const cancelFadeRestore = useCallback(() => {
@@ -279,11 +278,14 @@ export function ChatPane({
     if (followLatest.current) scrollToLatest();
   }, [messages, presentation]);
   useLayoutEffect(() => {
-    if (!scrollport.current || !transcript.current) return;
+    const pane = scrollport.current;
+    if (!pane || !transcript.current) return;
     const observer = new ResizeObserver(() => {
       if (followLatest.current) scrollToLatest();
+      // 开场白和短对话没有滑出视口的旧消息，不应淡化最前面的文字。
+      setCanFade(pane.scrollHeight - pane.clientHeight > AT_BOTTOM_PX);
     });
-    observer.observe(scrollport.current);
+    observer.observe(pane);
     observer.observe(transcript.current);
     return () => observer.disconnect();
   }, []);
@@ -338,7 +340,9 @@ export function ChatPane({
         className={styles.scrollport}
         ref={scrollport}
         data-backdrop={hasBackdrop ? "" : undefined}
-        data-top-fade={hasBackdrop ? (topFade ? "on" : "off") : undefined}
+        data-top-fade={
+          hasBackdrop && canFade ? (topFade ? "on" : "off") : undefined
+        }
         onScroll={(event) => handleScroll(event.currentTarget)}
         tabIndex={itemCount ? 0 : undefined}
       >
@@ -383,7 +387,7 @@ export function ChatPane({
               <Skeleton height={14} width="55%" />
             </div>
           ) : error ? (
-            <div className={styles.loadError}>
+            <div className={styles.loadError} role="alert">
               <Icon name="alert" width="24" height="24" />
               <h2>无法打开这段对话</h2>
               <p>{error}</p>

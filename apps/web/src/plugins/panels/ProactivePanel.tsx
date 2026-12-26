@@ -26,6 +26,7 @@ import type { PluginCatalog, PluginConfigField } from "@xder/contracts";
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { pluginApi, pluginCatalogKey } from "../api";
+import ui from "./Panel.module.css";
 import styles from "./ProactivePanel.module.css";
 
 const PLUGIN_ID = "proactive";
@@ -243,14 +244,6 @@ const OUTCOME_LABELS: Record<string, string> = {
   failed: "本轮失败",
 };
 
-const OUTCOME_COLORS: Record<string, string> = {
-  sent: "green",
-  silent: "gray",
-  diary: "blue",
-  note: "teal",
-  failed: "red",
-};
-
 const WAKE_KIND_LABELS: Record<string, string> = {
   speak: "开口",
   silent: "沉默",
@@ -268,10 +261,6 @@ function outcomeLabel(outcome?: string): string {
   return OUTCOME_LABELS[outcome] ?? outcome;
 }
 
-function outcomeColor(outcome?: string): string {
-  if (!outcome) return "gray";
-  return OUTCOME_COLORS[outcome] ?? "gray";
-}
 
 function formatDate(date: Date, timeZone?: string): string {
   const options: Intl.DateTimeFormatOptions = {
@@ -383,7 +372,7 @@ function pluginState(
   if (!plugin.installed) return { text: "未安装", color: "gray" };
   if (plugin.state === "error") return { text: "启动失败", color: "red" };
   if (!plugin.enabled) return { text: "已停用", color: "gray" };
-  if (plugin.state === "active") return { text: "运行中", color: "green" };
+  if (plugin.state === "active") return { text: "运行中", color: "gray" };
   return { text: "等待启动", color: "yellow" };
 }
 
@@ -471,8 +460,8 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section className={styles.section} aria-label={title}>
-      <header className={styles.sectionHead}>
+    <section className={ui.section} aria-label={title}>
+      <header className={ui.heading}>
         <h3>{title}</h3>
         {hint ? <p>{hint}</p> : null}
       </header>
@@ -491,7 +480,7 @@ function Stat({
   hint?: string;
 }) {
   return (
-    <div className={styles.stat}>
+    <div className={ui.stat}>
       <span>{label}</span>
       <strong>{value}</strong>
       {hint ? <small>{hint}</small> : null}
@@ -514,6 +503,7 @@ function SwitchField({
   return (
     <Switch
       size="sm"
+      labelPosition="left"
       label={field.label}
       description={field.description}
       checked={value === true}
@@ -541,6 +531,7 @@ function NumberField({
   const current = typeof value === "number" ? value : Number(value);
   return (
     <NumberInput
+      rightSectionWidth="calc(2 * var(--chat-target-sm))"
       label={field.label}
       description={field.description}
       value={Number.isFinite(current) ? current : ""}
@@ -626,14 +617,15 @@ function DriveMeter({ drive, threshold }: { drive: number; threshold: number }) 
   const ready = drive + 1e-9 >= threshold;
   return (
     <div className={styles.meter}>
-      <div className={styles.meterHead}>
+      <div className={ui.head}>
         <strong className={styles.meterValue}>{drive.toFixed(1)}%</strong>
-        <span className={styles.meterTarget}>醒来阈值 {threshold.toFixed(1)}%</span>
+        <span className={ui.note}>醒来阈值 {threshold.toFixed(1)}%</span>
       </div>
       <div className={styles.meterTrack}>
         <Progress
           value={value}
-          size={16}
+          size={8}
+          color="var(--chat-secondary)"
           radius="xl"
           aria-label="心里的劲儿"
           className={styles.meterBar}
@@ -644,10 +636,10 @@ function DriveMeter({ drive, threshold }: { drive: number; threshold: number }) 
           aria-hidden="true"
         />
       </div>
-      <p className={styles.meterHint}>
+      <p className={ui.note}>
         {ready
-          ? "劲儿已经到阈值，具备醒来条件；还要通过作息、额度和冷却闸门。"
-          : `还差 ${(threshold - drive).toFixed(1)} 个百分点才到阈值，这期间她不会为开口而醒来。`}
+          ? "达到唤醒阈值，还需符合作息、额度和冷却条件。"
+          : `距离唤醒阈值还差 ${(threshold - drive).toFixed(1)} 个百分点。`}
       </p>
     </div>
   );
@@ -749,11 +741,11 @@ export function ProactivePanel({ characterId, entry }: ProactivePanelProps) {
   let content: ReactNode;
   if (catalog.isPending && !plugin) {
     content = (
-      <div className={styles.skeletonWrap}>
+      <div className={ui.stack}>
         <Skeleton height={70} radius="md" />
         <Skeleton height={150} radius="md" />
         <Skeleton height={180} radius="md" />
-        <p className={styles.note}>正在读取主动生活状态…</p>
+        <p className={ui.note}>正在读取主动生活状态…</p>
       </div>
     );
   } else if (catalog.isError) {
@@ -796,49 +788,11 @@ export function ProactivePanel({ characterId, entry }: ProactivePanelProps) {
             {plugin.error}
           </Alert>
         ) : null}
-        {save.isError ? (
-          <Alert color="red" title="保存失败">
-            {explainSaveError(save.error.message)}
-          </Alert>
-        ) : null}
-        {save.isSuccess && !dirty ? (
-          <Alert color="green" title="已保存并应用">
-            新的节奏已经生效；已积累的劲儿、今日额度和历史记录不会被重置。
-          </Alert>
-        ) : null}
-        {dirty ? (
-          <div className={styles.draftBar} role="status">
-            <span>
-              {`有 ${dirtyKeys.length} 项修改还没保存。保存会校验并热重建这个人物当前的插件运行时。`}
-            </span>
-            <div className={styles.draftActions}>
-              <Button
-                size="xs"
-                variant="default"
-                disabled={save.isPending}
-                onClick={resetDraft}
-              >
-                撤销
-              </Button>
-              <Button
-                size="xs"
-                loading={save.isPending}
-                disabled={invalid}
-                onClick={submit}
-              >
-                保存并应用
-              </Button>
-            </div>
-          </div>
-        ) : null}
-        {invalid && dirty ? (
-          <p className={styles.note}>有设置项填写有误，修正后才能保存。</p>
-        ) : null}
         <Section
           title="总开关"
-          hint="关闭总开关会彻底停掉后台唤醒，状态、额度和记录都保留。改动保存后立即生效。"
+          hint="关闭后停止后台唤醒，保留状态、额度和记录。修改后在「高级参数」下方保存。"
         >
-          <div className={styles.fields}>
+          <div className={ui.switches}>
             <SwitchField
               field={field("enabled")}
               value={values.enabled}
@@ -852,13 +806,13 @@ export function ProactivePanel({ characterId, entry }: ProactivePanelProps) {
               onChange={(next) => setValue("allowSelfActions", next)}
             />
           </div>
-          <p className={styles.note}>
-            关闭「允许私人行动」后她只能选择开口或沉默，不能再写日记和便条；已经写下的内容会继续保留。
+          <p className={ui.note}>
+            关闭私人行动后只能开口或沉默，不再写日记或便条，既有内容仍保留。
           </p>
         </Section>
         <Section
           title="此刻的劲儿"
-          hint="劲儿随时间与真实对话累积，攒到阈值才会被考虑唤醒；真的开口或写了私人记录后扣掉基础阈值。"
+          hint="时间和真实对话会积累劲儿。主动开口或写下私人记录后扣除基础阈值。"
         >
           {diagnostics ? (
             <DriveMeter
@@ -866,11 +820,11 @@ export function ProactivePanel({ characterId, entry }: ProactivePanelProps) {
               threshold={diagnostics.thresholdPercent ?? 0}
             />
           ) : (
-            <p className={styles.empty}>
+            <p className={ui.note}>
               插件当前没有运行诊断数据，读不到劲儿和阈值。
             </p>
           )}
-          <div className={`${styles.fields} ${styles.fieldsInline}`}>
+          <div className={ui.fields}>
             <NumberField
               field={field("drivePerHourPercent")}
               value={values.drivePerHourPercent}
@@ -886,8 +840,8 @@ export function ProactivePanel({ characterId, entry }: ProactivePanelProps) {
               onChange={(next) => setValue("driveThresholdPercent", next)}
             />
           </div>
-          <p className={styles.note}>
-            连续没得到回应时累积速度会打折（1 次 0.70、2 次 0.55、4 次及以上 0.35）；连续空醒还会把醒来阈值临时抬高最多 20 个百分点。折扣与临时抬高由宿主计算，不能在这里设置；上面的阈值是已计入抬高后的实际值。
+          <p className={ui.note}>
+            连续未回复 1、2、4 次及以上，累积速度分别为 0.70、0.55、0.35 倍。连续空醒会临时抬高阈值，最多 20 个百分点。这里显示实际阈值。
           </p>
         </Section>
         <Section
@@ -895,7 +849,7 @@ export function ProactivePanel({ characterId, entry }: ProactivePanelProps) {
           hint="只有真的发出主动消息才占开口额度；沉默、私人记录和失败共用非开口额度。"
         >
           {diagnostics ? (
-            <div className={styles.statGrid}>
+            <div className={ui.stats}>
               <Stat
                 label="今日主动开口"
                 value={`${diagnostics.spokenToday ?? 0} / ${limitPerDay}`}
@@ -932,7 +886,7 @@ export function ProactivePanel({ characterId, entry }: ProactivePanelProps) {
               />
             </div>
           ) : null}
-          <div className={`${styles.fields} ${styles.fieldsInline}`}>
+          <div className={ui.fields}>
             <NumberField
               field={field("maxPerDay")}
               value={values.maxPerDay}
@@ -958,9 +912,9 @@ export function ProactivePanel({ characterId, entry }: ProactivePanelProps) {
         </Section>
         <Section
           title="作息与免打扰"
-          hint="免打扰时段内不会产生任何自主动作；这两个时间按「高级参数」里的作息时区判断。"
+          hint="免打扰时暂停所有自主动作，按「高级参数」的作息时区判断。"
         >
-          <div className={styles.statGrid}>
+          <div className={ui.stats}>
             <Stat
               label="免打扰时段"
               value={
@@ -996,7 +950,7 @@ export function ProactivePanel({ characterId, entry }: ProactivePanelProps) {
               hint="未回复时会按 2 / 4 / 8 倍拉长"
             />
           </div>
-          <div className={`${styles.fields} ${styles.fieldsInline}`}>
+          <div className={ui.fields}>
             <TextField
               field={field("quietStart")}
               value={values.quietStart}
@@ -1026,15 +980,15 @@ export function ProactivePanel({ characterId, entry }: ProactivePanelProps) {
               onChange={(next) => setValue("minGapMinutes", next)}
             />
           </div>
-          <p className={styles.note}>
-            开始与结束必须同时填写或同时留空；可以跨午夜（例如 23:30–08:00）。「聊后安静」和「最短间隔」只限制主动开口，不阻止她写日记或选择沉默。
+          <p className={ui.note}>
+            起止时间须同时填写或留空，可跨午夜（如 23:30–08:00）。聊后安静与最短间隔只限制开口，不限制日记或沉默。
           </p>
         </Section>
         <Section
           title="冷却与退避"
           hint="一次沉默或一次私人记录之后，要隔多久才允许她再次醒来。"
         >
-          <div className={`${styles.fields} ${styles.fieldsInline}`}>
+          <div className={ui.fields}>
             <NumberField
               field={field("silentCooldownMinutes")}
               value={values.silentCooldownMinutes}
@@ -1050,154 +1004,19 @@ export function ProactivePanel({ characterId, entry }: ProactivePanelProps) {
               onChange={(next) => setValue("actionCooldownMinutes", next)}
             />
           </div>
-          <p className={styles.note}>
+          <p className={ui.note}>
             {diagnostics
-              ? `失败退避由宿主固定计算：从沉默间隔开始逐次翻倍，最长 6 小时；当前连续失败 ${diagnostics.failureStreak ?? 0} 次，这部分不能在这里直接设置。`
-              : "失败退避由宿主固定计算：从沉默间隔开始逐次翻倍，最长 6 小时；这部分不能在这里直接设置。"}
+              ? `连续失败 ${diagnostics.failureStreak ?? 0} 次。失败后从沉默间隔起逐次翻倍，最长 6 小时，不可调整。`
+              : "失败后从沉默间隔起逐次翻倍，最长 6 小时，不可调整。"}
           </p>
-        </Section>
-        <Section
-          title="最近决策记录"
-          hint="每条都是宿主闸门或模型自主决定的结果；只有标着「已开口」的那条真的变成了你面前的聊天消息。"
-        >
-          {records.length === 0 ? (
-            <p className={styles.empty}>
-              还没有自主回合记录。等她攒够劲儿、通过作息与额度闸门后，记录会出现在这里。
-            </p>
-          ) : (
-            <ol className={styles.list}>
-              {records.map((record, index) => {
-                const spoke = record.outcome === "sent";
-                return (
-                  <li
-                    key={`${record.at}-${record.outcome}-${index}`}
-                    className={styles.row}
-                  >
-                    <div className={styles.rowHead}>
-                      <time dateTime={record.at}>
-                        {formatMoment(record.at, timezoneText || undefined)}
-                      </time>
-                      <Badge
-                        size="xs"
-                        variant="light"
-                        color={outcomeColor(record.outcome)}
-                      >
-                        {outcomeLabel(record.outcome)}
-                      </Badge>
-                      <Badge
-                        size="xs"
-                        variant="outline"
-                        color={spoke ? "green" : "gray"}
-                      >
-                        {spoke ? "已开口" : "未开口"}
-                      </Badge>
-                      {record.chars ? (
-                        <span className={styles.rowMeta}>{record.chars} 字</span>
-                      ) : null}
-                      {record.durationMs ? (
-                        <span className={styles.rowMeta}>
-                          {record.durationMs} ms
-                        </span>
-                      ) : null}
-                    </div>
-                    <p className={styles.rowReason}>
-                      {reasonLabel(record.reason)}
-                    </p>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-          {diagnostics ? (
-            <p className={styles.note}>
-              {`这里显示最近 ${records.length} 条；她的状态文件最多保留 ${diagnostics.recentRecordsLimit ?? 0} 条决策，更早的会被覆盖。`}
-            </p>
-          ) : null}
-        </Section>
-        <Section
-          title="私密日记与便条"
-          hint="这些只写在她自己的插件目录里，不进聊天、不外发，也不调用任何工具。"
-        >
-          {entries.length === 0 ? (
-            <p className={styles.empty}>她还没有写过日记或便条。</p>
-          ) : (
-            <ol className={styles.list}>
-              {entries.map((item, index) => (
-                <li
-                  key={`${item.at}-${item.kind}-${index}`}
-                  className={styles.row}
-                >
-                  <div className={styles.rowHead}>
-                    <time dateTime={item.at}>
-                      {formatMoment(item.at, timezoneText || undefined)}
-                    </time>
-                    <Badge
-                      size="xs"
-                      variant="light"
-                      color={item.kind === "diary" ? "blue" : "teal"}
-                    >
-                      {item.kind === "diary" ? "日记" : "便条"}
-                    </Badge>
-                    <span className={styles.rowMeta}>
-                      {`${item.text.length} 字`}
-                    </span>
-                  </div>
-                  <pre className={styles.entryText}>{item.text}</pre>
-                </li>
-              ))}
-            </ol>
-          )}
-          <p className={styles.note}>
-            诊断接口只返回最近的私密记录；更早的内容仍保存在她的 state.json 里，不会被这里清掉。
-          </p>
-        </Section>
-        <Section title="累计账本" hint="这些计数只属于当前人物；卸载插件默认保留状态文件。">
-          <div className={styles.kv}>
-            <div className={styles.kvRow}>
-              <span>累计 开口 / 沉默 / 私人行动 / 失败</span>
-              <strong>
-                {`${diagnostics?.totalSpoken ?? 0} / ${diagnostics?.totalSilent ?? 0} / ${diagnostics?.totalActions ?? 0} / ${diagnostics?.totalFailures ?? 0}`}
-              </strong>
-            </div>
-            <div className={styles.kvRow}>
-              <span>上次醒来</span>
-              <strong>
-                {diagnostics?.lastWakeAt
-                  ? `${formatMoment(diagnostics.lastWakeAt, timezoneText || undefined)} · ${
-                      diagnostics.lastWakeKind
-                        ? (WAKE_KIND_LABELS[diagnostics.lastWakeKind] ?? "未知")
-                        : "未知"
-                    }`
-                  : "还没有醒来过"}
-              </strong>
-            </div>
-            <div className={styles.kvRow}>
-              <span>上次主动开口</span>
-              <strong>
-                {diagnostics?.lastSpokeAt
-                  ? `${formatMoment(diagnostics.lastSpokeAt, timezoneText || undefined)} · ${humanGap(diagnostics.lastSpokeAt)}`
-                  : "还没有主动开口过"}
-              </strong>
-            </div>
-            <div className={styles.kvRow}>
-              <span>当前等待原因</span>
-              <strong>{reasonLabel(diagnostics?.lastGateReason)}</strong>
-            </div>
-            <div className={styles.kvRow}>
-              <span>最近一次闸门检查</span>
-              <strong>
-                {formatMoment(diagnostics?.lastGateAt, timezoneText || undefined)}
-              </strong>
-            </div>
-          </div>
         </Section>
         <Section
           title="高级参数"
-          hint="通常不需要改；改完和上面的设置一起保存。留空目标会话表示自动选择她最近更新的非空会话。"
+          hint="与其他设置一起保存。目标会话留空时自动选择最近更新的非空会话。"
         >
-          <details className={styles.advanced}>
+          <details className={ui.details}>
             <summary>展开检查间隔、模型超时、时区、目标会话与日志级别</summary>
-            <div className={`${styles.fields} ${styles.fieldsInline}`}>
+            <div className={ui.fields}>
               <TextField
                 field={field("timezone")}
                 value={values.timezone}
@@ -1236,14 +1055,181 @@ export function ProactivePanel({ characterId, entry }: ProactivePanelProps) {
             </div>
           </details>
         </Section>
-        <Alert color="blue" title="她的自主边界">
-          <p className={styles.alertText}>
-            她只会做三件事：主动说一条话、写私密日记或便条、什么都不做。插件不注册任何工具：不浏览网页、不联系他人、不读写任意文件，也不改聊天记录。
+        {save.isError ? (
+          <Alert color="red" title="保存失败">
+            {explainSaveError(save.error.message)}
+          </Alert>
+        ) : null}
+        {save.isSuccess && !dirty ? (
+          <p className={ui.note} role="status">
+            已保存并应用。已积累的劲儿、今日额度和历史记录不会重置。
           </p>
-          <p className={styles.alertText}>
-            额度、作息和冷却都由宿主代码执行，模型只能在这些闸门之间做选择；她判断依据只有你最近的真实对话和她自己写下的私密内容。
+        ) : null}
+        {dirty ? (
+          <div className={styles.draftBar} role="status">
+            <span>
+              {`有 ${dirtyKeys.length} 项未保存，保存后会重新加载当前人物的插件。`}
+            </span>
+            <div className={ui.actions}>
+              <Button
+                size="xs"
+                variant="default"
+                disabled={save.isPending}
+                onClick={resetDraft}
+              >
+                撤销
+              </Button>
+              <Button
+                size="xs"
+                loading={save.isPending}
+                disabled={invalid}
+                onClick={submit}
+              >
+                保存并应用
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {invalid && dirty ? (
+          <p className={ui.note}>有设置项填写有误，修正后才能保存。</p>
+        ) : null}
+        <Section
+          title="最近决策记录"
+          hint="只有标注「已开口」的记录会成为聊天消息。"
+        >
+          {records.length === 0 ? (
+            <p className={ui.note}>
+              还没有自主回合记录。等她攒够劲儿、通过作息与额度闸门后，记录会出现在这里。
+            </p>
+          ) : (
+            <ol className={ui.records}>
+              {records.map((record, index) => {
+                const spoke = record.outcome === "sent";
+                return (
+                  <li
+                    key={`${record.at}-${record.outcome}-${index}`}
+                    className={ui.field}
+                  >
+                    <div className={styles.rowHead}>
+                      <time dateTime={record.at}>
+                        {formatMoment(record.at, timezoneText || undefined)}
+                      </time>
+                      <Badge
+                        size="sm"
+                        variant="light"
+                        color={record.outcome === "failed" ? "red" : "gray"}
+                      >
+                        {outcomeLabel(record.outcome)}
+                      </Badge>
+                      <span>{spoke ? "已开口" : "未开口"}</span>
+                      {record.chars ? (
+                        <span className={ui.note}>{record.chars} 字</span>
+                      ) : null}
+                      {record.durationMs ? (
+                        <span className={ui.note}>
+                          {record.durationMs} ms
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className={ui.note}>
+                      {reasonLabel(record.reason)}
+                    </p>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          {diagnostics ? (
+            <p className={ui.note}>
+              {`显示最近 ${records.length} 条。最多保留 ${diagnostics.recentRecordsLimit ?? 0} 条决策，超出后覆盖最早的记录。`}
+            </p>
+          ) : null}
+        </Section>
+        <Section
+          title="私密日记与便条"
+          hint="这些只写在她自己的插件目录里，不进聊天、不外发，也不调用任何工具。"
+        >
+          {entries.length === 0 ? (
+            <p className={ui.note}>她还没有写过日记或便条。</p>
+          ) : (
+            <ol className={ui.records}>
+              {entries.map((item, index) => (
+                <li
+                  key={`${item.at}-${item.kind}-${index}`}
+                  className={ui.field}
+                >
+                  <div className={styles.rowHead}>
+                    <time dateTime={item.at}>
+                      {formatMoment(item.at, timezoneText || undefined)}
+                    </time>
+                    <Badge
+                      size="xs"
+                      variant="light"
+                      color="gray"
+                    >
+                      {item.kind === "diary" ? "日记" : "便条"}
+                    </Badge>
+                    <span className={ui.note}>
+                      {`${item.text.length} 字`}
+                    </span>
+                  </div>
+                  <pre>{item.text}</pre>
+                </li>
+              ))}
+            </ol>
+          )}
+          <p className={ui.note}>
+            这里只显示最近的私密记录，早期内容仍保留在人物的 state.json 中。
           </p>
-          <div className={styles.statGrid}>
+        </Section>
+        <Section title="累计账本" hint="仅统计当前人物的数据，卸载时默认保留状态文件。">
+          <div className={ui.rows}>
+            <div>
+              <span>累计 开口 / 沉默 / 私人行动 / 失败</span>
+              <strong>
+                {`${diagnostics?.totalSpoken ?? 0} / ${diagnostics?.totalSilent ?? 0} / ${diagnostics?.totalActions ?? 0} / ${diagnostics?.totalFailures ?? 0}`}
+              </strong>
+            </div>
+            <div>
+              <span>上次醒来</span>
+              <strong>
+                {diagnostics?.lastWakeAt
+                  ? `${formatMoment(diagnostics.lastWakeAt, timezoneText || undefined)} · ${
+                      diagnostics.lastWakeKind
+                        ? (WAKE_KIND_LABELS[diagnostics.lastWakeKind] ?? "未知")
+                        : "未知"
+                    }`
+                  : "还没有醒来过"}
+              </strong>
+            </div>
+            <div>
+              <span>上次主动开口</span>
+              <strong>
+                {diagnostics?.lastSpokeAt
+                  ? `${formatMoment(diagnostics.lastSpokeAt, timezoneText || undefined)} · ${humanGap(diagnostics.lastSpokeAt)}`
+                  : "还没有主动开口过"}
+              </strong>
+            </div>
+            <div>
+              <span>当前等待原因</span>
+              <strong>{reasonLabel(diagnostics?.lastGateReason)}</strong>
+            </div>
+            <div>
+              <span>最近一次闸门检查</span>
+              <strong>
+                {formatMoment(diagnostics?.lastGateAt, timezoneText || undefined)}
+              </strong>
+            </div>
+          </div>
+        </Section>
+        <Section title="她的自主边界">
+          <p className={ui.note}>
+            她可以主动发送一条消息、写私密日记或便条，也可以保持沉默。插件不注册工具，无法浏览网页、联系他人、读写任意文件或修改聊天记录。
+          </p>
+          <p className={ui.note}>
+            宿主限制额度、作息和冷却时间。她只根据最近的真实对话与自己的私密内容作决定。
+          </p>
+          <div className={ui.stats}>
             <Stat
               label="单条主动消息上限"
               value={diagnostics?.maxSpeechRunes ? `${diagnostics.maxSpeechRunes} 字` : "—"}
@@ -1262,20 +1248,14 @@ export function ProactivePanel({ characterId, entry }: ProactivePanelProps) {
               hint="主动生活不提供任何工具"
             />
           </div>
-        </Alert>
+        </Section>
       </>
     );
   }
   return (
-    <div className={styles.panel}>
-      <header className={styles.head}>
-        <div className={styles.headTitle}>
-          <h2>主动生活</h2>
-          <p>
-            她会攒劲儿、等一个真实由头，再决定主动说一句、写点自己的东西，或者什么都不做。这里显示她此刻的状态，也让你调整节奏和边界。
-          </p>
-        </div>
-        <div className={styles.headBadges}>
+    <div className={ui.panel}>
+      <header className={ui.head}>
+        <div className={ui.inline}>
           <Badge variant="light" color={status.color}>
             {status.text}
           </Badge>
@@ -1284,15 +1264,15 @@ export function ProactivePanel({ characterId, entry }: ProactivePanelProps) {
               有界自主
             </Badge>
           ) : null}
-          <Button
-            size="xs"
-            variant="default"
-            loading={catalog.isFetching}
-            onClick={() => void catalog.refetch()}
-          >
-            刷新
-          </Button>
         </div>
+        <Button
+          size="xs"
+          variant="default"
+          loading={catalog.isFetching}
+          onClick={() => void catalog.refetch()}
+        >
+          刷新
+        </Button>
       </header>
       {content}
     </div>

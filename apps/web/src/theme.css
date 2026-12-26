@@ -45,10 +45,16 @@
   --chat-mode-openai-border: #c5e6d3;
   --chat-mode-warning-border: #eed8b4;
   --chat-mode-error-border: #f0cbd0;
-  --chat-home-bg:
-    radial-gradient(34rem 28rem at 8% 18%, #d8eee1c7 0%, transparent 68%),
-    radial-gradient(32rem 28rem at 94% 86%, #dfe7fad1 0%, transparent 72%),
-    linear-gradient(180deg, #f4f6f1 0%, #eef1ec 100%);
+  /* 首页插画专用：颜色来自海底原画。正文与控件仍用通用语义色。 */
+  --chat-home-bg: linear-gradient(155deg, #f8fcfa 6%, #eaf7f6 61%, #dceef1);
+  --chat-home-water: #a7dcd9;
+  --chat-home-depth: #70b7c1;
+  --chat-home-line: #418c92;
+  --chat-home-ink: #123c43;
+  --chat-home-muted: #39666b;
+  --chat-home-glint: #ffffff;
+  --chat-home-sheen: #ffffffd9;
+  --chat-home-halo: #a5e2de70;
   --chat-portrait-bg:
     radial-gradient(
       circle at 50% 48%,
@@ -59,25 +65,9 @@
     radial-gradient(circle at 8% 15%, #c7edd8cc 0%, transparent 36%),
     radial-gradient(circle at 96% 88%, #bad2ffbd 0%, transparent 43%),
     linear-gradient(140deg, #e0f4e9 0%, #edf4f3 48%, #e6edff 100%);
-  --chat-speech-bg: #fffffff0;
-  --chat-speech-shadow: 0 6px 16px -10px #26483880;
-  --chat-welcome-bg:
-    radial-gradient(24rem 22rem at 50% 42%, #e0eee5c9 0%, transparent 72%),
-    radial-gradient(22rem 20rem at 85% 92%, #e3eafa9c 0%, transparent 75%),
-    #eef0ed;
-  --chat-sticker-bg: radial-gradient(
-    circle at 32% 24%,
-    #ffffff 0%,
-    #e4f2ff 58%,
-    #d8e9ff 100%
-  );
-  --chat-sticker-border: #ffffffd9;
-  --chat-sticker-ring: #ffffff85;
-  --chat-sticker-shadow: 0 16px 38px -20px #335ba783, inset 0 -5px 0 #cbdcf5;
-  --chat-chip-bg: #ffffffcc;
   --chat-typing-dot: #6da58a;
   --chat-input-bg: #ffffff;
-  --chat-placeholder: #737373;
+  --chat-placeholder: #686868;
   --chat-send-shadow: none;
   --chat-modal-bg: #fbfbfb;
   --chat-modal-border: #ffffff;
@@ -87,8 +77,20 @@
   --chat-panel-bg: #f5f5f5;
   --chat-panel-border: #e0e0e0;
   --chat-current-bg: linear-gradient(90deg, #e7f4ed, #f3f7f4);
+  --chat-space-1: 0.25rem;
+  --chat-space-2: 0.5rem;
+  --chat-space-3: 0.75rem;
+  --chat-space-4: 1rem;
+  --chat-space-5: 1.25rem;
+  --chat-space-6: 1.5rem;
+  --chat-space-8: 2rem;
+  --chat-target: 2.75rem;
+  --chat-target-sm: 2.25rem;
+  --chat-leading: 1.6;
+  --chat-leading-title: 1.25;
+  --chat-radius-lg: 1rem;
   --chat-sans:
-    system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
   --chat-mono:
     ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
   --chat-font-xs: 0.75rem;
@@ -97,14 +99,14 @@
   --chat-font-md: 1rem;
   --chat-font-lg: 1.25rem;
   --chat-font-title: 1.125rem;
-  --chat-font-display: clamp(2.125rem, 1.25rem + 2.2vw, 3.75rem);
+  --chat-font-display: clamp(2.25rem, 4.6vw, 3.5rem);
   --chat-radius-sm: 0.5rem;
   --chat-radius-md: 0.75rem;
   --chat-radius-xl: 1.625rem;
   --chat-radius-pill: 100vw;
   --chat-avatar-size: 2.5rem;
   --chat-content-width: 56rem;
-  --chat-gutter: clamp(0.875rem, 2.5vw, 2rem);
+  --chat-gutter: clamp(1rem, 2.5vw, 2rem);
   --chat-motion: 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -117,7 +119,7 @@
   --chat-raised: #262626;
   --chat-text: #ededed;
   --chat-secondary: #c8c8c8;
-  --chat-muted: #969696;
+  --chat-muted: #aaaaaa;
   --chat-line: #333333;
   --chat-line-strong: #4d4d4d;
   --chat-accent: #72d6a1;
@@ -153,10 +155,15 @@
   --chat-mode-openai-border: #35634c;
   --chat-mode-warning-border: #67502d;
   --chat-mode-error-border: #663740;
-  --chat-home-bg:
-    radial-gradient(34rem 28rem at 8% 18%, #1b382f 0%, transparent 68%),
-    radial-gradient(32rem 28rem at 94% 86%, #1d2942 0%, transparent 72%),
-    linear-gradient(180deg, #141815 0%, #101311 100%);
+  --chat-home-bg: linear-gradient(155deg, #0b1a23 6%, #102b37 61%, #103144);
+  --chat-home-water: #246072;
+  --chat-home-depth: #327c8f;
+  --chat-home-line: #73c5cf;
+  --chat-home-ink: #edfdfb;
+  --chat-home-muted: #abd0d5;
+  --chat-home-glint: #ddfffc;
+  --chat-home-sheen: #85d7e17a;
+  --chat-home-halo: #18576880;
   --chat-portrait-bg:
     radial-gradient(
       circle at 50% 48%,
@@ -167,25 +174,9 @@
     radial-gradient(circle at 8% 15%, #24604ecc 0%, transparent 42%),
     radial-gradient(circle at 96% 88%, #344b86cc 0%, transparent 48%),
     linear-gradient(140deg, #1e3b34 0%, #22313a 48%, #252f4c 100%);
-  --chat-speech-bg: #222f29f2;
-  --chat-speech-shadow: 0 8px 20px -10px #0000009e;
-  --chat-welcome-bg:
-    radial-gradient(24rem 22rem at 50% 42%, #1c4035cc 0%, transparent 72%),
-    radial-gradient(22rem 20rem at 85% 92%, #1c2948cc 0%, transparent 75%),
-    #121614;
-  --chat-sticker-bg: radial-gradient(
-    circle at 32% 24%,
-    #f4fbff 0%,
-    #dcecff 58%,
-    #cedefb 100%
-  );
-  --chat-sticker-border: #ffffff33;
-  --chat-sticker-ring: #ffffff29;
-  --chat-sticker-shadow: 0 20px 40px -20px #000000b3, inset 0 -5px 0 #b9d0ee;
-  --chat-chip-bg: #2c2c2ce0;
   --chat-typing-dot: #78cfa4;
   --chat-input-bg: #2b2b2b;
-  --chat-placeholder: #979797;
+  --chat-placeholder: #adadad;
   --chat-send-shadow: none;
   --chat-modal-bg: #1e1e1e;
   --chat-modal-border: #ffffff14;
@@ -237,5 +228,103 @@ textarea {
 @media (prefers-reduced-motion: reduce) {
   :root {
     --chat-motion: 0ms;
+  }
+}
+
+/* Mantine 与业务组件共享同一表面、焦点和反馈色，门户也继承这里的定义。 */
+body {
+  --mantine-color-body: var(--chat-surface);
+  --mantine-color-text: var(--chat-text);
+  --mantine-color-dimmed: var(--chat-muted);
+  --mantine-color-placeholder: var(--chat-placeholder);
+  --mantine-color-default: var(--chat-control-bg);
+  --mantine-color-default-hover: var(--chat-hover-bg);
+  --mantine-color-default-color: var(--chat-text);
+  --mantine-color-default-border: var(--chat-line);
+  --mantine-primary-color-filled: var(--chat-accent);
+  --mantine-primary-color-filled-hover: var(--chat-accent-hover);
+  --mantine-primary-color-contrast: var(--chat-accent-ink);
+  --mantine-primary-color-light: var(--chat-accent-soft);
+  --mantine-primary-color-light-color: var(--chat-accent);
+  --mantine-primary-color-light-hover: var(--chat-accent-soft-hover);
+  --mantine-color-anchor: var(--chat-accent);
+  line-height: var(--chat-leading);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+:where(.mantine-Button-root, .mantine-ActionIcon-root) {
+  touch-action: manipulation;
+  transition: background-color var(--chat-motion), border-color var(--chat-motion), color var(--chat-motion);
+}
+
+:where(.mantine-Button-root, .mantine-Menu-item, .mantine-Tabs-tab) {
+  min-height: var(--chat-target-sm);
+  font-size: var(--chat-font-base);
+  font-weight: 550;
+}
+
+:where(.mantine-InputWrapper-label, .mantine-Switch-label, .mantine-Checkbox-label) {
+  color: var(--chat-text);
+  font-size: var(--chat-font-base);
+  font-weight: 550;
+  line-height: 1.5;
+}
+
+:where(.mantine-InputWrapper-description, .mantine-InputWrapper-error) {
+  font-size: var(--chat-font-sm);
+  line-height: 1.55;
+}
+
+:where(.mantine-Input-input) {
+  --input-bg: var(--chat-input-bg);
+  --input-bd: var(--chat-line-strong);
+  --input-color: var(--chat-text);
+  --input-placeholder-color: var(--chat-placeholder);
+  --input-bd-focus: var(--chat-accent);
+  font-size: var(--chat-font-base);
+}
+
+:where(.mantine-Input-input:focus-within) {
+  --input-bd: var(--chat-accent);
+  box-shadow: 0 0 0 3px var(--chat-focus-ring);
+}
+
+:where(.mantine-Input-input[data-error]) {
+  --input-bd: var(--chat-error);
+}
+
+:where(.mantine-Menu-dropdown, .mantine-Popover-dropdown) {
+  color: var(--chat-text);
+  background: var(--chat-surface);
+  border-color: var(--chat-card-border);
+  border-radius: var(--chat-radius-md);
+  box-shadow: var(--chat-shadow-float);
+}
+
+:where(.mantine-Modal-title, .mantine-Drawer-title) {
+  font-size: var(--chat-font-title);
+  font-weight: 650;
+  line-height: var(--chat-leading-title);
+}
+
+:where(.mantine-Modal-close, .mantine-Drawer-close, .mantine-CloseButton-root) {
+  min-width: var(--chat-target-sm);
+  min-height: var(--chat-target-sm);
+}
+
+:where(.mantine-Tabs-tab, .mantine-Menu-item, .mantine-Button-root, .mantine-ActionIcon-root):focus-visible {
+  outline: 2px solid var(--chat-accent);
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  :where(.mantine-Input-input) {
+    /* iOS 聚焦小字号输入框时会放大整个页面。 */
+    font-size: var(--chat-font-md);
+    min-height: var(--chat-target);
+  }
+  :where(.mantine-Menu-item, .mantine-Tabs-tab) {
+    min-height: var(--chat-target);
   }
 }

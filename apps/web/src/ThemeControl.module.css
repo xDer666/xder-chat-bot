@@ -1,10 +1,12 @@
 .control {
   flex: none;
-  border: 1px solid var(--chat-card-border);
-  border-radius: 50%;
-  background: var(--chat-control-bg);
+  width: var(--chat-target);
+  height: var(--chat-target);
+  border: 1px solid transparent;
+  border-radius: var(--chat-radius-md);
+  background: transparent;
   color: var(--chat-secondary);
-  box-shadow: var(--chat-control-shadow);
+  box-shadow: none;
   transition:
     color var(--chat-motion),
     background var(--chat-motion),
@@ -25,7 +27,7 @@
 
 .menu {
   border-color: var(--chat-card-border);
-  border-radius: 0.9rem;
+  border-radius: var(--chat-radius-md);
   background: var(--chat-surface);
   box-shadow: var(--chat-shadow-float);
 }
@@ -38,8 +40,8 @@
 }
 
 .item {
-  min-height: 2.25rem;
-  border-radius: 0.65rem;
+  min-height: var(--chat-target);
+  border-radius: var(--chat-radius-sm);
   color: var(--chat-secondary);
   font-size: var(--chat-font-sm);
 }

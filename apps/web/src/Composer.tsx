@@ -60,6 +60,7 @@ export function Composer({
   } = extension;
   const composing = useRef(false);
   const shellRef = useRef<HTMLDivElement>(null);
+  const plusRef = useRef<HTMLButtonElement>(null);
   const content = draft.trim();
   const overLimit = content.length > messageLimit;
   const showCount = draft.length >= messageLimit * 0.9;
@@ -106,12 +107,13 @@ export function Composer({
 
   const plusButton = (
     <button
+      ref={plusRef}
       type="button"
       className={styles.plusButton}
       data-open={drawerVisible || undefined}
       aria-label={drawerVisible ? "收起功能面板" : "更多功能"}
       aria-expanded={drawerVisible}
-      aria-controls="composer-drawer"
+      aria-controls={drawerVisible ? "composer-drawer" : undefined}
       title={drawerVisible ? "收起" : "更多功能"}
       disabled={plusDisabled}
       onClick={() => setDrawerOpen((open) => !open)}
@@ -127,6 +129,7 @@ export function Composer({
         if (event.key === "Escape" && drawerVisible) {
           event.stopPropagation();
           setDrawerOpen(false);
+          plusRef.current?.focus({ preventScroll: true });
         }
       }}
     >
@@ -136,7 +139,7 @@ export function Composer({
             <Icon name="alert" width="18" height="18" />
             <span>{notice}</span>
             <ActionIcon
-              size={34}
+              size="var(--chat-target-sm)"
               variant="subtle"
               aria-label="关闭提示"
               onClick={onDismiss}
@@ -152,6 +155,25 @@ export function Composer({
           </div>
         ) : (
           <>
+            <div
+              className={styles.hint}
+              id="composer-hints"
+              data-visible={hasHint || undefined}
+            >
+              {phaseLabel && <span role="status">{phaseLabel}</span>}
+              {showCount && (
+                <span
+                  className={styles.count}
+                  data-error={overLimit || undefined}
+                >
+                  {content.length.toLocaleString("zh-CN")} /{" "}
+                  {messageLimit.toLocaleString("zh-CN")}
+                </span>
+              )}
+              <span className={styles.srOnly}>
+                Enter 发送，Shift 加 Enter 换行。回复可能不准确，请自行核实。
+              </span>
+            </div>
             <form
               className={styles.composer}
               data-voice-toggle={onSpeechStart ? "true" : undefined}
@@ -240,25 +262,6 @@ export function Composer({
                 </Button>
               )}
             </form>
-            <div
-              className={styles.hint}
-              id="composer-hints"
-              data-visible={hasHint || undefined}
-            >
-              {phaseLabel && <span role="status">{phaseLabel}</span>}
-              {showCount && (
-                <span
-                  className={styles.count}
-                  data-error={overLimit || undefined}
-                >
-                  {content.length.toLocaleString("zh-CN")} /{" "}
-                  {messageLimit.toLocaleString("zh-CN")}
-                </span>
-              )}
-              <span className={styles.srOnly}>
-                Enter 发送，Shift 加 Enter 换行。回复可能不准确，请自行核实。
-              </span>
-            </div>
           </>
         )}
         <AnimatePresence initial={false}>

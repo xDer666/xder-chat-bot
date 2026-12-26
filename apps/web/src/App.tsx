@@ -325,9 +325,9 @@ function CompanionChat({
         ref={workspace}
         data-layout={splitLayout ? "split" : "stacked"}
         style={layoutStyle}
-        initial={{ opacity: 0 }}
+        initial={reduceMotion ? false : { opacity: 0 }}
         animate={{ opacity: 1 }}
-        transition={{ duration: 0.24, ease: "easeOut" }}
+        transition={{ duration: reduceMotion ? 0 : 0.2, ease: "easeOut" }}
       >
         <Drawer
           opened={historyOpen}

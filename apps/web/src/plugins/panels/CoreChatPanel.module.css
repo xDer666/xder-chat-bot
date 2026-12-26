@@ -1,390 +1,120 @@
-/* 基础对话面板：沿用宿主的主题变量与卡片语言，浅色/深色走同一组变量。 */
-.panel {
-  display: grid;
-  gap: 0.85rem;
-  min-width: 0;
-}
-
-.head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem 1rem;
-  align-items: flex-start;
-  justify-content: space-between;
-}
-.headText {
-  min-width: 0;
-}
-.title {
-  margin: 0;
-  font-size: 1.05rem;
-}
-.lead {
-  max-width: 44rem;
-  margin: 0.3rem 0 0;
-  color: var(--chat-muted);
-  font-size: 0.82rem;
-  line-height: 1.65;
-  overflow-wrap: anywhere;
-}
-
-/* 两条作用域提示：谁影响所有会话、谁只影响选中的那一个。 */
-.scopeRow {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-  gap: 0.55rem;
-}
-.scope {
-  display: grid;
-  gap: 0.22rem;
-  min-width: 0;
-  padding: 0.6rem 0.7rem;
-  border: 1px solid var(--chat-line);
-  border-radius: 0.8rem;
-  background: var(--chat-bg);
-}
-.scope[data-scope="character"] {
-  border-inline-start: 3px solid var(--chat-accent);
-}
-.scope[data-scope="session"] {
-  border-inline-start: 3px solid var(--chat-line-strong);
-}
-.scopeLabel {
-  color: var(--chat-text);
-  font-size: 0.76rem;
-  font-weight: 700;
-}
-.scopeText {
-  margin: 0;
-  color: var(--chat-muted);
-  font-size: 0.75rem;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
-
-.section {
-  display: grid;
-  gap: 0.7rem;
-  min-width: 0;
-  border: 1px solid var(--chat-line);
-  border-radius: 0.9rem;
-  padding: 0.85rem;
-  background: var(--chat-surface);
-}
-.sectionHead {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem 0.75rem;
-  align-items: flex-start;
-  justify-content: space-between;
-}
-.sectionText {
-  display: grid;
-  gap: 0.2rem;
-  flex: 1 1 18rem;
-  min-width: 0;
-}
-.sectionText h3 {
-  margin: 0;
-  font-size: 0.9rem;
-}
-.sectionText p {
-  margin: 0;
-  color: var(--chat-muted);
-  font-size: 0.76rem;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-.meta {
-  align-self: center;
-  color: var(--chat-muted);
-  font-size: 0.74rem;
-}
-
-.field {
-  display: grid;
-  gap: 0.4rem;
-  min-width: 0;
-}
-.fieldHead {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem 0.75rem;
-  align-items: baseline;
-  justify-content: space-between;
-}
-.fieldHead strong {
-  font-size: 0.86rem;
-}
-.count {
-  color: var(--chat-muted);
-  font-size: 0.74rem;
-  font-variant-numeric: tabular-nums;
-}
-.count[data-over] {
-  color: var(--chat-error);
-  font-weight: 650;
-}
-.hint {
-  margin: 0;
-  color: var(--chat-muted);
-  font-size: 0.76rem;
-  line-height: 1.6;
-}
-.textarea {
-  width: 100%;
-  color: var(--chat-text);
-  background: var(--chat-bg);
-  border-color: var(--chat-line);
-  font-size: 0.9rem;
-  line-height: 1.65;
-}
-.textarea:focus {
-  border-color: var(--chat-accent);
-}
-
-.status {
-  margin: 0;
-  padding: 0.55rem 0.7rem;
-  border-radius: 0.55rem;
-  background: var(--chat-hover-bg);
-  font-size: 0.8rem;
-  line-height: 1.55;
-}
-.status[data-tone="saved"] {
-  color: var(--chat-accent);
-  background: var(--chat-accent-soft);
-}
-.status[data-tone="info"] {
-  color: var(--chat-muted);
-}
-.status[data-tone="error"] {
-  color: var(--chat-error);
-  background: var(--chat-error-soft);
-}
-
-.actions {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 0.55rem;
-  flex-wrap: wrap;
-}
-.unsaved {
-  margin-inline-end: auto;
-  color: var(--chat-muted);
-  font-size: 0.76rem;
-}
-
-.picker {
-  display: grid;
-  gap: 0.4rem;
-  max-width: 34rem;
-  min-width: 0;
-}
-.label {
-  margin-bottom: 0.3rem;
-  color: var(--chat-text);
-  font-size: var(--chat-font-sm);
-  font-weight: 650;
-  line-height: 1.45;
-}
-.description {
-  margin-top: 0.3rem;
-  color: var(--chat-muted);
-  font-size: var(--chat-font-xs);
-  line-height: 1.55;
-}
-.input {
-  border: 1px solid var(--chat-line);
-  background: var(--chat-input-bg);
-  color: var(--chat-text);
-}
-.input:focus {
-  border-color: var(--chat-accent);
-  box-shadow: 0 0 0 3px var(--chat-focus-ring);
-}
-
-.form {
-  display: grid;
-  gap: 0.7rem;
-  min-width: 0;
-}
-.fieldHint {
-  margin: 0;
-  color: var(--chat-muted);
-  font-size: var(--chat-font-xs);
-  line-height: 1.6;
-}
-.disclosure {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: 0.5rem;
-  padding: 0.6rem 0.75rem;
-  border-radius: 0.8rem;
-  background: var(--chat-bg);
-  color: var(--chat-muted);
-  font-size: var(--chat-font-xs);
-  line-height: 1.65;
-}
-.disclosureIcon {
-  display: grid;
-  place-items: center;
-  width: 1.15rem;
-  height: 1.15rem;
-  margin-top: 0.05rem;
-  color: var(--chat-accent);
-}
-.disclosure p {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.feedback {
-  min-height: 2.6rem;
-  margin: 0;
-  padding: 0.525rem 0.75rem;
-  border-radius: 0.8rem;
-  background: var(--chat-bg);
-  color: var(--chat-secondary);
-  font-size: var(--chat-font-xs);
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-  transition:
-    background var(--chat-motion),
-    color var(--chat-motion);
-}
-.feedback[data-tone="error"] {
-  background: var(--chat-error-soft);
-  color: var(--chat-error);
-}
-.feedback[data-tone="success"] {
-  background: var(--chat-accent-soft);
-  color: var(--chat-ok);
-}
-
-.note {
-  margin: 0;
-  color: var(--chat-muted);
-  font-size: 0.75rem;
-  line-height: 1.65;
-  overflow-wrap: anywhere;
-}
-.skeletonWrap {
-  display: grid;
-  gap: 0.6rem;
-}
-
-/* 手机上顺着插件中心外层的单列滚动走：面板里不再套内部滚动条，也不做粘性按钮。 */
-@media (max-width: 47rem), (max-height: 32rem) and (pointer: coarse) {
-  .scopeRow {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .section {
-    padding: 0.75rem;
-  }
-  .picker {
-    max-width: none;
-  }
-  .actions button {
-    flex: 1 1 auto;
-  }
-}
-
-/* 分区标题右侧的作用域标签：人物级 / 会话级，一眼能分出改动影响谁。 */
 .scopeTag {
   display: inline-block;
-  margin-inline-start: 0.45rem;
-  padding: 0.08rem 0.42rem;
-  border-radius: 100vw;
-  font-size: 0.68rem;
-  font-weight: 650;
-  vertical-align: 0.08em;
-}
-.scopeTag[data-scope="character"] {
-  background: var(--chat-accent-soft);
-  color: var(--chat-accent);
-}
-.scopeTag[data-scope="session"] {
-  background: var(--chat-raised);
+  margin-inline-start: var(--chat-space-2);
   color: var(--chat-secondary);
+  font-size: var(--chat-font-sm);
+  font-weight: 400;
 }
 
-/* 模型接入的启用模式选择（从原「模型配置」弹窗搬过来）。 */
 .modeSection {
-  display: grid;
-  gap: 0.4rem;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
+
 .modes {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: var(--chat-space-2);
 }
+
 .modeOption {
-  --radio-icon-color: var(--chat-accent-ink) !important;
+  --radio-icon-color: var(--chat-accent-ink);
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
-  gap: 0.25rem;
-  min-height: 2.75rem;
-  margin: 0;
-  padding: 0.5rem 0.7rem;
+  min-height: var(--chat-target);
+  padding: var(--chat-space-2) var(--chat-space-3);
   border: 1px solid var(--chat-line);
-  border-radius: 0.9rem;
-  background: var(--chat-input-bg);
-  color: var(--chat-secondary);
-  cursor: pointer;
-  transition:
-    border-color var(--chat-motion),
-    background var(--chat-motion);
+  border-radius: var(--chat-radius-sm);
+  transition: border-color var(--chat-motion), background var(--chat-motion);
 }
-.modeOption:hover {
-  border-color: var(--chat-hover-border);
-  background: var(--chat-hover-bg);
-}
+
 .modeOption:has(input:checked) {
-  border-color: var(--chat-accent-border-strong);
+  border-color: var(--chat-accent);
   background: var(--chat-accent-soft);
 }
-.modeOption:has(input:disabled) {
-  cursor: default;
-  opacity: 0.68;
+
+.modeOption:has(input:focus-visible) {
+  outline: 2px solid var(--chat-accent);
+  outline-offset: 2px;
 }
+
+.modeControl {
+  z-index: 1;
+}
+
 .modeLabel {
   color: var(--chat-text);
+  font-size: var(--chat-font-base);
+  font-weight: 500;
+}
+
+/* 原生 label 覆盖选项的内边距，点击空白也能选择。 */
+.modeOption:not(:has(input:disabled)) .modeLabel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+
+.label {
+  margin-bottom: var(--chat-space-1);
+  color: var(--chat-text);
+  font-size: var(--chat-font-base);
+  line-height: 1.6;
+}
+
+.input,
+.textarea {
+  font-variant-numeric: tabular-nums;
+}
+
+.description,
+.feedback,
+.unsaved {
+  color: var(--chat-secondary);
   font-size: var(--chat-font-sm);
-  font-weight: 650;
-  cursor: inherit;
-  white-space: nowrap;
+  line-height: 1.6;
 }
-.fields {
-  display: grid;
-  gap: 0.7rem;
-  min-width: 0;
-  padding: 0.8rem;
-  border: 1px solid var(--chat-line);
-  border-radius: 0.9rem;
-  background: var(--chat-bg);
-}
-.fieldRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  align-items: start;
-  gap: 0.7rem;
-}
-.warning {
+
+.warning,
+.unsaved {
   color: var(--chat-warning);
-  font-weight: 600;
+}
+
+.unsaved {
+  margin-inline-end: auto;
+}
+
+.feedback[data-tone="error"] {
+  color: var(--chat-error);
+}
+
+.feedback[data-tone="success"] {
+  color: var(--chat-text);
+  font-weight: 500;
+}
+
+.budget {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--chat-space-2) var(--chat-space-4);
+}
+
+.budget dt {
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-sm);
+}
+
+.budget dd {
+  font-weight: 500;
 }
 
 @media (max-width: 47rem), (max-height: 32rem) and (pointer: coarse) {
-  .fieldRow {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .modes {
-    grid-template-columns: 0.86fr 1.14fr;
+  .budget {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

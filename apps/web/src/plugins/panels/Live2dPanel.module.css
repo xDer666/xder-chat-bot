@@ -1,152 +1,40 @@
-/* 角色立绘面板：颜色全部走 theme.css 的主题变量，浅色/深色共用一组，不单独补深色样式。
-   排版刻意比「基础对话」轻一档——这里全是只读信息，没有表单，不该看起来像能改设置。 */
-.panel {
-  display: grid;
-  gap: 0.85rem;
-  min-width: 0;
-  color: var(--chat-text);
-  font-size: var(--chat-font-base);
-}
-
-/* 插件 id 与版本、描述文件 id 这类标识用等宽字体，和 HostPanel 的写法保持一致。 */
-.panel code {
-  font-family: var(--chat-mono);
-}
-
-.head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem 1rem;
-  align-items: flex-start;
-  justify-content: space-between;
-}
-.headText {
-  min-width: 0;
-}
-.title {
-  margin: 0;
-  font-size: 1.05rem;
-}
-.lead {
-  max-width: 44rem;
-  margin: 0.3rem 0 0;
-  color: var(--chat-muted);
-  font-size: var(--chat-font-sm);
-  line-height: 1.65;
-  overflow-wrap: anywhere;
-}
-.headMeta {
-  margin: 0.35rem 0 0;
-  color: var(--chat-muted);
-  font-size: var(--chat-font-xs);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.section {
-  display: grid;
-  gap: 0.6rem;
-  min-width: 0;
-  border: 1px solid var(--chat-line);
-  border-radius: var(--chat-radius-md);
-  padding: 0.9rem 1rem;
-  background: var(--chat-surface);
-}
-/* 标题在左、来源或状态在右；窄屏时自然折成两行。 */
-.sectionHead {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.3rem 0.75rem;
-  align-items: baseline;
-  justify-content: space-between;
-}
-.sectionHead h3 {
-  margin: 0;
-  font-size: var(--chat-font-base);
-  font-weight: 650;
-}
-.sectionHint {
-  color: var(--chat-muted);
-  font-size: var(--chat-font-xs);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.hint {
-  margin: 0;
-  color: var(--chat-muted);
-  font-size: var(--chat-font-xs);
-  line-height: 1.65;
-  overflow-wrap: anywhere;
-}
-
-/* 署名与渲染项：两列对齐的字段表；手机上收成一列，术语在上、内容在下。 */
 .list {
   display: grid;
-  gap: 0.45rem;
-  margin: 0;
+  grid-template-columns: minmax(0, 1fr);
 }
+
 .row {
   display: grid;
-  grid-template-columns: 6.5rem minmax(0, 1fr);
+  grid-template-columns: 6rem minmax(0, 1fr);
   align-items: baseline;
-  gap: 0.5rem;
-}
-.term {
-  color: var(--chat-muted);
-  font-size: var(--chat-font-xs);
-  line-height: 1.6;
-}
-.value {
-  margin: 0;
-  color: var(--chat-text);
-  font-size: var(--chat-font-xs);
-  line-height: 1.7;
-  overflow-wrap: anywhere;
-}
-.link {
-  color: var(--chat-accent);
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
+  gap: var(--chat-space-3);
+  padding-block: var(--chat-space-2);
 }
 
-/* 「不可再分发」那段固定说明：读起来是一段事实，不是可以操作的项。 */
-.notice {
-  margin: 0;
-  padding: 0.6rem 0.75rem;
-  border-radius: var(--chat-radius-sm);
-  background: var(--chat-bg);
+.row + .row {
+  border-top: 1px solid var(--chat-hairline);
+}
+
+.row dt {
   color: var(--chat-secondary);
-  font-size: var(--chat-font-xs);
-  line-height: 1.7;
-  overflow-wrap: anywhere;
 }
 
-.skeletonWrap {
-  display: grid;
-  gap: 0.6rem;
-}
-.note {
-  margin: 0;
-  color: var(--chat-muted);
-  font-size: var(--chat-font-xs);
-  line-height: 1.65;
-}
-.source {
-  margin: 0;
-  color: var(--chat-muted);
-  font-size: var(--chat-font-xs);
-  line-height: 1.65;
-  overflow-wrap: anywhere;
+.row dd {
+  white-space: pre-wrap;
 }
 
-/* 手机上顺着插件中心外层的单列滚动走：面板里不套内部滚动条，也不做粘性按钮。 */
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--chat-target);
+  color: var(--chat-text);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 @media (max-width: 47rem), (max-height: 32rem) and (pointer: coarse) {
-  .section {
-    padding: 0.75rem;
-  }
   .row {
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.15rem;
+    gap: var(--chat-space-1);
   }
 }

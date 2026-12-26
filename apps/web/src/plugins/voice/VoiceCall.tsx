@@ -174,7 +174,7 @@ function formatElapsed(totalSeconds: number) {
 function micErrorMessage(error: unknown) {
   if (error instanceof DOMException) {
     if (error.name === "NotAllowedError" || error.name === "SecurityError")
-      return "没有拿到麦克风权限。请在浏览器地址栏允许麦克风后点“重新检测”再试。";
+      return "请在浏览器中允许使用麦克风，然后返回聊天重新拨打。";
     if (error.name === "NotFoundError") return "没有找到可用的麦克风。";
     if (error.name === "NotSupportedError")
       return "当前浏览器无法建立 16 kHz 音频上下文，请改用最新版 Edge 或 Chrome。";
@@ -594,7 +594,12 @@ export function VoiceCall({
     const controller = new AbortController();
     callRequestAbortRef.current = controller;
     const ringStartedAt = Date.now();
-    startRingback();
+    // 浏览器也可能暴露 Web Audio 接口，但拒绝创建音频上下文。
+    try {
+      startRingback();
+    } catch {
+      stopRingback();
+    }
     void (async () => {
       try {
         // A brand-new chat acquires its session at dial time so even an
@@ -720,6 +725,8 @@ export function VoiceCall({
 
   function startRingback() {
     stopRingback();
+    // 回铃只是提示；缺少 Web Audio 时仍要能取消拨号或查看拒接原因。
+    if (typeof AudioContext === "undefined") return;
     const context = ensurePlaybackContext();
     void context.resume().catch(() => undefined);
     const beep = () => {
@@ -756,7 +763,13 @@ export function VoiceCall({
       ringbackNodesRef.current.push({ oscillator, gain });
     };
     beep();
-    ringbackTimerRef.current = window.setInterval(beep, ringIntervalMs);
+    ringbackTimerRef.current = window.setInterval(() => {
+      try {
+        beep();
+      } catch {
+        stopRingback();
+      }
+    }, ringIntervalMs);
   }
 
   function clearPlayback() {
@@ -1613,28 +1626,49 @@ export function VoiceCall({
         )?.message ?? null)
       : null);
 
+  const identity = (
+    <div className={styles.hero}>
+      <div className={styles.avatarStage} data-phase={phase}>
+        <span className={styles.ring} />
+        <span className={styles.ring} />
+        <span className={styles.avatarHalo}>
+          <WhaleCompanion className={styles.heroAvatar} />
+        </span>
+      </div>
+      <div className={styles.identity}>
+        <h2 className={styles.name}>{companionName}</h2>
+        <p className={styles.status} role="status">
+          {statusText}
+        </p>
+      </div>
+    </div>
+  );
+
   return (
     <Modal
       opened
-      onClose={onClose}
+      onClose={phase === "ringing" ? cancelOutgoingCall : onClose}
       fullScreen
       padding={0}
       withCloseButton={false}
       closeOnClickOutside={false}
-      closeOnEscape={false}
+      closeOnEscape={
+        phase === "ready" || phase === "ringing" ||
+        phase === "declined" || phase === "missed"
+      }
       transitionProps={{ duration: reduceMotion ? 0 : 200 }}
       classNames={{
         content: styles.modal,
         body: styles.modalBody,
         header: styles.modalHeader,
       }}
-      aria-label={settingsOnly ? "语音设置" : `和${companionName}语音通话`}
+      title={settingsOnly ? "语音设置" : `和${companionName}语音通话`}
     >
       <div className={styles.call}>
         <div className={styles.frame}>
           <div className={styles.header}>
             <span className={styles.eyebrow}>
-              {settingsOnly ? "语音设置 · 本地" : "语音通话 · 本地"}
+              {settingsOnly ? "语音设置" : "语音通话"}
             </span>
             {settingsOnly ||
             (phase !== "ringing" &&
@@ -1884,31 +1918,16 @@ export function VoiceCall({
             phase === "declined" ||
             phase === "missed" ? (
             <div className={styles.live} data-call-state={phase}>
-              <div className={styles.hero}>
-                <div className={styles.avatarStage} data-phase={phase}>
-                  <span className={styles.ring} />
-                  <span className={styles.ring} />
-                  <span className={styles.avatarHalo}>
-                    <WhaleCompanion className={styles.heroAvatar} />
-                  </span>
-                </div>
-                <h2 className={styles.name}>{companionName}</h2>
-                <p className={styles.status} role="status" aria-live="polite">
-                  {phase === "ringing"
-                    ? `正在呼叫${companionName}…`
-                    : phase === "declined"
-                      ? "对方已拒绝"
-                      : "暂时无法接通"}
-                </p>
+              <div className={styles.callInfo}>
+                {identity}
+                {phase !== "ringing" && (declineReply || notice) && (
+                  <p className={styles.callReply} role="status">
+                    {phase === "declined" && declineReply
+                      ? `“${declineReply}”`
+                      : notice}
+                  </p>
+                )}
               </div>
-              {phase !== "ringing" && (declineReply || notice) && (
-                <p className={styles.callReply} role="status">
-                  {phase === "declined" && declineReply
-                    ? `“${declineReply}”`
-                    : notice}
-                </p>
-              )}
-              <div className={styles.callSpacer} />
               <div className={styles.controls}>
                 {phase === "ringing" ? (
                   <Button
@@ -1928,19 +1947,7 @@ export function VoiceCall({
             </div>
           ) : (
             <div className={styles.live}>
-              <div className={styles.hero}>
-                <div className={styles.avatarStage} data-phase={phase}>
-                  <span className={styles.ring} />
-                  <span className={styles.ring} />
-                  <span className={styles.avatarHalo}>
-                    <WhaleCompanion className={styles.heroAvatar} />
-                  </span>
-                </div>
-                <h2 className={styles.name}>{companionName}</h2>
-                <p className={styles.status} role="status" aria-live="polite">
-                  {statusText}
-                </p>
-              </div>
+              {identity}
               {notice && (
                 <div role="alert" className={styles.alert}>
                   <Icon name="alert" width="18" height="18" />

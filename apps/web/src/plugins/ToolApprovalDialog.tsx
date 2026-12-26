@@ -1,5 +1,6 @@
-import { Alert, Badge, Button, Group, Modal } from "@mantine/core";
+import { Alert, Button, Group, Modal } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { companionName } from "../WhaleCompanion";
 import { pluginApi } from "./api";
 import { DEFAULT_CHARACTER_ID } from "./scope";
 import styles from "./ToolApprovalDialog.module.css";
@@ -56,7 +57,7 @@ export function ToolApprovalDialog({
       title="工具执行审批"
       centered
       size="36rem"
-      radius="lg"
+      radius="var(--chat-radius-lg)"
       zIndex={1200}
       closeOnClickOutside={false}
       closeOnEscape={false}
@@ -65,18 +66,15 @@ export function ToolApprovalDialog({
     >
       {current && (
         <div className={styles.stack}>
-          <Alert color="orange" title="需要主人确认">
-            大肥鱼请求调用终端工具。批准只会执行下面这一条命令，不会永久放行；命令以当前系统用户权限运行，并不是沙箱。
-          </Alert>
-          <Group gap="xs">
-            <Badge variant="light">{current.shell}</Badge>
-            <Badge variant="light" color="gray">
-              最多 {current.timeoutSeconds} 秒
-            </Badge>
-            <span className={styles.expiry}>
-              请求于 {current.expiresAt} 到期前有效
-            </span>
-          </Group>
+          <p className={styles.warning}>
+            {characterId === DEFAULT_CHARACTER_ID ? companionName : "当前人物"}
+            请求调用终端。仅允许执行以下一条命令，它将以当前系统用户权限运行，不在沙箱内。
+          </p>
+          <p className={styles.meta}>
+            {current.shell} · 最多 {current.timeoutSeconds} 秒
+            <br />
+            请求于 <time dateTime={current.expiresAt}>{current.expiresAt}</time> 到期
+          </p>
           <div>
             <span className={styles.label}>工作目录</span>
             <code className={styles.cwd}>{current.workingDirectory}</code>
@@ -85,7 +83,7 @@ export function ToolApprovalDialog({
             <span className={styles.label}>将要执行的命令</span>
             <pre className={styles.command}>{current.command}</pre>
           </div>
-          {mutation.isError && (
+          {mutation.isError && mutation.variables.id === current.id && (
             <Alert color="red">审批未能提交：{mutation.error.message}</Alert>
           )}
           {pending.length > 1 && (
@@ -93,17 +91,18 @@ export function ToolApprovalDialog({
               还有 {pending.length - 1} 个请求排队等待。
             </p>
           )}
-          <Group justify="flex-end" gap="sm">
+          <Group justify="flex-end" gap="var(--chat-space-2)" className={styles.actions}>
             <Button
               variant="default"
               disabled={mutation.isPending}
+              loading={mutation.isPending && mutation.variables.decision === "deny"}
               onClick={() => decide("deny")}
             >
               拒绝
             </Button>
             <Button
-              color="green"
-              loading={mutation.isPending}
+              disabled={mutation.isPending}
+              loading={mutation.isPending && mutation.variables.decision === "approve"}
               onClick={() => decide("approve")}
             >
               允许本次执行

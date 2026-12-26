@@ -73,10 +73,13 @@ test("shows an opening bubble, then places messages on opposite sides", async ({
   await expect(page.getByRole("heading", { name: /^大肥鱼/ })).toBeVisible();
   await expect(assistant.getByTestId("whale-companion")).toBeVisible();
 
+  await expect(user).toContainText("你好");
+  await expect(assistant).toContainText("你好");
+  // 长回复的正文可能横跨中线；左右对齐由包含头像和气泡的消息行决定。
   const [chatBox, userBox, assistantBox] = await Promise.all([
     visibleBox(chat),
-    visibleBox(user.getByText("你好", { exact: true })),
-    visibleBox(assistant.getByText("Mock response 你好", { exact: true })),
+    visibleBox(user),
+    visibleBox(assistant),
   ]);
   const midpoint = chatBox.x + chatBox.width / 2;
   expect(
@@ -96,7 +99,7 @@ test("follows the OS theme by default and remembers an explicit choice", async (
   const body = page.locator("body");
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "大肥鱼", level: 1 })).toBeVisible();
   await expect(html).toHaveAttribute("data-mantine-color-scheme", "dark");
   await expect(body).toHaveCSS("background-color", "rgb(17, 17, 17)");
   await expect(
@@ -145,17 +148,18 @@ test("sends once, displays the reply and reloads saved history", async ({
   });
   await page.goto(newChatPath);
   await page.getByRole("button", { name: "聊天菜单" }).click();
-  await expect(
-    page.getByRole("menuitem", { name: /模型配置/ }),
-  ).toContainText("演示模式");
+  await expect(page.getByRole("menuitem", { name: /模型配置/ })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "插件管理" }).click();
+  const settings = page.getByRole("dialog", { name: "人物插件中心" });
+  await settings.getByRole("button", { name: /基础对话/ }).click();
+  await expect(settings.getByRole("radio", { name: "演示模式" })).toBeChecked();
   await page.keyboard.press("Escape");
+  await expect(settings).not.toBeVisible();
   const input = page.getByRole("textbox", { name: inputName });
   const text = "跨设备验收 " + "LongUnbrokenToken".repeat(35);
   await input.fill(text);
   await page.getByRole("button", { name: "发送", exact: true }).click();
-  const answers = page.getByTestId("assistant-message");
-  const firstAnswer = answers.first();
-  const answer = answers.last();
+  const answer = page.getByTestId("assistant-message");
   await expect(
     page.getByRole("heading", { name: "对方正在输入", exact: true }),
   ).toBeVisible();
@@ -166,7 +170,8 @@ test("sends once, displays the reply and reloads saved history", async ({
     timeout: 20_000,
   });
   await expect(page.getByRole("heading", { name: /^大肥鱼/ })).toBeVisible();
-  await expect(firstAnswer).toContainText("跨设备验收");
+  await expect(answer).toHaveCount(1);
+  await expect(answer).toContainText("跨设备验收");
   await expect(answer).toContainText("LongUnbrokenToken");
   await expect(page.getByTestId("user-message")).toHaveCount(1);
   expect(sends).toBe(1);
@@ -236,6 +241,87 @@ test("keeps the composer accessible after closing the role history", async ({
   await expect(page.getByRole("textbox", { name: inputName })).toBeVisible();
 });
 
+test("Home offers a first chat without showing an invented date", async ({ page }) => {
+  await page.route("**/api/v1/sessions", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ json: [] })
+      : route.continue(),
+  );
+  await page.goto("/");
+  const entry = page.getByRole("link", { name: "和大肥鱼聊天" });
+  await expect(entry).toContainText("开始聊天");
+  await expect(entry.locator("time")).toHaveCount(0);
+  await entry.click();
+  await expect(page).toHaveURL(newChatPath);
+  await expect(page.getByRole("textbox", { name: inputName })).toBeEditable();
+});
+
+test("call controls stay reachable when ringing and after a long rejection", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile) await page.setViewportSize({ width: 844, height: 390 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const reason = "这会儿不方便接电话，晚点再聊。".repeat(30);
+  let requests = 0;
+  let releaseDial!: () => void;
+  const ringing = new Promise<void>((resolve) => {
+    releaseDial = resolve;
+  });
+  const statusSaved = (status: "cancelled" | "declined") =>
+    page.waitForResponse((response) => {
+      const request = response.request();
+      return (
+        request.method() === "POST" &&
+        //voice/calls/[^/]+/status$/.test(request.url()) &&
+        request.postDataJSON().status === status
+      );
+    });
+  await page.route("**/api/v1/voice/call-request", async (route) => {
+    requests += 1;
+    if (requests === 1) {
+      await ringing;
+      await route.abort();
+      return;
+    }
+    await route.fulfill({ json: { decision: "reject", reply: reason } });
+  });
+  await page.goto(newChatPath);
+  const dial = async () => {
+    await page.getByRole("button", { name: "更多功能" }).click();
+    await page.getByRole("button", { name: "语音通话", exact: true }).click();
+  };
+  const dialog = page.getByRole("dialog", { name: /语音通话/ });
+  try {
+    await dial();
+    await expect.poll(() => requests).toBe(1);
+    const cancel = dialog.getByRole("button", { name: "取消" });
+    await expect(cancel).toBeInViewport({ ratio: 1 });
+    const [saved] = await Promise.all([
+      statusSaved("cancelled"),
+      isMobile ? cancel.click() : page.keyboard.press("Escape"),
+    ]);
+    expect(saved.ok()).toBe(true);
+  } finally {
+    releaseDial();
+  }
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("已取消", { exact: true })).toBeVisible();
+  const session = page.url();
+  const [declined] = await Promise.all([statusSaved("declined"), dial()]);
+  expect(declined.ok()).toBe(true);
+  await expect(dialog).toContainText(reason);
+  const back = dialog.getByRole("button", { name: "返回聊天" });
+  await expect(back).toBeInViewport({ ratio: 1 });
+  await back.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(session);
+  await expect(page.getByRole("textbox", { name: inputName })).toBeEditable();
+  await expect(page.getByText("对方已拒绝", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("voice-call-record")).toHaveCount(2);
+  expect(requests).toBe(2);
+});
+
 test("Home lists people, resumes their chat and supports legacy links", async ({
   page,
   request,
@@ -244,17 +330,22 @@ test("Home lists people, resumes their chat and supports legacy links", async ({
   expect(response.status()).toBe(201);
   const { id } = (await response.json()) as { id: string };
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "大肥鱼", level: 1 })).toBeVisible();
   const roles = page.getByRole("region", { name: "陪伴伙伴" });
   await expect(roles.getByRole("listitem")).toHaveCount(1);
-  await expect(roles.getByRole("link", { name: "和大肥鱼聊天" })).toBeVisible();
+  const companion = roles.getByRole("link", { name: "和大肥鱼聊天" });
+  await expect(companion).toBeVisible();
+  await expect(companion).toContainText("继续聊天");
+  await expect(companion.locator("time")).toBeVisible();
+  await expect(companion).toBeInViewport();
+  expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   await expect(page.getByRole("textbox", { name: inputName })).toHaveCount(0);
   await roles.getByRole("link", { name: "和大肥鱼聊天" }).click();
   const canonical = `/companions/dafeiyu/sessions/${id}`;
   await expect(page).toHaveURL(new RegExp(`${canonical}$`));
   await expect(page.getByRole("textbox", { name: inputName })).toBeEditable();
   await page.getByRole("link", { name: "返回 Home" }).click();
-  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "大肥鱼", level: 1 })).toBeVisible();
   await page.goto(`/sessions/${id}`);
   await expect(page).toHaveURL(new RegExp(`${canonical}$`));
   await expect(page.getByRole("heading", { name: /^大肥鱼/ })).toBeVisible();

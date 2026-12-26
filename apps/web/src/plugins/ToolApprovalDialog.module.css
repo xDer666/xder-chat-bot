@@ -1,43 +1,49 @@
 .body {
-  padding-top: 0.25rem;
+  padding-top: var(--chat-space-1);
+  padding-bottom: max(var(--chat-space-5), env(safe-area-inset-bottom, 0px));
 }
 .stack {
   display: grid;
-  gap: 0.85rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--chat-space-4);
+  color: var(--chat-text);
+  font-size: var(--chat-font-base);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.warning {
+  margin: 0;
+  padding: var(--chat-space-3);
+  background: var(--chat-warning-soft);
+  color: var(--chat-warning);
+  border-radius: var(--chat-radius-sm);
+}
+.label,
+.meta,
+.more {
+  margin: 0;
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-sm);
 }
 .label {
   display: block;
-  color: var(--chat-muted);
-  font-size: 0.76rem;
-  margin-bottom: 0.3rem;
+  margin-bottom: var(--chat-space-1);
 }
-.cwd {
+.cwd,
+.command {
   display: block;
-  padding: 0.5rem 0.6rem;
-  border-radius: 0.5rem;
-  background: var(--chat-hover-bg);
-  font-size: 0.78rem;
+  font-family: var(--chat-mono);
+  font-size: var(--chat-font-sm);
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .command {
   margin: 0;
-  padding: 0.75rem;
-  border-radius: 0.65rem;
-  background: var(--chat-bg);
-  border: 1px solid var(--chat-line);
-  font-size: 0.82rem;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 13rem;
-  overflow: auto;
+  padding: var(--chat-space-3);
+  border: 1px solid var(--chat-divider);
+  border-radius: var(--chat-radius-sm);
+  background: var(--chat-chrome);
 }
-.expiry {
-  color: var(--chat-muted);
-  font-size: 0.74rem;
-}
-.more {
-  margin: 0;
-  color: var(--chat-muted);
-  font-size: 0.78rem;
+.actions button {
+  min-height: var(--chat-target);
 }

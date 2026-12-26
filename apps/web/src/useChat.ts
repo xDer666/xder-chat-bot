@@ -12,7 +12,7 @@ import { chatApi, streamGeneration } from "./chatApi";
 import { sessionHref } from "./companionRoutes";
 import { nextReplyGapMs, waitForReplyGap } from "./replyPacing";
 
-const sessionsKey = ["sessions"] as const;
+export const sessionsKey = ["sessions"] as const;
 const sessionKey = (id: string | null) => ["session", id] as const;
 
 /**

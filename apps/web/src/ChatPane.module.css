@@ -1,6 +1,7 @@
 .pane {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
@@ -8,7 +9,6 @@
 }
 
 .scrollport {
-  /* 定位它，让它在绘制顺序上压过 .backdrop（两者都是 z-index: auto）。 */
   position: relative;
   min-width: 0;
   min-height: 0;
@@ -16,16 +16,14 @@
   overscroll-behavior: contain;
   scrollbar-width: thin;
   overflow-anchor: none;
-  background: var(--chat-bg);
+  scroll-padding-block: var(--chat-space-4) calc(var(--chat-target) + var(--chat-space-6));
 }
 
 .scrollport:focus-visible {
   outline-offset: -2px;
 }
 
-/* ---- 窄屏背景态：立绘水印 + 消息区顶部渐隐 ---- */
-
-/* 立绘水印层：绝对定位、不设 z-index，靠 DOM 顺序待在 .scrollport 下面。 */
+/* 水印在滚动区下方，正常绘制；只有已经滚过的消息才在上沿渐隐。 */
 .backdrop {
   position: absolute;
   inset: 0;
@@ -33,161 +31,79 @@
   pointer-events: none;
 }
 
-/*
- * 顶部渐隐只遮消息内容（不是给背景加遮罩）：落点由 --chat-top-fade 控制，
- * 0% = 不渐隐，12% = 顶部 12% 完全透明，露出后面的立绘。
- * 用 @property 注册这个自定义属性，transition 才能对它做平滑插值。
- */
 @property --chat-top-fade {
   syntax: "<percentage>";
   inherits: false;
   initial-value: 0%;
 }
 
-.scrollport[data-backdrop] {
-  /* 背景透明，露出 .backdrop 里的立绘。 */
-  background: transparent;
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    rgb(0 0 0 / 0) 0%,
-    rgb(0 0 0) var(--chat-top-fade, 0%)
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    rgb(0 0 0 / 0) 0%,
-    rgb(0 0 0) var(--chat-top-fade, 0%)
-  );
-}
-
-/* 恢复渐隐：约 300ms 平滑过渡。 */
-.scrollport[data-top-fade="on"] {
-  --chat-top-fade: var(--chat-top-fade-extent, 12%);
-  transition-property: --chat-top-fade;
-  transition-duration: 300ms;
-  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-/* 取消渐隐：不设过渡，离开底部的瞬间内容就恢复完全不透明。 */
-.scrollport[data-top-fade="off"] {
-  --chat-top-fade: 0%;
-  transition: none;
-}
-
-/* 减少动效：渐隐照样切换，只是不做过渡动画。 */
-@media (prefers-reduced-motion: reduce) {
-  .scrollport[data-top-fade="on"] {
-    transition: none;
-  }
+.scrollport[data-top-fade="on"]:not(:focus-visible, :has(:focus-visible)) {
+  --chat-top-fade: var(--chat-top-fade-extent);
+  --message-mask: linear-gradient(to bottom, transparent, currentColor var(--chat-top-fade));
+  -webkit-mask-image: var(--message-mask);
+  mask-image: var(--message-mask);
+  transition: --chat-top-fade var(--chat-motion);
 }
 
 .transcript,
 .emptyPane {
-  width: min(100%, calc(var(--chat-content-width) + 2 * var(--chat-gutter)));
-  margin-inline: auto;
-  padding: 1rem var(--chat-gutter) 1.25rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
-}
-
-.transcript,
-.emptyPane {
-  min-height: 100%;
   align-content: start;
+  gap: var(--chat-space-4);
+  min-height: 100%;
+  padding: var(--chat-space-4) var(--chat-rail-right) var(--chat-space-5)
+    var(--chat-rail-left);
 }
 
-.welcome {
-  display: flex;
-  justify-content: flex-start;
-}
-
-.welcomeRow {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.625rem;
-  min-width: 0;
-  max-width: min(78%, 36rem);
-}
-
-.welcomeAvatar {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--chat-avatar-size);
-  height: var(--chat-avatar-size);
-  overflow: hidden;
-  border-radius: var(--chat-avatar-radius);
-  background: var(--chat-avatar-bg);
-}
-
-.welcomeMascot {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.welcomeBubbles {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.375rem;
-  min-width: 0;
-}
-
-.welcomeBubble {
-  position: relative;
-  width: fit-content;
-  max-width: 100%;
+.welcome p {
   margin: 0;
-  padding: 0.55rem 0.75rem;
-  border-radius: 0.5rem;
-  background: var(--chat-surface);
-  color: var(--chat-text);
-  font-size: var(--chat-font-md);
-  line-height: 1.55;
-  overflow-wrap: anywhere;
 }
 
-.welcomeBubble:first-child::before {
-  position: absolute;
-  inset-block-start: 0.9rem;
-  inset-inline-start: -0.22rem;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 2px;
-  background: var(--chat-surface);
-  rotate: 45deg;
-  content: "";
+.welcome p + p {
+  margin-top: var(--chat-space-1);
 }
 
 .timestamp {
   justify-self: center;
-  padding: 0.25rem 0;
-  color: var(--chat-muted);
+  color: var(--chat-secondary);
   font-size: var(--chat-font-xs);
   font-variant-numeric: tabular-nums;
   line-height: 1.5;
 }
 
-.message {
+.message,
+.callClipRow {
   --bubble-fill: var(--chat-surface);
+  --bubble-ink: var(--chat-text);
+  --bubble-error: var(--chat-error);
   display: flex;
   align-items: flex-start;
-  gap: 0.625rem;
-  justify-self: start;
   min-width: 0;
-  max-width: min(78%, 36rem);
+}
+
+.message[data-side="user"],
+.callClipRow[data-side="user"] {
+  --bubble-fill: var(--chat-outgoing);
+  --bubble-ink: var(--chat-outgoing-ink);
+  /* 深色模式的浅红色在绿色气泡上对比不足，改用气泡墨色加粗提示。 */
+  --bubble-error: var(--chat-outgoing-ink);
+}
+
+.message {
+  --speaker-height: calc(var(--chat-font-sm) * 1.5);
+  justify-self: start;
+  gap: var(--chat-space-3);
+  max-width: min(36rem, 100% - var(--chat-avatar-size) - var(--chat-space-3));
 }
 
 .message[data-side="user"] {
-  --bubble-fill: var(--chat-outgoing);
   flex-direction: row-reverse;
   justify-self: end;
 }
-/* Keep the avatar level with the bubble while the speaker caption sits above it. */
+
 .message[data-speaker] .avatar {
-  margin-top: calc(var(--chat-font-xs) * 1.35 + 0.25rem);
+  margin-top: calc(var(--speaker-height) + var(--chat-space-1));
 }
 
 .avatar {
@@ -212,92 +128,100 @@
 .bubble {
   position: relative;
   min-width: 0;
-  padding: 0.55rem 0.75rem;
-  border-radius: 0.5rem;
+  max-width: 100%;
+  padding: var(--chat-space-2) var(--chat-space-3);
+  border-radius: var(--chat-radius-sm);
   background: var(--bubble-fill);
-  color: var(--chat-text);
+  color: var(--bubble-ink);
   overflow-wrap: anywhere;
   font-size: var(--chat-font-md);
-  line-height: 1.55;
+  line-height: 1.6;
 }
 
 .bubble::before {
   position: absolute;
-  inset-block-start: 0.9rem;
-  inset-inline-start: -0.22rem;
-  width: 0.5rem;
-  height: 0.5rem;
+  inset-block-start: var(--chat-space-4);
+  inset-inline-start: calc(-1 * var(--chat-space-1));
+  width: var(--chat-space-2);
+  height: var(--chat-space-2);
   border-radius: 2px;
   background: var(--bubble-fill);
   rotate: 45deg;
   content: "";
 }
 
-.message[data-side="user"] .bubble::before {
-  inset-inline: auto -0.22rem;
-}
-
-.message[data-side="user"] .bubble {
-  color: var(--chat-outgoing-ink);
+[data-side="user"] .bubble::before {
+  inset-inline: auto calc(-1 * var(--chat-space-1));
 }
 
 .userText {
   white-space: pre-wrap;
 }
 
-.messageStatus {
+.messageStatus,
+.voiceStatus {
   display: block;
-  color: var(--chat-muted);
-  font-size: var(--chat-font-xs);
+  font-size: var(--chat-font-sm);
+  line-height: 1.55;
+}
+
+.messageStatus,
+.mediaPlaceholder {
+  color: var(--chat-secondary);
 }
 
 .markdown + .messageStatus {
-  margin-top: 0.375rem;
+  margin-top: var(--chat-space-2);
 }
 
-.messageStatus[data-error] {
-  color: var(--chat-error);
+.messageStatus[data-error],
+.voiceStatus[data-error] {
+  color: var(--bubble-error);
+  font-weight: 600;
 }
 
-.markdown > :first-child {
-  margin-top: 0;
-}
-.markdown > :last-child {
-  margin-bottom: 0;
-}
 .markdown :is(h1, h2, h3, h4, h5, h6) {
-  margin: 1.25rem 0 0.5rem;
+  margin: var(--chat-space-5) 0 var(--chat-space-2);
   font-size: var(--chat-font-md);
   line-height: 1.35;
 }
+
 .markdown :is(h1, h2) {
-  font-size: var(--chat-font-lg);
+  font-size: var(--chat-font-title);
 }
-.markdown :is(p, ul, ol, blockquote, pre) {
-  margin-block: 0.75rem;
+
+.markdown :is(p, ul, ol, blockquote, pre),
+.tableScroll {
+  margin-block: var(--chat-space-3);
 }
+
 .markdown :is(ul, ol) {
-  padding-inline-start: 1.5rem;
+  padding-inline-start: var(--chat-space-6);
 }
+
 .markdown blockquote {
   margin-inline: 0;
-  padding-inline-start: 0.75rem;
-  border-inline-start: 3px solid var(--chat-line);
+  padding-inline-start: var(--chat-space-3);
+  border-inline-start: 3px solid var(--chat-line-strong);
   color: var(--chat-secondary);
 }
+
 .markdown a {
-  color: var(--chat-accent);
+  color: inherit;
   text-decoration: underline;
-  text-underline-offset: 0.15em;
+  text-underline-offset: 0.2em;
 }
+
 .markdown code {
-  padding: 0.08em 0.3em;
-  border-radius: 0.25rem;
+  padding-inline: var(--chat-space-1);
+  border-radius: var(--chat-space-1);
   background: var(--chat-raised);
-  color: var(--chat-secondary);
+  color: var(--chat-text);
   font-family: var(--chat-mono);
-  font-size: 0.9em;
+  font-size: var(--chat-font-base);
 }
+
+/* 保持代码缩进与表格列宽；滚动只发生在对应内容内。 */
 .markdown pre,
 .tableScroll {
   max-width: 100%;
@@ -305,408 +229,383 @@
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
 }
+
 .markdown pre {
-  padding: 0.875rem;
-  border: 1px solid var(--chat-line);
+  padding: var(--chat-space-3);
   border-radius: var(--chat-radius-sm);
   background: var(--chat-raised);
+  tab-size: 4;
 }
+
 .markdown pre code {
   padding: 0;
-  color: var(--chat-text);
   white-space: pre;
 }
+
 .markdown table {
   border-collapse: collapse;
   width: max-content;
   min-width: 100%;
   text-align: left;
 }
+
 .markdown :is(th, td) {
   min-width: 5rem;
   max-width: 20rem;
-  padding: 0.5rem;
+  padding: var(--chat-space-2);
   border: 1px solid var(--chat-line);
 }
+
 .markdown th {
   background: var(--chat-raised);
 }
+
 .markdown hr {
-  margin-block: 1.25rem;
+  margin-block: var(--chat-space-5);
   border: 0;
   border-top: 1px solid var(--chat-line);
 }
-.mediaPlaceholder {
-  color: var(--chat-muted);
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.bubbleColumn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--chat-space-1);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.voiceSpeaker {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-sm);
+  line-height: var(--speaker-height);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .voiceMessage {
   width: clamp(8.25rem, 34vw, 11rem);
   max-width: 100%;
 }
-/* Voice bubbles are a single compact line: shorter and less padded than text bubbles. */
+
 .voiceBubble {
-  padding-block: 0.4rem;
+  padding-block: var(--chat-space-1);
 }
+
 .voiceRow {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  min-height: 1.5rem;
+  gap: var(--chat-space-2);
 }
-.bubbleColumn {
-  display: flex;
-  flex: 0 1 auto;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.25rem;
-  min-width: 0;
-  max-width: 100%;
-}
-.bubbleColumn > .bubble {
-  max-width: 100%;
-}
-.voiceSpeaker {
-  padding-inline: 0.125rem;
-  color: var(--chat-muted);
-  font-size: var(--chat-font-xs);
-  line-height: 1.35;
-  white-space: nowrap;
-}
-.voiceLiveMark {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 1.9rem;
-  height: 1.9rem;
-  padding: 0;
-  border-radius: 50%;
-  background: var(--chat-accent);
-  animation: voiceLivePulse 1.1s ease-in-out infinite;
-}
-.voiceBars {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 2px;
-  width: 100%;
-  height: 1.1rem;
-}
-.voiceBars > span {
-  flex: 1 1 0;
-  min-width: 1.5px;
-  max-width: 2.5px;
-  min-height: 3px;
-  border-radius: 999px;
-  background: currentColor;
-  opacity: 0.45;
-  transform-origin: center;
-}
-.voiceBars[data-playing] > span {
-  opacity: 0.9;
-  animation: voiceWave 0.75s ease-in-out infinite alternate;
-}
-.voiceBars[data-playing] > span:nth-child(2n) { animation-delay: -0.25s; }
-.voiceBars[data-playing] > span:nth-child(3n) { animation-delay: -0.5s; }
-.voiceBars[data-quiet] > span { opacity: 0.28; }
+
 .voiceWave {
   --voice-progress: 0%;
   position: relative;
-  flex: 1 1 6rem;
-  min-width: 3.75rem;
-  height: 1.75rem;
-  margin-block: -0.15rem;
+  flex: 1;
+  min-width: 0;
+  height: var(--chat-space-8);
 }
-.voiceWave .voiceBars {
+
+.voiceBars {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  padding-block: 0.38rem;
-  box-sizing: border-box;
+  inset: var(--chat-space-2) 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
-.voiceWave .voiceBars[data-quiet] > span { opacity: 0.25; }
+
+.voiceBars > span {
+  width: clamp(1.5px, 2%, 2.5px);
+  min-height: 3px;
+  border-radius: var(--chat-radius-pill);
+  background: currentColor;
+}
+
+.voiceBars[data-quiet] > span {
+  opacity: 0.58;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .voiceBars[data-playing] > span {
+    animation: voiceWave 0.75s ease-in-out infinite alternate;
+  }
+
+  .voiceBars[data-playing] > span:nth-child(2n) {
+    animation-delay: -0.25s;
+  }
+
+  .voiceBars[data-playing] > span:nth-child(3n) {
+    animation-delay: -0.5s;
+  }
+}
+
+@keyframes voiceWave {
+  from {
+    transform: scaleY(0.42);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
 .voiceWaveFill {
   position: absolute;
   inset: 0;
-  overflow: hidden;
   pointer-events: none;
   clip-path: inset(0 calc(100% - var(--voice-progress)) 0 0);
 }
-.voiceWaveFill > .voiceBars > span { opacity: 0.92; }
-.voiceWave:focus-within {
-  outline: 2px solid var(--chat-accent);
+
+.voiceWave:has(:focus-visible) {
+  outline: 2px solid currentColor;
   outline-offset: 1px;
   border-radius: var(--chat-radius-sm);
 }
+
+/* 只扩大透明滑杆的纵向命中区，保持拖动坐标与波形进度完全重合。 */
 .voiceWaveSeek {
   position: absolute;
-  z-index: 1;
-  inset: 0;
+  inset-inline-start: 0;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
   width: 100%;
-  height: 100%;
+  height: var(--chat-target);
   margin: 0;
   padding: 0;
   opacity: 0;
   cursor: pointer;
   touch-action: pan-y;
 }
+
 .voiceDuration {
-  color: inherit;
   font-size: var(--chat-font-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
 .voiceStatus {
-  display: block;
-  margin-top: 0.25rem;
-  color: inherit;
-  font-size: var(--chat-font-xs);
-  opacity: 0.58;
-}
-.voiceStatus[data-error] { color: var(--chat-error); opacity: 1; }
-.message[data-live="true"] .bubble {
-  min-width: 8rem;
-}
-@keyframes voiceWave {
-  from { transform: scaleY(0.42); }
-  to { transform: scaleY(1); }
-}
-@keyframes voiceLivePulse {
-  0%, 100% { opacity: 0.45; transform: scale(0.8); }
-  50% { opacity: 1; transform: scale(1); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .voiceBars[data-playing] > span, .voiceLiveMark { animation: none; }
-  .voiceBars[data-playing] > span { opacity: 0.75; }
-  .voiceLiveMark { opacity: 0.8; }
+  padding-bottom: var(--chat-space-1);
 }
 
-/* A dial attempt is one compact, centered bubble in the chat timeline. */
+/* 通话记录与详情共用消息的左右关系和语音条，列表只显示实际录音。 */
 .callRecord {
   display: flex;
   justify-content: center;
   min-width: 0;
 }
+
 .callBubble {
   display: inline-flex;
   align-items: center;
-  gap: 0.6rem;
-  max-width: min(100%, 22rem);
-  padding: 0.5rem 0.8rem 0.5rem 0.55rem;
-  border: 1px solid var(--chat-line);
-  border-radius: var(--chat-radius-pill);
+  gap: var(--chat-space-2);
+  max-width: 100%;
+  min-height: var(--chat-target);
+  padding: var(--chat-space-2) var(--chat-space-3);
+  border: 0;
+  border-radius: var(--chat-radius-sm);
   background: var(--chat-surface);
   color: var(--chat-text);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition:
-    background var(--chat-motion),
-    border-color var(--chat-motion),
-    transform 100ms ease;
-}
-.callBubble:hover {
-  border-color: var(--chat-line-strong);
-  background: var(--chat-hover-bg);
-}
-.callBubble:active {
-  transform: scale(0.985);
-}
-.callBubble:focus-visible {
-  outline: 2px solid var(--chat-accent);
-  outline-offset: 2px;
-}
-.callIcon {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 50%;
-  background: var(--chat-raised);
-  color: var(--chat-secondary);
-}
-.callRecord[data-status="ringing"] .callIcon,
-.callRecord[data-status="active"] .callIcon {
-  background: var(--chat-accent-soft);
-  color: var(--chat-accent);
-}
-.callCopy {
-  display: flex;
-  flex-direction: column;
-  gap: 0.08rem;
-  min-width: 0;
-}
-.callTitle {
-  font-size: var(--chat-font-md);
-  font-weight: 600;
-  line-height: 1.3;
-}
-.callMeta {
-  color: var(--chat-muted);
-  font-size: var(--chat-font-xs);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.35;
-  white-space: nowrap;
-}
-.callChevron {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  margin-inline-start: 0.05rem;
-  color: var(--chat-muted);
+  transition: background var(--chat-motion);
 }
 
-/* Detail layer: only real playable clips are listed, in chronological order. */
-.callDetailModal {
-  border: 1px solid var(--chat-line);
-  background: var(--chat-bg);
-  color: var(--chat-text);
+.callBubble:hover {
+  background: var(--chat-chrome);
 }
-.callDetailHeader {
-  border-bottom: 1px solid var(--chat-hairline);
-  background: var(--chat-bg);
-  color: var(--chat-text);
-}
-.callDetailTitle {
-  color: var(--chat-text);
-  font-size: var(--chat-font-lg);
-  font-weight: 700;
-}
-.callDetailBody {
-  background: var(--chat-bg);
-  color: var(--chat-text);
-}
-.callDetailSummary {
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-  padding: 0.7rem 0.8rem;
-  border: 1px solid var(--chat-line);
-  border-radius: 0.75rem;
-  background: var(--chat-surface);
-}
+
+.callIcon,
+.callChevron,
 .callDetailIcon {
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  border-radius: 50%;
-  background: var(--chat-accent-soft);
-  color: var(--chat-accent);
+  color: var(--chat-secondary);
 }
-.callDetailCopy {
+
+.callCopy {
   display: flex;
-  flex-direction: column;
-  gap: 0.12rem;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--chat-space-2);
   min-width: 0;
-  font-size: var(--chat-font-sm);
 }
+
+.callTitle {
+  font-size: var(--chat-font-base);
+  font-weight: 500;
+}
+
+.callMeta,
+.callDetailCopy span {
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.callDetailModal {
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--chat-radius-lg);
+  background: var(--chat-bg);
+  color: var(--chat-text);
+}
+
+.callDetailHeader {
+  border-bottom: 1px solid var(--chat-hairline);
+  background: var(--chat-chrome);
+}
+
+.callDetailTitle {
+  font-size: var(--chat-font-title);
+  font-weight: 600;
+}
+
+.callDetailBody {
+  padding: var(--chat-space-4);
+  background: var(--chat-bg);
+}
+
+.callDetailSummary {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-space-3);
+  padding-bottom: var(--chat-space-3);
+  border-bottom: 1px solid var(--chat-line);
+}
+
+.callDetailCopy {
+  display: grid;
+  gap: var(--chat-space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .callDetailCopy strong {
   font-size: var(--chat-font-md);
   font-weight: 600;
 }
-.callDetailCopy span {
-  color: var(--chat-muted);
-  font-size: var(--chat-font-xs);
-  font-variant-numeric: tabular-nums;
-}
+
 .callClipList {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
-  max-height: min(55vh, 28rem);
-  margin-top: 0.9rem;
-  padding: 0.15rem 0.05rem 0.25rem;
+  gap: var(--chat-space-4);
+  max-height: min(55dvh, 28rem);
+  padding: var(--chat-space-4) var(--chat-space-2) var(--chat-space-1);
   overflow-y: auto;
   scrollbar-width: thin;
   overscroll-behavior: contain;
 }
+
 .callClipRow {
-  display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 0.25rem;
-  min-width: 0;
+  gap: var(--chat-space-1);
 }
+
 .callClipRow[data-side="user"] {
   align-items: flex-end;
 }
+
 .callClipMeta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem;
-  padding-inline: 0.125rem;
+  gap: var(--chat-space-2);
+  max-width: 100%;
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.callClipMeta time {
   color: var(--chat-muted);
   font-size: var(--chat-font-xs);
-  line-height: 1.35;
-}
-.callClipMeta time {
   font-variant-numeric: tabular-nums;
-  opacity: 0.8;
 }
+
 .callClipTag {
-  padding: 0.05rem 0.38rem;
-  border-radius: 999px;
-  background: var(--chat-raised);
-  color: var(--chat-secondary);
-  font-size: 0.68rem;
+  padding-inline: var(--chat-space-1);
+  border-radius: var(--chat-space-1);
+  background: var(--chat-surface);
+  font-size: var(--chat-font-xs);
 }
+
 .callClipBubble {
-  --bubble-fill: var(--chat-surface);
-  max-width: 100%;
-  padding-block: 0.4rem;
+  flex: none;
 }
-.callClipRow[data-side="user"] .callClipBubble {
-  --bubble-fill: var(--chat-outgoing);
-  color: var(--chat-outgoing-ink);
-}
-.callClipRow[data-side="user"] .callClipBubble::before {
-  inset-inline: auto -0.22rem;
-}
+
 .callDetailEmpty {
-  margin: 1rem 0 0.25rem;
-  color: var(--chat-muted);
+  margin: var(--chat-space-4) 0;
+  color: var(--chat-secondary);
   font-size: var(--chat-font-sm);
   line-height: 1.6;
   text-align: center;
 }
-@media (prefers-reduced-motion: reduce) {
-  .callBubble { transition: none; }
+
+@media (max-width: 47rem), (max-height: 32rem) and (pointer: coarse) {
+  .callClipList {
+    max-height: none;
+    overflow: visible;
+  }
 }
 
 .loading {
   display: grid;
-  align-self: start;
-  gap: 1rem;
+  gap: var(--chat-space-4);
 }
+
 .loadError {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--chat-space-2);
   color: var(--chat-error);
 }
+
 .loadError h2 {
-  margin: 0.5rem 0 0;
-  font-size: var(--chat-font-lg);
+  margin: 0;
+  font-size: var(--chat-font-title);
+  font-weight: 600;
 }
+
 .loadError p {
-  margin: 0.375rem 0 0.875rem;
+  margin: 0 0 var(--chat-space-1);
   color: var(--chat-secondary);
+  font-size: var(--chat-font-base);
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
+
+.loadError button,
+.jump {
+  min-height: var(--chat-target);
+  border-color: var(--chat-line);
+  border-radius: var(--chat-radius-sm);
+  background: var(--chat-surface);
+  color: var(--chat-text);
+  font-size: var(--chat-font-base);
+}
+
 .jump {
   position: absolute;
-  border-radius: var(--chat-radius-pill);
-  inset-block-end: 0.5rem;
+  inset-block-end: var(--chat-space-3);
   inset-inline-start: 50%;
-  transform: translateX(-50%);
-  background: var(--chat-surface);
-  color: var(--chat-secondary);
-  border-color: var(--chat-line);
+  translate: -50% 0;
   box-shadow: var(--chat-shadow-float);
 }
+
+.loadError button:hover,
 .jump:hover {
-  background: var(--chat-accent-soft);
-  color: var(--chat-accent);
+  background: var(--chat-chrome);
 }

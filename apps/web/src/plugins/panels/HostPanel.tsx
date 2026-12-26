@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { chatApi } from "../../chatApi";
 import { pluginApi } from "../api";
 import styles from "./HostPanel.module.css";
+import ui from "./Panel.module.css";
 
 /**
  * The catalog fields this panel reads. Declared structurally instead of
@@ -57,7 +58,7 @@ const HOST_TOOLS: readonly {
     title: "当前时间",
     args: "无参数",
     summary:
-      "角色被问到几点、日期、星期或时区时调用。返回运行 XDerChatBot 的后端电脑此刻的本地时间、UTC、日期、星期、时区名称与偏移、Unix 毫秒时间戳。",
+      "读取后端电脑的本地时间、UTC、日期、星期、时区与偏移、Unix 毫秒时间戳。",
     fields: [
       "localTime",
       "utcTime",
@@ -74,7 +75,7 @@ const HOST_TOOLS: readonly {
     title: "宿主机状态",
     args: "无参数",
     summary:
-      "角色被问到电脑负载、内存、系统版本、开机多久或服务运行状态时调用。每次调用都现场采样一次，不返回缓存的历史值。",
+      "现场采样后端电脑的负载、内存、系统版本、开机时长和服务状态，不使用历史缓存。",
     fields: [
       "observedAt",
       "hostname",
@@ -215,13 +216,6 @@ function stateLabel(entry: HostPanelEntry) {
   return entry.enabled ? "等待启用" : "已停用";
 }
 
-function stateColor(entry: HostPanelEntry): "green" | "red" | "yellow" | "gray" {
-  if (!entry.installed) return "gray";
-  if (entry.state === "active") return "green";
-  if (entry.state === "error") return "red";
-  return "yellow";
-}
-
 /** diagnostics is typed `unknown` on the catalog, so parse it defensively. */
 function readDiagnostics(entry: HostPanelEntry): HostDiagnostics | null {
   const raw = entry.diagnostics;
@@ -266,16 +260,12 @@ function SectionHeading({
   hint?: string;
 }) {
   return (
-    <div className={styles.sectionHead}>
-      <h3 className={styles.sectionTitle}>{title}</h3>
-      <Badge
-        size="xs"
-        variant="light"
-        color={kind === "live" ? "green" : "gray"}
-      >
+    <div className={ui.head}>
+      <h3>{title}</h3>
+      <span className={ui.note}>
         {kind === "live" ? "实时数据" : "说明文字"}
-      </Badge>
-      {hint ? <span className={styles.sectionHint}>{hint}</span> : null}
+        {hint && ` · ${hint}`}
+      </span>
     </div>
   );
 }
@@ -290,10 +280,10 @@ function Stat({
   detail?: string;
 }) {
   return (
-    <div className={styles.stat}>
-      <span className={styles.statLabel}>{label}</span>
-      <strong className={styles.statValue}>{value}</strong>
-      {detail ? <small className={styles.statDetail}>{detail}</small> : null}
+    <div className={ui.stat}>
+      <span>{label}</span>
+      <strong>{value}</strong>
+      {detail ? <small>{detail}</small> : null}
     </div>
   );
 }
@@ -353,36 +343,11 @@ export function HostPanel({ characterId, entry }: HostPanelProps) {
       ? "error"
       : "ready";
   return (
-    <div className={styles.panel}>
-      {/* The detail page already shows the name, description, official badge
-          and start error, so the panel repeats none of them. */}
-      <div className={styles.head}>
-        <p className={styles.headMeta}>
-          插件 id {plugin.id} · v{plugin.version}
-          {plugin.kind ? ` · ${plugin.kind}` : ""}
-          {plugin.official ? " · 官方" : ""}
-          {plugin.installed ? "" : " · 未安装到当前人物"}
-        </p>
-        <Badge size="sm" variant="light" color={stateColor(plugin)}>
-          {stateLabel(plugin)}
-        </Badge>
-      </div>
-
-      <p className={styles.legend}>
-        <Badge size="xs" variant="light" color="green">
-          实时数据
-        </Badge>
-        是后端接口此刻返回的真实值；
-        <Badge size="xs" variant="light" color="gray">
-          说明文字
-        </Badge>
-        是这个插件的固定行为介绍，不随运行变化。
-      </p>
-
-      <section className={styles.hero} aria-label="浏览器设备的当前时间">
+    <div className={ui.panel}>
+      <section className={`${ui.section} ${styles.hero}`} aria-label="浏览器设备的当前时间">
         <div className={styles.clockBlock}>
           <span className={styles.clockLabel}>
-            浏览器设备本地时间 · 每秒跳动
+            浏览器设备本地时间
           </span>
           <time className={styles.clock} dateTime={instant.toISOString()}>
             {formatClock(instant)}
@@ -409,16 +374,20 @@ export function HostPanel({ characterId, entry }: HostPanelProps) {
             <dd>浏览器 · {formats.device}</dd>
           </div>
         </dl>
+        <p className={ui.note}>
+          这里显示浏览器所在设备的时间。角色调用 host_get_time 时读取后端电脑的时钟，两者可能有时差。
+        </p>
       </section>
 
-      <Alert color="blue" title="这是浏览器设备的时钟，不是后端电脑的时钟">
-        角色调用 host_get_time 时读到的是运行 XDerChatBot 的后端电脑时间；这个面板读的是你当前浏览器的设备时间。手机远程访问时两者可能相差几分钟甚至跨时区。面板不会拿浏览器时间冒充后端时间。
-      </Alert>
-
-      <section className={styles.section}>
+      <section className={ui.section}>
         <SectionHeading title="插件实时指标" kind="live" />
+        <p className={ui.note}>
+          {plugin.id} · v{plugin.version} · {stateLabel(plugin)}
+          {plugin.kind ? ` · ${plugin.kind}` : ""}
+          {plugin.official ? " · 官方" : ""}
+        </p>
         {plugin.installed ? (
-          <div className={styles.statGrid}>
+          <div className={ui.stats}>
             <Stat
               label="运行状态"
               value={active ? "运行中" : "未运行"}
@@ -466,10 +435,10 @@ export function HostPanel({ characterId, entry }: HostPanelProps) {
           </div>
         ) : (
           <Alert color="gray">
-            这个插件还没有安装到当前人物，因此没有运行实例和诊断数据。下面两块是插件本身的能力说明。
+            未安装到当前人物，暂无运行实例和诊断数据。
           </Alert>
         )}
-        <div className={styles.sectionFoot}>
+        <div className={`${ui.inline} ${ui.note}`}>
           <Button
             size="xs"
             variant="default"
@@ -485,10 +454,10 @@ export function HostPanel({ characterId, entry }: HostPanelProps) {
               : " —"}
           </span>
         </div>
-        <p className={styles.source}>
+        <p className={ui.note}>
           来源{" "}
           <code>GET /api/v1/characters/{characterId}/plugins</code>
-          {" "}里 id 为 {plugin.id} 的那条：state 与 diagnostics 都是后端实时值。
+          {" "}· {plugin.id} · state / diagnostics
         </p>
         {catalog.isError ? (
           <Alert color="red" title="诊断数据刷新失败">
@@ -498,13 +467,13 @@ export function HostPanel({ characterId, entry }: HostPanelProps) {
         ) : null}
       </section>
 
-      <section className={styles.section}>
+      <section className={ui.section}>
         <SectionHeading
           title="后端连通性"
           kind="live"
           hint="每 10 秒探测一次"
         />
-        <div className={styles.rows}>
+        <div className={ui.rows}>
           <div>
             <span>探测接口</span>
             <strong>
@@ -551,78 +520,76 @@ export function HostPanel({ characterId, entry }: HostPanelProps) {
         {backend.isError ? (
           <Alert color="red" title="后端状态接口请求失败">
             {backend.error.message}
-            这是真实的探测结果：本地服务没有响应。
+            本地服务没有响应。
           </Alert>
         ) : null}
-        <p className={styles.source}>
-          这个接口只返回后端当前的模型模式（{"{ mode }"}），是宿主层面唯一的通用读接口；后端程序版本、后端进程运行时长和宿主机平台都需要新的接口，目前没有。
+        <p className={ui.note}>
+          接口只返回模型模式，不包含后端版本、运行时长或宿主平台。
         </p>
       </section>
 
-      <section className={styles.section}>
+      <section className={ui.section}>
         <SectionHeading title="这个插件向模型提供了什么" kind="doc" />
-        <p className={styles.source}>
-          两个工具由插件在后端注册，只在角色的回合里按需调用；这个面板不能替角色触发工具，也不会把调用结果写进聊天。
+        <p className={ui.note}>
+          两个只读工具仅供角色按需调用，本面板不会触发工具或写入聊天。
         </p>
         {HOST_TOOLS.map((tool) => (
           <article key={tool.name} className={styles.tool}>
-            <header className={styles.toolHead}>
+            <header className={ui.inline}>
               <code className={styles.toolName}>{tool.name}</code>
               <strong>{tool.title}</strong>
-              <Badge size="xs" variant="light" color="gray">
+              <Badge size="sm" variant="light" color="gray">
                 {tool.args}
               </Badge>
             </header>
-            <p className={styles.toolSummary}>{tool.summary}</p>
-            <div className={styles.fieldList}>
-              <span>返回字段</span>
-              <div>
+            <p className={ui.note}>{tool.summary}</p>
+            <details className={ui.details}>
+              <summary>返回字段 · {tool.fields.length} 组</summary>
+              <div className={styles.fieldList}>
                 {tool.fields.map((field) => (
                   <code key={field}>{field}</code>
                 ))}
               </div>
-            </div>
+            </details>
           </article>
         ))}
       </section>
 
-      <section className={styles.section}>
+      <section className={ui.section}>
         <SectionHeading title="哪些指标能看到、从哪来" kind="doc" />
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th scope="col">指标</th>
-                <th scope="col">角色调用工具时</th>
-                <th scope="col">这个面板</th>
+        <table className={styles.table}>
+          <thead>
+            <tr>
+              <th scope="col">指标</th>
+              <th scope="col">角色调用工具时</th>
+              <th scope="col">这个面板</th>
+            </tr>
+          </thead>
+          <tbody>
+            {METRIC_MATRIX.map((row) => (
+              <tr key={row.metric}>
+                <th scope="row">{row.metric}</th>
+                <td>{row.model}</td>
+                <td>
+                  {row.panel === "live" ? (
+                    <span className={styles.available}>可见（实时）</span>
+                  ) : (
+                    <span className={styles.unavailable}>
+                      该指标当前无接口
+                    </span>
+                  )}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {METRIC_MATRIX.map((row) => (
-                <tr key={row.metric}>
-                  <th scope="row">{row.metric}</th>
-                  <td>{row.model}</td>
-                  <td>
-                    {row.panel === "live" ? (
-                      <span className={styles.available}>可见（实时）</span>
-                    ) : (
-                      <span className={styles.unavailable}>
-                        该指标当前无接口
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className={styles.source}>
-          宿主 CPU、内存、平台这些读数只在 host_get_status 被调用时现场采样，采样完直接回给模型；插件不落库，也没有对应的 HTTP 接口，所以面板留空而不是编造数字。想看某台机器的实时负载，让角色在对话里查一次即可。
+            ))}
+          </tbody>
+        </table>
+        <p className={ui.note}>
+          CPU、内存与平台信息由 host_get_status 现场采样，只返回给模型，不落库，也没有 HTTP 接口。请在对话中让角色查询实时负载。
         </p>
       </section>
 
-      <p className={styles.footNote}>
-        边界：只读，不执行 shell，不读写文件，不读取环境变量、密钥、用户名或进程列表；只描述运行后端的这台电脑，不会访问浏览器或手机所在的设备。平台拿不到的字段插件会省略，面板同样显示「—」。
+      <p className={ui.note}>
+        仅查询后端电脑，不访问手机或浏览器设备。不执行 shell，不读写文件，不读取环境变量、密钥、用户名或进程列表。不可用字段显示「—」。
       </p>
     </div>
   );

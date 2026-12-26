@@ -25,7 +25,7 @@ const themes = {
 
 interface ChatMenuProps {
   onOpenHistory: () => void;
-  /** 插件运行时提供的菜单项（例如语音插件的「语音设置」）；空数组表示没有插件要挂菜单。 */
+  /** 插件运行时提供的操作；配置项只在对应插件面板出现。 */
   extensionItems?: readonly MenuExtensionItem[];
   onOpenPlugins?: () => void;
 }
@@ -42,13 +42,12 @@ export function ChatMenu({
     <Menu
       position="bottom-end"
       offset={8}
-      width={220}
-      shadow="md"
-      transitionProps={{ transition: "fade", duration: reduceMotion ? 0 : 140 }}
+      width={224}
+      transitionProps={{ transition: "fade", duration: reduceMotion ? 0 : 160 }}
     >
       <Menu.Target>
         <ActionIcon
-          size={40}
+          size="var(--chat-target)"
           variant="subtle"
           className={styles.control}
           aria-label="聊天菜单"
@@ -94,7 +93,7 @@ export function ChatMenu({
           {(Object.keys(themes) as MantineColorScheme[]).map((value) => (
             <Menu.RadioItem key={value} value={value} className={styles.item}>
               <span className={styles.itemContent}>
-                <Icon name={themes[value].icon} width="16" height="16" />
+                <Icon name={themes[value].icon} width="18" height="18" />
                 <span>{themes[value].label}</span>
               </span>
             </Menu.RadioItem>

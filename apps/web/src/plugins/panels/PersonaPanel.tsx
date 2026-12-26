@@ -14,6 +14,7 @@ import { apiPrefix } from "@xder/contracts";
 import { useEffect, useState } from "react";
 import { pluginApi, pluginCatalogKey } from "../api";
 import styles from "./PersonaPanel.module.css";
+import ui from "./Panel.module.css";
 
 /**
  * 迭代人格（iterative-persona）插件专属设置面板。
@@ -232,7 +233,7 @@ function Stat({
   tone?: "ok" | "warn";
 }) {
   return (
-    <div className={styles.stat}>
+    <div className={ui.stat}>
       <span>{label}</span>
       <strong data-tone={tone}>{value}</strong>
       <small>{hint}</small>
@@ -319,7 +320,7 @@ export function PersonaPanel({ characterId, entry }: PersonaPanelProps) {
             : "已关闭";
   const statusColor =
     statusLabel === "迭代中"
-      ? "green"
+      ? "gray"
       : statusLabel === "启动失败"
         ? "red"
         : statusLabel === "未安装" || statusLabel === "已停用"
@@ -338,15 +339,10 @@ export function PersonaPanel({ characterId, entry }: PersonaPanelProps) {
   const recent = persona ? [...persona.recent].reverse() : [];
 
   return (
-    <div className={styles.panel}>
-      <header className={styles.head}>
-        <div className={styles.headTitle}>
-          <h2>她写下的迭代人格</h2>
-          <p>
-            每轮对话都会作为系统提示携带。写什么、什么时候改，都由她自己决定；这里让你看见她当前写下的内容与改动痕迹。
-          </p>
-        </div>
-        <div className={styles.headBadges}>
+    <div className={ui.panel}>
+      <header className={ui.head}>
+        <h3>她写下的迭代人格</h3>
+        <div className={ui.inline}>
           <Badge variant="light" color={statusColor}>
             {statusLabel}
           </Badge>
@@ -368,26 +364,26 @@ export function PersonaPanel({ characterId, entry }: PersonaPanelProps) {
       )}
 
       {catalog.isPending && persona === null ? (
-        <div className={styles.skeletonWrap} role="status" aria-live="polite">
-          <p className={styles.note}>正在读取迭代人格…</p>
+        <div className={ui.stack} role="status" aria-live="polite">
+          <p className={ui.note}>正在读取迭代人格…</p>
           <Skeleton height={96} radius="md" />
           <Skeleton height={140} radius="md" />
         </div>
       ) : !installed ? (
         <Alert color="gray" title="这个插件还没有安装到当前人物">
-          安装后才会为当前人物创建她自己的迭代人格、配置与日志。安装与卸载在人物插件中心里操作，这里不替你做。
+          安装后会为当前人物单独创建迭代人格、配置与日志。
         </Alert>
       ) : !enabled ? (
-        <section className={styles.section}>
+        <section className={ui.section}>
           <Alert color="yellow" title="插件已停用">
-            停用后不再读取她的文档，也不再作为系统提示携带；已经写下的内容仍然保存在人物插件目录里。
+            停用后不再把人格带入对话，文档仍保存在人物插件目录。
           </Alert>
           {toggleEnabled.isError && (
             <Alert color="red" title="启用失败" role="alert">
               {toggleEnabled.error.message}
             </Alert>
           )}
-          <div className={styles.actions}>
+          <div className={ui.actions}>
             <Button
               size="sm"
               loading={toggleEnabled.isPending}
@@ -403,11 +399,11 @@ export function PersonaPanel({ characterId, entry }: PersonaPanelProps) {
         </Alert>
       ) : persona === null ? (
         <Alert color="yellow" title="还没读到她的迭代人格">
-          插件在运行，但没有上报人格数据。点「刷新」可以重试；一直这样的话，说明插件实例没有正常启动。
+          插件未上报人格数据，请刷新重试。
         </Alert>
       ) : (
         <>
-          <div className={styles.statGrid}>
+          <div className={ui.stats}>
             <Stat
               label="自迭代状态"
               value={iterating ? "迭代中" : "已关闭"}
@@ -426,7 +422,7 @@ export function PersonaPanel({ characterId, entry }: PersonaPanelProps) {
             <Stat
               label="人格字数"
               value={`${persona.chars} / ${persona.maxChars}`}
-              hint="上限由程序控制，超出会被拒绝而不是截断"
+              hint="超出上限会拒绝写入，不截断"
             />
             <Stat
               label="模型自我编辑"
@@ -442,7 +438,7 @@ export function PersonaPanel({ characterId, entry }: PersonaPanelProps) {
             />
           </div>
           <Progress
-            className={styles.meter}
+            color="var(--chat-secondary)"
             size="sm"
             radius="xl"
             value={clampPercent(persona.chars, persona.maxChars)}
@@ -464,13 +460,9 @@ export function PersonaPanel({ characterId, entry }: PersonaPanelProps) {
             </Alert>
           )}
 
-          <Alert color={iterating ? "blue" : "gray"} title="这是她自己写下的人格">
-            性格、情绪反应、习惯、底线与原则、偏好和相处方式，都由她自己决定记什么、改什么。这里不记录她的思考过程，也不代表她能获得新工具、新权限或覆盖更上层的安全约束。
-          </Alert>
-
-          <section className={styles.section}>
-            <div className={styles.sectionHead}>
-              <div className={styles.sectionText}>
+          <section className={ui.section}>
+            <div className={ui.head}>
+              <div className={ui.heading}>
                 <h3>当前迭代人格</h3>
                 <p>
                   {`v${persona.version} · ${persona.chars} / ${persona.maxChars} 字 · ${formatClock(persona.updatedAt)}`}
@@ -480,30 +472,30 @@ export function PersonaPanel({ characterId, entry }: PersonaPanelProps) {
             {persona.content ? (
               <pre className={styles.document}>{persona.content}</pre>
             ) : (
-              <p className={styles.empty}>
-                她还没有写下任何内容。写不写、什么时候写、写什么，都由她自己决定；等她调用编辑工具后，正文会出现在这里。
+              <p className={ui.note}>
+                她还没有写下内容，是否记录和何时修改由她决定。
               </p>
             )}
-            <p className={styles.note}>
-              面板只读展示；正文只由她自己调用 iterative_persona_edit 写入，这里没有替她改写的入口。
+            <p className={ui.note}>
+              仅她能通过 iterative_persona_edit 改写。人格不记录思考过程，也不能授予工具、扩展权限或覆盖安全约束。
             </p>
           </section>
 
-          <section className={styles.section}>
-            <div className={styles.sectionHead}>
-              <div className={styles.sectionText}>
+          <section className={ui.section}>
+            <div className={ui.head}>
+              <div className={ui.heading}>
                 <h3>迭代记录</h3>
                 <p>
-                  {`累计 ${persona.totalEdits} 次修改；记录只有时间、方式、字数与版本号，不含正文，也没有历史版本正文与回滚接口。`}
+                  {`累计修改 ${persona.totalEdits} 次。仅记录时间、方式、字数与版本，不保留历史正文，不支持回滚。`}
                 </p>
               </div>
             </div>
             {recent.length > 0 ? (
-              <ol className={styles.history} aria-label="迭代人格修改记录">
+              <ol className={`${ui.records} ${styles.history}`} aria-label="迭代人格修改记录">
                 {recent.map((record, index) => (
-                  <li key={`${record.version}-${record.at}-${index}`}>
+                  <li key={`${record.version}-${record.at}-${index}`} className={ui.inline}>
                     <time>{formatClock(record.at)}</time>
-                    <Badge size="xs" variant="light">
+                    <Badge size="sm" variant="light" color="gray">
                       {actionLabel(record.action)}
                     </Badge>
                     <span>{`v${record.version} · ${record.chars} 字`}</span>
@@ -511,42 +503,44 @@ export function PersonaPanel({ characterId, entry }: PersonaPanelProps) {
                 ))}
               </ol>
             ) : (
-              <p className={styles.empty}>她还没有修改过自己的迭代人格。</p>
+              <p className={ui.note}>她还没有修改过自己的迭代人格。</p>
             )}
           </section>
 
-          <section className={styles.section}>
-            <div className={styles.sectionHead}>
-              <div className={styles.sectionText}>
+          <section className={ui.section}>
+            <div className={ui.head}>
+              <div className={ui.heading}>
                 <h3>插件开关</h3>
                 <p>
-                  保存后插件会按新配置重新加载；她写下的文档保存在人物插件目录里，重新加载与停用都不会删除。
+                  保存后重新加载插件，既有文档不会被删除。
                 </p>
               </div>
-              <span className={styles.meta}>
+              <span className={ui.note}>
                 {dirty ? "有未保存修改" : "保存后立即生效"}
               </span>
             </div>
-            <div className={styles.switchList}>
+            <div className={ui.switches}>
               <Switch
+                labelPosition="left"
                 checked={current.enabled}
                 onChange={(event) =>
                   update({ enabled: event.currentTarget.checked })
                 }
                 label="启用迭代人格"
-                description="总开关。关闭后不再携带这份文档，也不提供编辑工具；文档本身会保留。"
+                description="关闭后保留文档，但不再带入对话，也不提供编辑工具。"
               />
               <Switch
                 checked={current.allowSelfEdit}
+                labelPosition="left"
                 onChange={(event) =>
                   update({ allowSelfEdit: event.currentTarget.checked })
                 }
                 label="允许模型自我编辑"
-                description="关闭后仍携带当前文档，但她不能再调用 iterative_persona_edit 改写，只能遵循现有内容。"
+                description="关闭后仍携带当前文档，但模型不能改写。"
               />
               <Select
                 label="日志级别"
-                description="只影响插件日志的详细程度，不影响她写下的内容。"
+                description="仅影响插件日志的详细程度。"
                 data={LOG_LEVELS}
                 value={current.logLevel}
                 allowDeselect={false}
@@ -558,7 +552,7 @@ export function PersonaPanel({ characterId, entry }: PersonaPanelProps) {
                 {saveConfig.error.message}
               </Alert>
             )}
-            <div className={styles.actions}>
+            <div className={ui.actions}>
               <Button
                 variant="default"
                 size="sm"
@@ -580,12 +574,12 @@ export function PersonaPanel({ characterId, entry }: PersonaPanelProps) {
         </>
       )}
 
-      <section className={styles.section}>
-        <div className={styles.sectionHead}>
-          <div className={styles.sectionText}>
+      <section className={ui.section}>
+        <div className={ui.head}>
+          <div className={ui.heading}>
             <h3>宿主提示词（不属于本插件）</h3>
             <p>
-              每轮对话还会先收到宿主的这两段提示。它们保存在人物数据里，属于宿主而不是插件，通常从聊天菜单的「系统提示词」维护。
+              与「基础对话」共用当前人物的提示词，独立于迭代人格。
             </p>
           </div>
           <Button size="xs" variant="default" onClick={() => setEditing(true)}>
@@ -600,7 +594,7 @@ export function PersonaPanel({ characterId, entry }: PersonaPanelProps) {
           </Alert>
         ) : prompts.data ? (
           <>
-            <details className={styles.details}>
+            <details className={ui.details}>
               <summary>
                 {`核心系统提示词 · ${runeCount(prompts.data.corePrompt)} / ${prompts.data.maxCoreChars} 字`}
                 {prompts.data.customized ? " · 已自定义" : " · 默认文案"}
@@ -609,7 +603,7 @@ export function PersonaPanel({ characterId, entry }: PersonaPanelProps) {
                 {prompts.data.corePrompt || "（已清空，这一层不会发送。）"}
               </pre>
             </details>
-            <details className={styles.details}>
+            <details className={ui.details}>
               <summary>
                 {`多条文字气泡的分条规则 · ${runeCount(prompts.data.bubblePrompt)} / ${prompts.data.maxBubbleChars} 字`}
               </summary>
@@ -617,8 +611,8 @@ export function PersonaPanel({ characterId, entry }: PersonaPanelProps) {
                 {prompts.data.bubblePrompt || "（已清空，这一段不会发送。）"}
               </pre>
             </details>
-            <p className={styles.note}>
-              实际拼装是：先发宿主的核心系统提示词，然后是记忆召回与上下文摘要（有就发），接着是更早的对话，最后在她这一轮消息之前插入一段系统指引——各个插件的提示段按自己的顺序拼在一起，迭代人格是其中顺序 60 的那一段，你改过的分条规则也在这一段里。拼装后的完整提示词没有查询接口，所以这里只能逐段看到内容。
+            <p className={ui.note}>
+              顺序：核心提示词、记忆与上下文摘要、历史对话、本轮系统指引。系统指引包含分条规则与按顺序排列的插件提示（迭代人格顺序为 60）。这里只能分段查看。
             </p>
           </>
         ) : null}
@@ -633,7 +627,7 @@ export function PersonaPanel({ characterId, entry }: PersonaPanelProps) {
   );
 }
 
-/** 宿主提示词编辑器：和聊天菜单里的「系统提示词」是同一份内容、同一个接口。 */
+/** 宿主提示词编辑器：与基础对话面板使用同一份内容、同一个接口。 */
 function HostPromptEditor({
   characterId,
   opened,
@@ -714,12 +708,12 @@ function HostPromptEditor({
       closeOnClickOutside={!dirty}
       closeOnEscape={!save.isPending}
     >
-      <div className={styles.editor}>
-        <p className={styles.hint}>
-          这里和聊天菜单的「系统提示词」改的是同一份内容。回复 JSON、语音朗读、工具与安全协议由程序自动附加，不在这里显示；只影响当前人物。
+      <div className={ui.panel}>
+        <p className={ui.note}>
+          仅对当前人物生效，与「基础对话」同步。回复 JSON、语音朗读、工具和安全协议自动附加。
         </p>
         {prompts.isPending ? (
-          <p className={styles.note}>正在读取系统提示词…</p>
+          <p className={ui.note}>正在读取系统提示词…</p>
         ) : prompts.isError ? (
           <Alert color="red" title="读取失败" role="alert">
             {prompts.error.message}
@@ -734,15 +728,15 @@ function HostPromptEditor({
           </Alert>
         ) : data ? (
           <>
-            <div className={styles.field}>
-              <div className={styles.fieldHead}>
+            <div className={ui.field}>
+              <div className={ui.head}>
                 <strong>核心系统提示词</strong>
-                <span className={styles.count} data-over={coreOver || undefined}>
+                <span className={ui.count} data-over={coreOver || undefined}>
                   {`${coreChars} / ${data.maxCoreChars}`}
                 </span>
               </div>
-              <p className={styles.hint}>
-                每轮最先发送。可以清空，清空后这一层不发送；她自己的迭代人格是另一段，不在这里。
+              <p className={ui.note}>
+                每轮最先发送，留空则跳过，不影响迭代人格。
               </p>
               <Textarea
                 aria-label="核心系统提示词"
@@ -753,22 +747,21 @@ function HostPromptEditor({
                   if (save.isError) save.reset();
                 }}
                 autosize
-                minRows={4}
-                maxRows={12}
+                minRows={3}
               />
             </div>
-            <div className={styles.field}>
-              <div className={styles.fieldHead}>
+            <div className={ui.field}>
+              <div className={ui.head}>
                 <strong>多条文字气泡的分条规则</strong>
                 <span
-                  className={styles.count}
+                  className={ui.count}
                   data-over={bubbleOver || undefined}
                 >
                   {`${bubbleChars} / ${data.maxBubbleChars}`}
                 </span>
               </div>
-              <p className={styles.hint}>
-                告诉模型什么时候用双竖线分成多条气泡。留空则不发送这段规则，程序仍然只识别顶层的 ||。
+              <p className={ui.note}>
+                说明何时用双竖线分条。留空则不发送，程序仍只识别顶层 || 或 ｜｜。
               </p>
               <Textarea
                 aria-label="多条文字气泡的分条规则"
@@ -779,8 +772,7 @@ function HostPromptEditor({
                   if (save.isError) save.reset();
                 }}
                 autosize
-                minRows={4}
-                maxRows={14}
+                minRows={3}
               />
             </div>
             {save.isError && (
@@ -789,16 +781,16 @@ function HostPromptEditor({
               </Alert>
             )}
             {status && (
-              <p className={styles.status} data-tone={status.tone} role="status">
+              <p className={ui.note} data-tone={status.tone} role="status">
                 {status.text}
               </p>
             )}
             {(coreOver || bubbleOver) && (
-              <p className={styles.status} data-tone="error" role="alert">
+              <p className={ui.note} data-tone="error" role="alert">
                 内容超过字数上限，请精简后再保存；不会截断也不会提交。
               </p>
             )}
-            <div className={styles.actions}>
+            <div className={ui.actions}>
               <Button
                 variant="default"
                 size="sm"
