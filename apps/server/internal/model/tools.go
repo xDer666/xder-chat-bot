@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -32,50 +31,25 @@ func (s *stream) StreamWithTools(ctx context.Context, messages []domain.ModelMes
 		err := s.Stream(ctx, messages, func(delta string) error { answer.WriteString(delta); return emit(delta) })
 		return domain.ToolStreamResult{Content: answer.String()}, err
 	}
-	return streamOpenAITools(ctx, s.config, messages, tools, emit, companionReasoningEffort, s.observer)
+	return streamOpenAITools(ctx, s.config, messages, tools, emit, companionReasoningEffort, s.usage, s.observer)
 }
 
-func streamOpenAITools(ctx context.Context, cfg config.ModelConfig, messages []domain.ModelMessage, tools []domain.ModelToolSpec, emit func(string) error, reasoning string, observer domain.ModelObserver) (domain.ToolStreamResult, error) {
-	attempt := 1
-	response, cancel, err := observedRequestWithTools(ctx, cfg, messages, reasoning, tools, attempt, observer)
+// streamOpenAITools runs one function-calling round. sink 收集这一轮的真实用量。
+func streamOpenAITools(ctx context.Context, cfg config.ModelConfig, messages []domain.ModelMessage, tools []domain.ModelToolSpec, emit func(string) error, reasoning string, sink *usageSink, observer domain.ModelObserver) (domain.ToolStreamResult, error) {
+	// 请求与降级都交给 openCompletionStream：带工具和不带工具的两条路径必须用同一份
+	// stream_options 和降级规则，否则「带工具那一轮的请求形状不一样」这类问题又得单
+	// 独排查一遍。
+	events, err := openCompletionStream(ctx, cfg, messages, tools, reasoning, sink, observer)
 	if err != nil {
 		return domain.ToolStreamResult{}, err
 	}
-	if !isSuccess(response.StatusCode) && reasoning != "" && (response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) {
-		if response.Body != nil {
-			_ = response.Body.Close()
-		}
-		if cancel != nil {
-			cancel()
-		}
-		attempt++
-		response, cancel, err = observedRequestWithTools(ctx, cfg, messages, "", tools, attempt, observer)
-		if err != nil {
-			return domain.ToolStreamResult{}, err
-		}
-	}
-	if cancel != nil {
-		defer cancel()
-	}
-	mediaType := mediaTypeOf(response)
-	if !isSuccess(response.StatusCode) || !responseHasBody(response) || mediaTypeValue(mediaType) != "text/event-stream" {
-		var excerpt string
-		if mediaTypeValue(mediaType) == "text/event-stream" {
-			if responseHasBody(response) {
-				_ = response.Body.Close()
-			}
-		} else {
-			excerpt = readResponseExcerpt(response, cancel)
-		}
-		return domain.ToolStreamResult{}, &ModelResponseError{Status: response.StatusCode, MediaType: mediaTypeValue(mediaType), BodyExcerpt: excerpt}
-	}
-	defer response.Body.Close()
+	defer events.Close()
 	pending := make(map[int]*domain.ModelToolCall)
 	var answer strings.Builder
-	err = readToolSSE(ctx, response.Body, func(delta string) error {
+	err = readToolSSEWithUsage(ctx, events, func(delta string) error {
 		answer.WriteString(delta)
 		return emit(delta)
-	}, pending)
+	}, pending, sink)
 	if err != nil {
 		return domain.ToolStreamResult{}, err
 	}
@@ -98,7 +72,15 @@ func streamOpenAITools(ctx context.Context, cfg config.ModelConfig, messages []d
 	return domain.ToolStreamResult{Content: answer.String(), ToolCalls: calls}, nil
 }
 
+// readToolSSE reads one tool SSE stream without collecting usage; the network
+// path uses readToolSSEWithUsage so tool rounds report real token counts too.
 func readToolSSE(ctx context.Context, body io.Reader, emit func(string) error, pending map[int]*domain.ModelToolCall) error {
+	return readToolSSEWithUsage(ctx, body, emit, pending, nil)
+}
+
+// readToolSSEWithUsage 与 readToolSSE 相同，只是把每一帧里的 usage 交给 sink：
+// 工具轮次的用量同样要记，否则一次带工具的生成只剩估算值。
+func readToolSSEWithUsage(ctx context.Context, body io.Reader, emit func(string) error, pending map[int]*domain.ModelToolCall, sink *usageSink) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -112,6 +94,15 @@ func readToolSSE(ctx context.Context, body io.Reader, emit func(string) error, p
 		}
 		if data == "[DONE]" {
 			return errSSEStreamDone
+		}
+		// 与文本路径同理：只带 usage 的收尾帧没有 choices，不能按 delta schema 校验。
+		if sink != nil {
+			if parsed, ok := parseUsageFrame(data); ok {
+				sink.add(parsed.Usage)
+				if parsed.OnlyUsage {
+					return nil
+				}
+			}
 		}
 		return emitToolSSEData(data, emit, pending)
 	})

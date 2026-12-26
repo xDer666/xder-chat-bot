@@ -37,7 +37,16 @@ var (
 )
 
 func (p *Plugin) hasActiveVoice() bool {
-	info, err := os.Stat(filepath.Join(p.paths.BreezeVoices, p.activeVoice+".breeze"))
+	p.mu.RLock()
+	paths, activeVoice := p.paths, p.activeVoice
+	p.mu.RUnlock()
+	return voiceFileExists(paths.BreezeVoices, activeVoice)
+}
+
+// voiceFileExists 报告某个音色文件是否存在。拆成纯函数，是为了让 voiceStatus 只取一次
+// 快照，不在持有插件锁的状态下再回头读 p 的字段。
+func voiceFileExists(voicesDir, voiceID string) bool {
+	info, err := os.Stat(filepath.Join(voicesDir, voiceID+".breeze"))
 	return err == nil && !info.IsDir()
 }
 
@@ -56,20 +65,28 @@ func (p *Plugin) cloneVoiceID() string {
 
 func (p *Plugin) voiceStatus() domain.VoiceStatus {
 	p.mu.RLock()
-	cfg := p.config
+	cfg, breeze, asr := p.config, p.breeze, p.asr
+	paths, activeVoice := p.paths, p.activeVoice
 	p.mu.RUnlock()
 	defaults := domain.VoiceDefaults{
 		Instruction: cfg.DefaultInstruction,
 		Seed:        cfg.Seed,
 	}
-	if p.hasActiveVoice() {
-		defaults.VoiceID = p.activeVoice
+	if voiceFileExists(paths.BreezeVoices, activeVoice) {
+		defaults.VoiceID = activeVoice
 	}
-	return domain.VoiceStatus{
-		Breeze:   p.breeze.Status(),
-		ASR:      p.asr.Status(),
-		Defaults: defaults,
+	status := domain.VoiceStatus{Defaults: defaults}
+	// Stop 会把 breeze/asr 置空，而正在返回的请求仍可能来读一次状态：这里回「未启动」，
+	// 而不是空指针崩溃。
+	if breeze != nil {
+		status.Breeze = breeze.Status()
+	} else {
+		status.Breeze = domain.VoiceServiceStatus{State: domain.VoiceStateStopped, Message: "语音插件未启动。"}
 	}
+	if asr != nil {
+		status.ASR = asr.Status()
+	}
+	return status
 }
 
 func (p *Plugin) handleVoicePrepare(writer responseRecorder) error {

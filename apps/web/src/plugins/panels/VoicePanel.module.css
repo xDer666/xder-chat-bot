@@ -165,6 +165,64 @@
   font-size: 0.74rem;
 }
 
+/* 本机语音偏好：控件本身用 Mantine 的字段，这里只负责分组与克隆区的排版。 */
+.prefs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.65rem;
+}
+/* 网格子项默认 min-width: auto，Select 里较长的选项会把列撑宽并在窄屏顶出横向滚动。 */
+.prefs > * {
+  min-width: 0;
+}
+/* 语气描述和下面的克隆区一样要横扫整行。 */
+.prefWide {
+  grid-column: 1 / -1;
+}
+
+.clone {
+  display: grid;
+  gap: 0.55rem;
+  border-top: 1px dashed var(--chat-line);
+  padding-top: 0.7rem;
+}
+.cloneTitle {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+.cloneFileRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.cloneFileName {
+  color: var(--chat-muted);
+  font-size: 0.74rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.cloneNotice {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.cloneNotice[data-tone="error"] {
+  color: var(--chat-error);
+}
+.cloneNotice[data-tone="success"] {
+  color: var(--chat-secondary);
+}
+/* 网格里的按钮默认会被拉满整行，这里让它保持自身宽度。 */
+.cloneActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
 .rows {
   display: grid;
   gap: 0.3rem;
@@ -222,6 +280,10 @@
 @media (max-width: 47rem) {
   .statGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* 375px 下再分两列就会挤成一条缝，偏好区直接单列。 */
+  .prefs {
+    grid-template-columns: minmax(0, 1fr);
   }
   .section {
     gap: 0.6rem;

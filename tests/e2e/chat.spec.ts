@@ -65,7 +65,10 @@ test("shows an opening bubble, then places messages on opposite sides", async ({
   await expect(
     page.getByRole("heading", { name: "对方正在输入", exact: true }),
   ).toBeVisible();
-  await expect(chat.getByTestId("assistant-message")).toHaveCount(0);
+  // 文字回复边收边显示：第一个 delta 到达就有助手气泡，状态先是 streaming，
+  // 整轮结束才转成 complete。
+  await expect(chat.getByTestId("assistant-message")).toHaveCount(1);
+  await expect(assistant).toHaveAttribute("data-status", "streaming");
   await expect(assistant).toHaveAttribute("data-status", "complete");
   await expect(page.getByRole("heading", { name: /^大肥鱼/ })).toBeVisible();
   await expect(assistant.getByTestId("whale-companion")).toBeVisible();
@@ -156,7 +159,9 @@ test("sends once, displays the reply and reloads saved history", async ({
   await expect(
     page.getByRole("heading", { name: "对方正在输入", exact: true }),
   ).toBeVisible();
-  await expect(answer).toHaveCount(0);
+  // 流式期间气泡已经可见（不是等整段结束才出现），结束后才转成终态。
+  await expect(answer).toHaveCount(1);
+  await expect(answer).toHaveAttribute("data-status", "streaming");
   await expect(answer).toHaveAttribute("data-status", "complete", {
     timeout: 20_000,
   });
@@ -197,7 +202,9 @@ test("stops an active response and shows an explicit failure on interrupted outp
   await expect(
     page.getByRole("heading", { name: "对方正在输入", exact: true }),
   ).toBeVisible();
-  await expect(page.getByTestId("assistant-message")).toHaveCount(0);
+  // 按停止之前用户看到的已经是边收边长的助手气泡（streaming），
+  // 停止后同一条消息落到 stopped。
+  await expect(answer).toHaveAttribute("data-status", "streaming");
   await stop.click();
   await expect(answer).toHaveAttribute("data-status", "stopped");
   await expect(page.getByRole("heading", { name: /^大肥鱼/ })).toBeVisible();

@@ -28,6 +28,7 @@ type stream struct {
 	config    config.ModelConfig
 	mockDelay time.Duration
 	observer  domain.ModelObserver
+	usage     *usageSink
 }
 
 var _ domain.ModelStream = (*stream)(nil)
@@ -39,7 +40,9 @@ func New(cfg config.ModelConfig, mockDelay time.Duration) domain.ModelStream {
 	if mockDelay <= 0 {
 		mockDelay = defaultMockDelay
 	}
-	return &stream{config: cfg, mockDelay: mockDelay}
+	// usage 从构造时就存在：Chat Completions 的请求体会因此带上
+	// stream_options.include_usage，用量按这一次生成统计。
+	return &stream{config: cfg, mockDelay: mockDelay, usage: &usageSink{}}
 }
 
 // Observe returns a copy of the stream that reports every upstream HTTP
@@ -47,6 +50,8 @@ func New(cfg config.ModelConfig, mockDelay time.Duration) domain.ModelStream {
 func (s *stream) Observe(observer domain.ModelObserver) domain.ModelStream {
 	clone := *s
 	clone.observer = observer
+	// 用量是按一次生成统计的：副本换一个空 sink，否则并发会话会互相串数字。
+	clone.usage = &usageSink{}
 	return &clone
 }
 
@@ -60,7 +65,7 @@ func (s *stream) Stream(ctx context.Context, messages []domain.ModelMessage, emi
 		emit = func(string) error { return nil }
 	}
 	if s.config.Mode == domain.ModelModeOpenAI {
-		return streamOpenAI(ctx, s.config, messages, emit, companionReasoningEffort, s.observer)
+		return streamOpenAI(ctx, s.config, messages, emit, companionReasoningEffort, s.usage, s.observer)
 	}
 	return streamMock(ctx, s.mockDelay, messages, emit)
 }
@@ -166,6 +171,8 @@ func Probe(ctx context.Context, cfg config.ModelConfig) error {
 		return nil
 	}
 	receivedText := false
+	// 探测不关心用量：sink 传 nil，请求体里就不会带 stream_options，老 provider
+	// 不会因为探测多问一个字段而失败。
 	err := streamOpenAI(
 		ctx,
 		cfg,
@@ -177,6 +184,7 @@ func Probe(ctx context.Context, cfg config.ModelConfig) error {
 			return nil
 		},
 		"",
+		nil,
 		nil,
 	)
 	if err != nil {

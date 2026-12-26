@@ -771,8 +771,14 @@ func TestBuildModelHistoryClipsMemory(t *testing.T) {
 	if len(built.Messages) != 4 {
 		t.Fatalf("messages = %d, want 4", len(built.Messages))
 	}
-	if built.Messages[0].Content != persona.CompanionPersona || built.Messages[1].Content != built.MemoryBlock || built.Messages[2].Content != persona.TextMessageGuidance || built.Messages[3].Content != "hi" {
+	// 顺序被故意定成「人格 → guidance → 记忆 → 当前用户消息」：记忆召回每轮都会变，
+	// 放在 system 的第 2 条会让 upstream 的 prompt 前缀缓存整段失效；guidance 仍必须
+	// 紧贴当前用户消息，所以记忆只能排在它前面、历史之后。
+	if built.Messages[0].Content != persona.CompanionPersona || built.Messages[1].Content != persona.TextMessageGuidance || built.Messages[2].Content != built.MemoryBlock || built.Messages[3].Content != "hi" {
 		t.Fatalf("messages = %#v", built.Messages)
+	}
+	if built.Messages[1].Content == built.MemoryBlock {
+		t.Fatal("memory block must not sit at index 1: it would break the upstream prompt prefix cache on every turn")
 	}
 	if built.Summary != nil {
 		t.Fatalf("unexpected summary: %+v", built.Summary)

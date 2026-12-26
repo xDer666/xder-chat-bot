@@ -55,14 +55,14 @@ func (a *activeGeneration) markFinalized() {
 // and closed; Prepare holds it for its whole duration so the single-active and
 // unique-generation-id checks are atomic across concurrent requests.
 type Generations struct {
-	store       domain.GenerationStore
-	audio       domain.VoiceAudioStorage
-	memory      domain.MemoryService
-	compactor   *contextwin.Compactor
-	speakers    domain.SpeakerDirectory
+	store          domain.GenerationStore
+	audio          domain.VoiceAudioStorage
+	memory         domain.MemoryService
+	compactor      *contextwin.Compactor
+	speakers       domain.SpeakerDirectory
 	promptSettings *promptsettings.Store
-	diagnostics *diagnostics.Diagnostics
-	extensions  atomic.Pointer[pluginResolverBox]
+	diagnostics    *diagnostics.Diagnostics
+	extensions     atomic.Pointer[pluginResolverBox]
 
 	mu     sync.Mutex
 	active map[string]*activeGeneration
@@ -401,7 +401,8 @@ type modelHistory struct {
 
 // buildModelHistory assembles the model input: companion persona, the clipped
 // memory block, the formatted context summary and the raw conversation after
-// the summary boundary. The per-turn JSON control guidance is placed right
+// the summary boundary. The per-turn message-type guidance (which names the
+// voice_send_message tool when voice bubbles are available) is placed right
 // before the current user message so it stays salient even in a long history.
 func (g *Generations) buildModelHistory(sessionID string, messageType domain.MessageType, memoryContext string, budget contextwin.Budget) (modelHistory, error) {
 	characterID := ""
@@ -485,14 +486,19 @@ func (g *Generations) buildModelHistoryWithRuntime(sessionID string, messageType
 		}
 		guidance = strings.TrimSpace(guidance)
 	}
+	// 记忆召回每轮都会变，所以它不能坐在 system 的第 2 条上：上游按 prompt 前缀
+	// 做缓存（同一份 30k prompt 命中缓存约 2.9s、完全未命中约 3.6s），一条每轮都
+	// 变的 system 消息紧跟人格块，会把后面所有内容的前缀缓存一起作废。这里先只算
+	// 出记忆文本、不 append，等固定的「人格 + 摘要 + 历史」拼好之后再插进去；顺序
+	// 仍保证召回内容紧贴当前问题，只是移位到 guidance 之前。
 	memoryBlock := ""
 	if memoryContext != "" {
 		clipped := contextwin.ClipToTokenBudget(memoryContext, budget.MemoryRecallTokens)
 		if clipped != "" && clipped != "…" {
 			memoryBlock = clipped
-			messages = append(messages, domain.ModelMessage{Role: "system", Content: clipped})
 		}
 	}
+	// 摘要块原地不动：它只在后台压缩时变化，不是每轮都会动的缓存杀手。
 	if summary != nil {
 		messages = append(messages, domain.ModelMessage{Role: "system", Content: contextwin.FormatContextSummary(*summary)})
 	}
@@ -506,14 +512,25 @@ func (g *Generations) buildModelHistoryWithRuntime(sessionID string, messageType
 	// text, compaction/memory use the content-only builder, and the UI never
 	// renders these prefixes.
 	conversation := histpkg.BuildConversationHistoryWithMetadata(recent, "\n", time.Local, speakers)
+	// appendMemoryBlock 只在历史之后追加召回内容：guidance 必须仍是紧贴当前用户
+	// 消息的那条 system 指令，所以记忆只能排在它前面；放在历史之后则是为了把每轮
+	// 都会变的内容挡在「稳定前缀」外面，让 upstream 的前缀缓存继续命中。
+	appendMemoryBlock := func() {
+		if memoryBlock != "" {
+			messages = append(messages, domain.ModelMessage{Role: "system", Content: memoryBlock})
+		}
+	}
 	if guidance == "" {
+		// 没有本轮指引时（例如插件没给提示、消息类型也不是文字消息/语音条），召回
+		// 内容仍是这一轮最新的 system 输入，接在对话之后即可。
 		messages = append(messages, conversation...)
+		appendMemoryBlock()
 		return modelHistory{Messages: messages, MemoryBlock: memoryBlock, Summary: summary}, nil
 	}
 	// Real upstream models drifted from formatting rules placed near the top of
-	// a long history. Put this turn's JSON control contract immediately before
-	// the current user message, after the recalled memory and older turns, so
-	// it is the newest system instruction and is followed by the actual prompt.
+	// a long history. Put this turn's guidance immediately before the current
+	// user message, after the recalled memory and older turns, so it is the
+	// newest system instruction and is followed by the actual prompt.
 	insertAt := len(conversation)
 	for index := len(conversation) - 1; index >= 0; index-- {
 		if conversation[index].Role == "user" {
@@ -522,6 +539,7 @@ func (g *Generations) buildModelHistoryWithRuntime(sessionID string, messageType
 		}
 	}
 	messages = append(messages, conversation[:insertAt]...)
+	appendMemoryBlock()
 	messages = append(messages, domain.ModelMessage{Role: "system", Content: guidance})
 	messages = append(messages, conversation[insertAt:]...)
 	return modelHistory{Messages: messages, MemoryBlock: memoryBlock, Summary: summary}, nil
@@ -601,18 +619,33 @@ func (p *PreparedGeneration) Run(emit func(domain.ChatEvent) error) ([]domain.Me
 	var modelDurationMs *float64
 	var modelStarted time.Time
 	modelStartedSet := false
+	// usageReport 是上游自己报回来的真实 token 用量（流末尾的那一帧 usage）。
+	// 没有 provider 支持时 Rounds 为 0，快照里就只剩本地估算值。
+	var usageReport domain.ModelUsageReport
 	assistant := p.assistant
 	directiveExtractor := &voiceDirectiveExtractor{}
 	replyMode := "text"
+	// replyModeSource 记录本轮回复形态是谁定的，快照里据此区分工具、正文 JSON 头、
+	// 遗留标签和消息类型默认值，排查「这一轮为什么是语音」时不用再猜。
+	replyModeSource := "default"
 	voiceResponsesAllowed := true
 	if extensions := p.extensions; extensions != nil {
 		voiceResponsesAllowed = extensions.SupportsMessageType(string(domain.MessageTypeVoiceMessage))
 	}
 	if p.messageType == domain.MessageTypeVoiceMessage || p.messageType == domain.MessageTypeVoiceCall {
 		replyMode = "voice"
+		replyModeSource = "message-type"
 	}
 	replyModeSent := false
 	replyTone := ""
+	// 工具式形态选择：voice_send_message 这类工具在工具执行阶段把「这一轮改用语音条
+	// 回复」写进 replyHint，宿主在正文第一包 delta 之前读一次并转成 replyMode/tone
+	// 事件。提示词因此不必再要求模型手写 JSON 控制头，正文直接从第一句话开始。
+	replyHint := plugin.NewReplyHint()
+	hintApplied := false
+	hintLate := false
+	hintTone := ""
+	toolCalls := &toolTurn{}
 	pendingCallEvents := g.pendingCallEvents(p.sessionID)
 
 	failure = func() error {
@@ -720,13 +753,38 @@ func (p *PreparedGeneration) Run(emit func(domain.ChatEvent) error) ([]domain.Me
 		modelStarted = time.Now()
 		modelStartedSet = true
 		var emitErr error
-		emitReplyMode := func() error {
-			if replyModeSent {
-				return nil
+		// applyReplyHint 把工具在执行阶段表态的回复形态落到本轮状态。工具优先于正文里
+		// 的 JSON 头与遗留标签，所以每一处文字来源的形态判断都要先问过它。
+		applyReplyHint := func() {
+			if hintApplied {
+				return
 			}
-			replyModeSent = true
-			mode := replyMode
-			return emit(domain.ChatEvent{Type: "replyMode", Mode: &mode})
+			state := replyHint.State()
+			if !state.Decided {
+				return
+			}
+			hintApplied = true
+			if replyModeSent {
+				// 正文已经按文字推给前端了：前端在第一个 delta 之前就按当时收到的
+				// replyMode 决定了要隐藏哪些气泡、要不要开朗读流，这时再改形态会让
+				// 界面和最终保存结果对不上。只记诊断，不改形态。
+				hintLate = true
+				return
+			}
+			replyMode = state.Mode
+			replyModeSource = "tool"
+			if replyMode == "voice" && !voiceResponsesAllowed {
+				// 人物关掉了语音条消息类型：与 JSON 头路径一致地退回文字。
+				replyMode = "text"
+			}
+			if p.messageType == domain.MessageTypeVoiceCall {
+				// 实时通话永远朗读，工具不能把它改成文字。
+				replyMode = "voice"
+				replyModeSource = "voice-call"
+			}
+			if replyMode == "voice" {
+				hintTone = state.Tone
+			}
 		}
 		emitTone := func(tone string) error {
 			if tone == "" || replyMode != "voice" {
@@ -735,6 +793,26 @@ func (p *PreparedGeneration) Run(emit func(domain.ChatEvent) error) ([]domain.Me
 			replyTone = tone
 			instruction := tone
 			return emit(domain.ChatEvent{Type: "tone", Instruction: &instruction})
+		}
+		emitReplyMode := func() error {
+			// 顺序是硬约束：前端要靠 replyMode 在第一个 delta 之前设好 hiddenReplyIds
+			// 并开朗读流，晚一步就会先闪一段文字气泡。工具给的语气紧跟其后，同样在
+			// 第一个 delta 之前。
+			applyReplyHint()
+			if replyModeSent {
+				return nil
+			}
+			replyModeSent = true
+			mode := replyMode
+			if err := emit(domain.ChatEvent{Type: "replyMode", Mode: &mode}); err != nil {
+				return err
+			}
+			if hintTone != "" {
+				tone := hintTone
+				hintTone = ""
+				return emitTone(tone)
+			}
+			return nil
 		}
 		emitDelta := func(out string) error {
 			if out == "" {
@@ -751,15 +829,18 @@ func (p *PreparedGeneration) Run(emit func(domain.ChatEvent) error) ([]domain.Me
 		// fallback when an upstream ignores the JSON envelope.
 		processLegacy := func(text string) error {
 			result := directiveExtractor.Push(text)
-			if result.ReplyMode != "" && p.messageType != domain.MessageTypeVoiceCall && !replyModeSent {
+			// 工具一旦表过态，正文里的遗留标签就只当普通文字处理：标签不能覆盖工具。
+			if result.ReplyMode != "" && p.messageType != domain.MessageTypeVoiceCall && !replyModeSent && !replyHint.Decided() {
 				replyMode = result.ReplyMode
+				replyModeSource = "legacy"
 				if replyMode == "voice" && !voiceResponsesAllowed {
 					replyMode = "text"
 				}
 			}
 			// A tone-only leading directive still signals a spoken reply.
-			if result.Tone != "" && result.ReplyMode == "" && p.messageType != domain.MessageTypeVoiceCall && !replyModeSent {
+			if result.Tone != "" && result.ReplyMode == "" && p.messageType != domain.MessageTypeVoiceCall && !replyModeSent && !replyHint.Decided() {
 				replyMode = "voice"
+				replyModeSource = "legacy"
 				if !voiceResponsesAllowed {
 					replyMode = "text"
 				}
@@ -769,7 +850,7 @@ func (p *PreparedGeneration) Run(emit func(domain.ChatEvent) error) ([]domain.Me
 					return err
 				}
 			}
-			if result.Tone != "" {
+			if result.Tone != "" && !replyHint.Decided() {
 				if err := emitReplyMode(); err != nil {
 					return err
 				}
@@ -815,6 +896,9 @@ func (p *PreparedGeneration) Run(emit func(domain.ChatEvent) error) ([]domain.Me
 				firstTokenDurationMs = &duration
 			}
 			chunkCount++
+			// 工具可能在上一个 round 里改过形态：先落地，后面的形态判断和
+			// emitReplyMode 都会拿到同一个结论。
+			applyReplyHint()
 			if replyCapture == "body" {
 				if err := emitReplyBody(text); err != nil {
 					emitErr = err
@@ -862,20 +946,28 @@ func (p *PreparedGeneration) Run(emit func(domain.ChatEvent) error) ([]domain.Me
 				}
 				return nil
 			}
-			replyMode = parsed.Mode
-			if replyMode == "voice" && !voiceResponsesAllowed {
-				replyMode = "text"
-			}
-			if p.messageType == domain.MessageTypeVoiceCall {
-				replyMode = "voice"
+			// 模型可能还在写 JSON 控制头（兼容旧提示词，或它自己觉得这样更稳）。
+			// 只要本轮某次工具调用已经定了形态，控制头就只是一段可忽略的残留。
+			if !replyHint.Decided() {
+				replyMode = parsed.Mode
+				replyModeSource = "json-header"
+				if replyMode == "voice" && !voiceResponsesAllowed {
+					replyMode = "text"
+				}
+				if p.messageType == domain.MessageTypeVoiceCall {
+					replyMode = "voice"
+					replyModeSource = "voice-call"
+				}
 			}
 			if err := emitReplyMode(); err != nil {
 				emitErr = err
 				return err
 			}
-			if err := emitTone(parsed.Tone); err != nil {
-				emitErr = err
-				return err
+			if !replyHint.Decided() {
+				if err := emitTone(parsed.Tone); err != nil {
+					emitErr = err
+					return err
+				}
 			}
 			replyCapture = "body"
 			if parsed.Reply != "" {
@@ -922,14 +1014,22 @@ func (p *PreparedGeneration) Run(emit func(domain.ChatEvent) error) ([]domain.Me
 			if activeTools := extensions.Tools(); len(activeTools) > 0 {
 				if toolStream, ok := observed.(domain.ToolModelStream); ok {
 					usedToolLoop = true
-					toolScope := plugin.ToolCallContext{CharacterID: p.characterID, SessionID: p.sessionID, MessageID: p.user.ID, SpeakerID: p.user.SpeakerID}
-					streamErr = g.streamWithTools(p.ctx, toolStream, extensions, history, activeTools, toolScope, processModelText)
+					// ReplyHint 是这一轮的工具与生成层共享的形态通道：工具写，宿主
+					// 在正文前读。toolCalls 记录本轮送了哪些工具、实际调用了什么。
+					toolScope := plugin.ToolCallContext{CharacterID: p.characterID, SessionID: p.sessionID, MessageID: p.user.ID, SpeakerID: p.user.SpeakerID, ReplyHint: replyHint}
+					streamErr = g.streamWithTools(p.ctx, toolStream, extensions, history, activeTools, toolScope, toolCalls, processModelText)
 				}
 			}
 		}
 		if !usedToolLoop {
 			streamErr = observed.Stream(p.ctx, history, processModelText)
 		}
+		// 真实用量只有流结束才拿得到：这里取一次，快照和 model.usage 日志共用。
+		// 估算值按本轮真正发出去的第一轮请求算，两个数字并排才看得出偏差。
+		if reporter, ok := observed.(domain.UsageReporter); ok {
+			usageReport = reporter.UsageReport()
+		}
+		g.logModelUsage(p.entry.id, p.sessionID, usageReport, contextwin.EstimateMessagesTokens(history))
 		// Flush before reporting an error so an interrupted reply keeps its text.
 		if flushErr := flushReplyCapture(); flushErr != nil && emitErr == nil {
 			emitErr = flushErr
@@ -1095,9 +1195,39 @@ func (p *PreparedGeneration) Run(emit func(domain.ChatEvent) error) ([]domain.Me
 				},
 			}
 		}
+		// 这一轮到底送了哪些工具、模型实际又调用了什么：以前 request 只有 messages，
+		// 「这轮模型有没有调工具」在快照里完全看不出来，排查时只能靠猜。
+		toolsSent, toolCallFields, toolRounds, toolsSuppressed := toolCalls.snapshot()
 		var requestFields any
 		if history != nil {
-			requestFields = diagnostics.Fields{"messages": history}
+			requestFields = diagnostics.Fields{"messages": history, "tools": toolsSent}
+		}
+		hintState := replyHint.State()
+		hintStatus := "none"
+		switch {
+		case !hintState.Decided:
+		case hintApplied && !hintLate:
+			hintStatus = "applied"
+		case hintLate:
+			// 工具来晚了：正文已经按文字推送，前端也已渲染，改形态会让界面与
+			// 最终结果不一致，所以保持文字（见 applyReplyHint）。
+			hintStatus = "too_late"
+		default:
+			hintStatus = "unused"
+		}
+		toolFields := diagnostics.Fields{
+			"sent":                 toolsSent,
+			"rounds":               toolRounds,
+			"calls":                toolCallFields,
+			"droppedAfterDecision": toolsSuppressed,
+			"replyModeSource":      replyModeSource,
+			"replyHint": diagnostics.Fields{
+				"decided": hintState.Decided,
+				"mode":    nullableNonEmpty(hintState.Mode),
+				"tone":    nullableNonEmpty(hintState.Tone),
+				"tool":    nullableNonEmpty(hintState.Tool),
+				"status":  hintStatus,
+			},
 		}
 		var firstToken any
 		if firstTokenDurationMs != nil {
@@ -1113,6 +1243,8 @@ func (p *PreparedGeneration) Run(emit func(domain.ChatEvent) error) ([]domain.Me
 			attempts = append(attempts, attemptSnapshot(attempt))
 		}
 		attemptsMu.Unlock()
+		// 上游真实用量与本地估算值的对照（见 usageSnapshotFields）。
+		usageFields := usageSnapshotFields(usageReport, contextwin.EstimateMessagesTokens(history))
 		outputFields := diagnostics.Fields{
 			"chunkCount":           chunkCount,
 			"rawChars":             utf16Len(assistant.Content),
@@ -1121,6 +1253,7 @@ func (p *PreparedGeneration) Run(emit func(domain.ChatEvent) error) ([]domain.Me
 			"modelDurationMs":      modelDuration,
 			"assistantMessageIds":  assistantMessageIDs,
 			"replyMode":            replyMode,
+			"replyModeSource":      replyModeSource,
 			"replyTone":            nullableNonEmpty(replyTone),
 		}
 		safeAppend(trace, "turn_snapshot", diagnostics.Fields{
@@ -1137,7 +1270,8 @@ func (p *PreparedGeneration) Run(emit func(domain.ChatEvent) error) ([]domain.Me
 			"memory":      memoryFields,
 			"context":     contextFields,
 			"request":     requestFields,
-			"upstream":    diagnostics.Fields{"attempts": attempts},
+			"tools":       toolFields,
+			"upstream":    diagnostics.Fields{"attempts": attempts, "usage": usageFields},
 			"output":      outputFields,
 			"memoryWrite": memoryWrite,
 		})

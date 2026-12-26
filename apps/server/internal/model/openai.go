@@ -106,9 +106,18 @@ type chatCompletionRequest struct {
 	Model           string                `json:"model"`
 	Messages        []domain.ModelMessage `json:"messages"`
 	Stream          bool                  `json:"stream"`
+	StreamOptions   *streamOptions        `json:"stream_options,omitempty"`
 	ReasoningEffort string                `json:"reasoning_effort,omitempty"`
 	Tools           []chatCompletionTool  `json:"tools,omitempty"`
 	ToolChoice      string                `json:"tool_choice,omitempty"`
+}
+
+// streamOptions is the stream_options object of one request. include_usage 让上游
+// 在流末尾补一帧只带 usage 的收尾帧：没有它，输入 token 数、缓存命中数和成本都
+// 只能靠本地估算，而估算偏保守（实测比上游报的多约三分之一），也看不出 prompt
+// 前缀缓存到底有没有生效。
+type streamOptions struct {
+	IncludeUsage bool `json:"include_usage"`
 }
 
 type chatCompletionTool struct {
@@ -137,26 +146,43 @@ func requestTools(tools []domain.ModelToolSpec) ([]chatCompletionTool, string) {
 	return out, "auto"
 }
 
-// requestOpenAI sends one streaming Chat Completions request. messages is
-// normalized to an empty JSON array when nil, matching JSON.stringify of an
-// empty JS array.
-func requestOpenAI(ctx context.Context, cfg config.ModelConfig, messages []domain.ModelMessage, reasoning string) (*http.Response, error) {
-	return requestOpenAIWithTools(ctx, cfg, messages, reasoning, nil)
+// requestOptions 是一份请求里「可能按上游兼容性丢掉」的字段。有些 OpenAI 兼容
+// provider 不认 stream_options，直接回 4xx；丢掉它再发一次，比让整轮聊天失败划算。
+type requestOptions struct {
+	ReasoningEffort string
+	IncludeUsage    bool
 }
 
-func requestOpenAIWithTools(ctx context.Context, cfg config.ModelConfig, messages []domain.ModelMessage, reasoning string, tools []domain.ModelToolSpec) (*http.Response, error) {
+// 降级时记录下来的字段名，与请求体里的 JSON 键一致：日志里的名字能直接对回请求。
+const (
+	optionStreamOptions   = "stream_options"
+	optionReasoningEffort = "reasoning_effort"
+)
+
+// maxStreamAttempts 限制一次补全最多发几次请求：两个可选字段各降级一次，加上原始
+// 请求正好三次。字段只会从有到无，所以这个上限只是兜底，正常用不满。
+const maxStreamAttempts = 3
+
+// requestOpenAIWithTools sends one streaming Chat Completions request. messages is
+// normalized to an empty JSON array when nil, matching JSON.stringify of an
+// empty JS array. options 决定这次请求带哪些可选字段。
+func requestOpenAIWithTools(ctx context.Context, cfg config.ModelConfig, messages []domain.ModelMessage, options requestOptions, tools []domain.ModelToolSpec) (*http.Response, error) {
 	if messages == nil {
 		messages = []domain.ModelMessage{}
 	}
 	formattedTools, choice := requestTools(tools)
-	payload, err := json.Marshal(chatCompletionRequest{
+	body := chatCompletionRequest{
 		Model:           cfg.Model,
 		Messages:        messages,
 		Stream:          true,
-		ReasoningEffort: reasoning,
+		ReasoningEffort: options.ReasoningEffort,
 		Tools:           formattedTools,
 		ToolChoice:      choice,
-	})
+	}
+	if options.IncludeUsage {
+		body.StreamOptions = &streamOptions{IncludeUsage: true}
+	}
+	payload, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("encode model request: %w", err)
 	}
@@ -172,25 +198,21 @@ func requestOpenAIWithTools(ctx context.Context, cfg config.ModelConfig, message
 	return openAIClient.Do(req)
 }
 
-// observedRequest performs one HTTP attempt, timing it and notifying the
+// observedRequestWithTools performs one HTTP attempt, timing it and notifying the
 // observer with either the response metadata or the transport error. The
 // returned cancel function must be called once the response is no longer
 // needed; it cancels the per-attempt request context (which also unblocks a
 // body read during excerpt collection).
-func observedRequest(ctx context.Context, cfg config.ModelConfig, messages []domain.ModelMessage, reasoning string, attempt int, observer domain.ModelObserver) (*http.Response, context.CancelFunc, error) {
-	return observedRequestWithTools(ctx, cfg, messages, reasoning, nil, attempt, observer)
-}
-
-func observedRequestWithTools(ctx context.Context, cfg config.ModelConfig, messages []domain.ModelMessage, reasoning string, tools []domain.ModelToolSpec, attempt int, observer domain.ModelObserver) (*http.Response, context.CancelFunc, error) {
+func observedRequestWithTools(ctx context.Context, cfg config.ModelConfig, messages []domain.ModelMessage, options requestOptions, tools []domain.ModelToolSpec, attempt int, observer domain.ModelObserver) (*http.Response, context.CancelFunc, error) {
 	started := time.Now()
 	requestCtx, cancel := context.WithCancel(ctx)
-	response, err := requestOpenAIWithTools(requestCtx, cfg, messages, reasoning, tools)
+	response, err := requestOpenAIWithTools(requestCtx, cfg, messages, options, tools)
 	if err != nil {
 		cancel()
 		notifyObserved(observer, domain.ModelAttemptObservation{
 			Kind:            "upstream_attempt",
 			Attempt:         attempt,
-			ReasoningEffort: optionalString(reasoning),
+			ReasoningEffort: optionalString(options.ReasoningEffort),
 			DurationMs:      elapsedMs(started),
 			Error:           err,
 		})
@@ -203,7 +225,7 @@ func observedRequestWithTools(ctx context.Context, cfg config.ModelConfig, messa
 	notifyObserved(observer, domain.ModelAttemptObservation{
 		Kind:            "upstream_attempt",
 		Attempt:         attempt,
-		ReasoningEffort: optionalString(reasoning),
+		ReasoningEffort: optionalString(options.ReasoningEffort),
 		DurationMs:      elapsedMs(started),
 		Status:          &status,
 		OK:              &ok,
@@ -260,6 +282,12 @@ func isSuccess(status int) bool {
 	return status >= 200 && status <= 299
 }
 
+// isClientRejection reports the 4xx statuses a provider uses to reject a request
+// field it does not understand: 400 bad request and 422 unprocessable entity.
+func isClientRejection(status int) bool {
+	return status == http.StatusBadRequest || status == http.StatusUnprocessableEntity
+}
+
 // responseHasBody mirrors Boolean(response.body) in src/model.ts. Go exposes
 // http.NoBody (non-nil) for null-body responses such as 204/205/304 and HEAD.
 func responseHasBody(response *http.Response) bool {
@@ -292,53 +320,115 @@ func readResponseExcerpt(response *http.Response, abort context.CancelFunc) stri
 	return truncateUTF16(text, excerptMaxChars)
 }
 
+// completionStream is one validated SSE response. Read it to consume the deltas;
+// Close closes the body and releases the per-attempt request context - the
+// stream itself can run for as long as the caller's ctx allows, so the cancel
+// must not fire early and must not be forgotten either.
+type completionStream struct {
+	body   io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (c *completionStream) Read(p []byte) (int, error) { return c.body.Read(p) }
+
+func (c *completionStream) Close() error {
+	err := c.body.Close()
+	if c.cancel != nil {
+		c.cancel()
+	}
+	return err
+}
+
 // streamOpenAI performs the OpenAI SSE exchange. reasoning is "low" for chat
-// and "" for probes; a 400/422 rejection of the reasoning field is retried
-// exactly once without it. Transport, cancellation and emit errors are
-// returned unchanged; non-2xx or non-SSE responses become *ModelResponseError.
-func streamOpenAI(ctx context.Context, cfg config.ModelConfig, messages []domain.ModelMessage, emit func(string) error, reasoning string, observer domain.ModelObserver) error {
-	attempt := 1
-	response, cancel, err := observedRequest(ctx, cfg, messages, reasoning, attempt, observer)
+// and "" for probes. A rejected optional field costs one retry without it (see
+// openCompletionStream), never a failed turn. Transport, cancellation and emit
+// errors are returned unchanged; non-2xx or non-SSE responses become
+// *ModelResponseError. sink 收集流末尾的真实用量，nil 表示这次调用不关心用量。
+func streamOpenAI(ctx context.Context, cfg config.ModelConfig, messages []domain.ModelMessage, emit func(string) error, reasoning string, sink *usageSink, observer domain.ModelObserver) error {
+	// 变量名避开包里的 stream 类型，免得在这里把类型名遮住。
+	events, err := openCompletionStream(ctx, cfg, messages, nil, reasoning, sink, observer)
 	if err != nil {
 		return err
 	}
-	// Providers that do not speak the OpenAI reasoning field still work with their default.
-	if !isSuccess(response.StatusCode) && reasoning != "" &&
-		(response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) {
-		if response.Body != nil {
-			_ = response.Body.Close()
-		}
-		if cancel != nil {
-			cancel()
-		}
+	defer events.Close()
+	return readSSEStreamWithUsage(ctx, events, emit, sink)
+}
+
+// openCompletionStream 完成「发请求 → 按上游兼容性逐项降级 → 确认这确实是 SSE」
+// 这一整段前置过程，成功时返回可直接读取的事件流。纯文本和带工具两条路径共用
+// 它：同一套降级逻辑写两遍迟早会各自漂移。
+func openCompletionStream(ctx context.Context, cfg config.ModelConfig, messages []domain.ModelMessage, tools []domain.ModelToolSpec, reasoning string, sink *usageSink, observer domain.ModelObserver) (*completionStream, error) {
+	// 已经知道这个 endpoint 不认 stream_options 就别再试：每轮先吃一个 400 再重试
+	// 等于让用户每轮白付一次往返延迟。
+	if endpointRejectsStreamOptions(cfg) {
+		sink.markDropped()
+	}
+	options := requestOptions{ReasoningEffort: reasoning, IncludeUsage: sink.wantsUsage()}
+	attempt := 0
+	for {
 		attempt++
-		response, cancel, err = observedRequest(ctx, cfg, messages, "", attempt, observer)
+		response, cancel, err := observedRequestWithTools(ctx, cfg, messages, options, tools, attempt, observer)
 		if err != nil {
-			return err
+			return nil, err
 		}
-	}
-	if cancel != nil {
-		defer cancel()
-	}
-	mediaType := mediaTypeOf(response)
-	if !isSuccess(response.StatusCode) || !responseHasBody(response) || mediaTypeValue(mediaType) != "text/event-stream" {
+		status := response.StatusCode
+		mediaType := mediaTypeOf(response)
+		if isSuccess(status) && responseHasBody(response) && mediaTypeValue(mediaType) == "text/event-stream" {
+			return &completionStream{body: response.Body, cancel: cancel}, nil
+		}
+		// 这次响应不能读。SSE 状态码错误保持「不读 body」的既有行为，其余读一小段
+		// 摘要：报错要用它，判断是哪个字段被拒也要用它。
 		var excerpt string
 		if mediaTypeValue(mediaType) == "text/event-stream" {
-			// An error status with an SSE body: cancel it without reading, as the TS code does.
 			if responseHasBody(response) {
 				_ = response.Body.Close()
+			}
+			if cancel != nil {
+				cancel()
 			}
 		} else {
 			excerpt = readResponseExcerpt(response, cancel)
 		}
-		return &ModelResponseError{
-			Status:      response.StatusCode,
-			MediaType:   mediaTypeValue(mediaType),
-			BodyExcerpt: excerpt,
+		if isClientRejection(status) && attempt < maxStreamAttempts {
+			if next, dropped, ok := dropRejectedOption(options, excerpt); ok {
+				if dropped == optionStreamOptions {
+					// 记住这次降级：本轮剩下的工具轮次不再带它，同一个 endpoint 的下一次
+					// 生成也不再多撞一次 400。
+					sink.markDropped()
+					rememberRejectsStreamOptions(cfg)
+				}
+				options = next
+				continue
+			}
+		}
+		return nil, &ModelResponseError{Status: status, MediaType: mediaTypeValue(mediaType), BodyExcerpt: excerpt}
+	}
+}
+
+// dropRejectedOption 决定这次 4xx 该丢掉哪个可选字段再试一次。stream_options 必须
+// 有错误文本点名才丢：否则可能只是别的原因，白花一次请求。reasoning_effort 沿用
+// 既有规则（400/422 一律重试一次），因为很多 provider 正是用它报「不支持该参数」。
+func dropRejectedOption(options requestOptions, excerpt string) (requestOptions, string, bool) {
+	if options.IncludeUsage && mentionsOption(excerpt, optionStreamOptions, "include_usage") {
+		options.IncludeUsage = false
+		return options, optionStreamOptions, true
+	}
+	if options.ReasoningEffort != "" {
+		options.ReasoningEffort = ""
+		return options, optionReasoningEffort, true
+	}
+	return options, "", false
+}
+
+// mentionsOption 判断上游的错误文本有没有点名某个请求字段（大小写不敏感）。
+func mentionsOption(excerpt string, names ...string) bool {
+	lowered := strings.ToLower(excerpt)
+	for _, name := range names {
+		if strings.Contains(lowered, name) {
+			return true
 		}
 	}
-	defer response.Body.Close()
-	return readSSEStream(ctx, response.Body, emit)
+	return false
 }
 
 // elapsedMs returns the milliseconds elapsed since started, rounded to 0.1ms

@@ -1,8 +1,8 @@
-import { ActionIcon, Drawer } from "@mantine/core";
+import { ActionIcon, Drawer, useComputedColorScheme } from "@mantine/core";
 import { useMediaQuery, useReducedMotion } from "@mantine/hooks";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   Link,
   Navigate,
@@ -14,7 +14,6 @@ import {
 } from "react-router";
 import { ChatPane } from "./ChatPane";
 import { ChatMenu } from "./ChatMenu";
-import { CharacterStage } from "./character/CharacterStage";
 import {
   BREAKPOINT_PX,
   CHAT_COLUMN_MAX_PX,
@@ -22,7 +21,6 @@ import {
   CHAT_COLUMN_RATIO,
   ratioToPercent,
   SPLIT_DIVIDER_PX,
-  STAGE_BOTTOM_BLEED_RATIO,
   STAGE_MIN_WIDTH_PX,
 } from "./character/layout";
 import { companionHref, sessionHref } from "./companionRoutes";
@@ -34,10 +32,19 @@ import { pluginApi, pluginCatalogKey } from "./plugins/api";
 import { PluginSettings } from "./plugins/PluginSettings";
 import { DEFAULT_CHARACTER_ID, setActiveCharacterId } from "./plugins/scope";
 import {
+  PLUGIN_SLOT_CONTRIBUTIONS,
+  PluginSlot,
+  PluginSlotsProvider,
+  type SlotContribution,
+} from "./plugins/slots";
+import { packageContributions } from "./plugins/slots/packageContributions";
+import type { PluginDetailEntry } from "./plugins/types";
+import {
   useVoiceChrome,
   useVoicePresentation,
   useVoiceRuntime,
 } from "./plugins/voice";
+import { readVoiceMicOptions } from "./plugins/voice/voiceCapture";
 import { companionName } from "./WhaleCompanion";
 import { useChat } from "./useChat";
 import styles from "./App.module.css";
@@ -89,6 +96,39 @@ export function App() {
     ) ?? false;
   const allowVoiceMessages = voicePlugin?.config.messagesEnabled !== false;
   const allowVoiceCalls = voicePlugin?.config.callsEnabled !== false;
+  // 浏览器采集开关来自 voice 插件配置（默认两项都关，见 voiceCapture.ts）。
+  const voiceMicOptions = useMemo(
+    () => readVoiceMicOptions(voicePlugin?.config),
+    [voicePlugin?.config],
+  );
+  const plugins = pluginCatalog.data?.plugins;
+  /*
+   * 槽位内容有两个来源：官方原生插件的静态声明表，和装进来的插件包（清单 ui.slots，
+   * 只能走沙箱 iframe）。后者由 packageContributions 转成同一种声明。
+   *
+   * 清单里的 `ui` 不在 TypeBox 契约里（服务端按 PackageUI 序列化，请求只做 Check 不裁剪），
+   * 所以这里断言成带 ui 的条目类型，跟 PluginSettings 里的 readPluginUi 同一处理方式。
+   */
+  const slotContributions = useMemo(
+    () => [
+      ...PLUGIN_SLOT_CONTRIBUTIONS,
+      ...packageContributions((plugins ?? []) as readonly PluginDetailEntry[]),
+    ],
+    [plugins],
+  );
+  /*
+   * 清单还没到之前先按声明表放行：官方内置插件始终是启用的，若等异步结果再决定，
+   * 宽屏下立绘这一栏会先塌掉再突然撑开，版面会跳。
+   */
+  const enabledPluginIds = useMemo(
+    () =>
+      plugins
+        ? plugins
+            .filter((plugin) => plugin.state === "active")
+            .map((plugin) => plugin.id)
+        : PLUGIN_SLOT_CONTRIBUTIONS.map((contribution) => contribution.plugin),
+    [plugins],
+  );
   return (
     <>
       <Routes>
@@ -105,6 +145,9 @@ export function App() {
               voiceEnabled={voiceEnabled}
               allowVoiceMessages={allowVoiceMessages}
               allowVoiceCalls={allowVoiceCalls}
+              voiceMicOptions={voiceMicOptions}
+              enabledPluginIds={enabledPluginIds}
+              slotContributions={slotContributions}
               proactiveActive={proactiveActive}
             />
           }
@@ -134,12 +177,20 @@ function CompanionChat({
   voiceEnabled,
   allowVoiceMessages,
   allowVoiceCalls,
+  voiceMicOptions,
+  enabledPluginIds,
+  slotContributions,
   proactiveActive,
 }: {
   onOpenPlugins: () => void;
   voiceEnabled: boolean;
   allowVoiceMessages: boolean;
   allowVoiceCalls: boolean;
+  voiceMicOptions: ReturnType<typeof readVoiceMicOptions>;
+  /** 当前人物已启用的插件 id，决定哪些槽位声明会被注册。 */
+  enabledPluginIds: readonly string[];
+  /** 本页可用的槽位声明：官方原生插件 + 已启用插件包。 */
+  slotContributions: readonly SlotContribution[];
   proactiveActive: boolean;
 }) {
   const entry = useMatch(companionHref);
@@ -164,8 +215,20 @@ function CompanionChat({
   const roomForSplit = useMediaQuery(splitRoomQuery, undefined, {
     getInitialValueInEffect: false,
   });
-  const splitLayout = wideViewport && roomForSplit;
+  /*
+   * 槽位里有内容才留位置：没有立绘插件就不该空出半屏，没有背景内容就不该铺水印。
+   * 这个判断走的是声明表而不是渲染结果，所以首帧就是对的，不会先空一帧再收窄。
+   */
+  const hasStage = slotContributions.some((item) => item.slot === "chat.stage");
+  const hasBackground = slotContributions.some(
+    (item) => item.slot === "chat.background",
+  );
+  const splitLayout = wideViewport && roomForSplit && hasStage;
   const reduceMotion = useReducedMotion();
+  // 槽位拿到的主题必须是已解析的具体值：插件不该自己判断 auto。
+  const colorScheme = useComputedColorScheme("light", {
+    getInitialValueInEffect: false,
+  });
   const textArea = useRef<HTMLTextAreaElement>(null);
   const workspace = useRef<HTMLDivElement>(null);
   const waitingForReply = chat.waitingForReply;
@@ -186,6 +249,7 @@ function CompanionChat({
     playback,
     chatBusy,
     chatUnavailable,
+    micOptions: voiceMicOptions,
   });
   const calls = chat.detail.data?.calls ?? emptyCalls;
   const presentation = useVoicePresentation({
@@ -249,125 +313,129 @@ function CompanionChat({
   );
 
   return (
-    <m.div
-      className={styles.workspace}
-      ref={workspace}
-      data-layout={splitLayout ? "split" : "stacked"}
-      style={layoutStyle}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.24, ease: "easeOut" }}
+    <PluginSlotsProvider
+      characterId={DEFAULT_CHARACTER_ID}
+      theme={colorScheme === "dark" ? "dark" : "light"}
+      layout={splitLayout ? "split" : "stacked"}
+      enabled={enabledPluginIds}
+      contributions={slotContributions}
     >
-      <Drawer
-        opened={historyOpen}
-        onClose={() => setHistoryOpen(false)}
-        title={`${companionName}的聊天记录`}
-        size="min(23rem, 90vw)"
-        padding={0}
-        closeButtonProps={{ "aria-label": "关闭历史" }}
-        transitionProps={{ duration: reduceMotion ? 0 : 220 }}
-        classNames={{
-          content: styles.drawer,
-          header: styles.drawerHeader,
-          body: styles.drawerBody,
-        }}
+      <m.div
+        className={styles.workspace}
+        ref={workspace}
+        data-layout={splitLayout ? "split" : "stacked"}
+        style={layoutStyle}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.24, ease: "easeOut" }}
       >
-        {history}
-      </Drawer>
-      {splitLayout && (
-        /* 左半屏：立绘舞台。纯装饰，不含可交互内容。 */
-        <div className={styles.stageColumn}>
-          <CharacterStage
-            mode="stage"
-            framing="full"
-            bottomBleedRatio={STAGE_BOTTOM_BLEED_RATIO}
+        <Drawer
+          opened={historyOpen}
+          onClose={() => setHistoryOpen(false)}
+          title={`${companionName}的聊天记录`}
+          size="min(23rem, 90vw)"
+          padding={0}
+          closeButtonProps={{ "aria-label": "关闭历史" }}
+          transitionProps={{ duration: reduceMotion ? 0 : 220 }}
+          classNames={{
+            content: styles.drawer,
+            header: styles.drawerHeader,
+            body: styles.drawerBody,
+          }}
+        >
+          {history}
+        </Drawer>
+        {splitLayout && (
+          /* 左半屏：插件注入的立绘舞台（槽位 chat.stage）。宿主只留位置，内容归插件。 */
+          <div className={styles.stageColumn}>
+            <PluginSlot name="chat.stage" />
+          </div>
+        )}
+        <main className={styles.main}>
+          <header className={styles.topbar}>
+            <ActionIcon
+              component={Link}
+              to="/"
+              size={40}
+              variant="subtle"
+              className={styles.navButton}
+              aria-label="返回 Home"
+            >
+              <Icon name="back" width="26" height="26" strokeWidth="2" />
+            </ActionIcon>
+            <div className={styles.heading}>
+              <h1 aria-live="polite">
+                {waitingForReply ? (
+                  <>
+                    对方正在输入
+                    <span className={styles.typingDots} aria-hidden="true">
+                      <span>.</span>
+                      <span>.</span>
+                      <span>.</span>
+                    </span>
+                  </>
+                ) : (
+                  companionName
+                )}
+              </h1>
+            </div>
+            <div className={styles.topActions}>
+              <ChatMenu
+                onOpenHistory={() => setHistoryOpen(true)}
+                extensionItems={chrome.menuItems}
+                onOpenPlugins={onOpenPlugins}
+              />
+            </div>
+          </header>
+          {/* 窄屏形态：立绘插件降级到 chat.background 槽位，铺层与顶部渐隐由 ChatPane 负责。 */}
+          <ChatPane
+            key={sessionId ?? "new"}
+            messages={chat.messages}
+            presentation={presentation}
+            loading={
+              entry
+                ? chat.sessions.isPending
+                : sessionId !== null && chat.detail.isPending
+            }
+            error={
+              (entry ? chat.sessions.error : chat.detail.error)?.message ?? null
+            }
+            onRetry={() => {
+              if (entry) void chat.sessions.refetch();
+              else void chat.detail.refetch();
+            }}
+            backdrop={
+              splitLayout || !hasBackground ? undefined : (
+                <PluginSlot name="chat.background" />
+              )
+            }
           />
-        </div>
-      )}
-      <main className={styles.main}>
-        <header className={styles.topbar}>
-          <ActionIcon
-            component={Link}
-            to="/"
-            size={40}
-            variant="subtle"
-            className={styles.navButton}
-            aria-label="返回 Home"
-          >
-            <Icon name="back" width="26" height="26" strokeWidth="2" />
-          </ActionIcon>
-          <div className={styles.heading}>
-            <h1 aria-live="polite">
-              {waitingForReply ? (
-                <>
-                  对方正在输入
-                  <span className={styles.typingDots} aria-hidden="true">
-                    <span>.</span>
-                    <span>.</span>
-                    <span>.</span>
-                  </span>
-                </>
-              ) : (
-                companionName
-              )}
-            </h1>
-          </div>
-          <div className={styles.topActions}>
-            <ChatMenu
-              onOpenHistory={() => setHistoryOpen(true)}
-              extensionItems={chrome.menuItems}
-              onOpenPlugins={onOpenPlugins}
-            />
-          </div>
-        </header>
-        {/* 窄屏形态：立绘降级成消息区背景水印，铺层与顶部渐隐由 ChatPane 负责。 */}
-        <ChatPane
-          key={sessionId ?? "new"}
-          messages={chat.messages}
-          presentation={presentation}
-          loading={
-            entry
-              ? chat.sessions.isPending
-              : sessionId !== null && chat.detail.isPending
-          }
-          error={
-            (entry ? chat.sessions.error : chat.detail.error)?.message ?? null
-          }
-          onRetry={() => {
-            if (entry) void chat.sessions.refetch();
-            else void chat.detail.refetch();
-          }}
-          backdrop={
-            splitLayout ? undefined : (
-              <CharacterStage mode="background" framing="full" />
-            )
-          }
-        />
-        <Composer
-          inputRef={textArea}
-          draft={chat.draft}
-          phase={chat.phase}
-          blocked={
-            !!entry ||
-            chat.awaitingSnapshot ||
-            (sessionId !== null && !chat.detail.data) ||
-            chrome.blocksCoreInput
-          }
-          notice={chat.notice}
-          extension={chrome.composer}
-          onDraft={chat.setDraft}
-          onSend={() => {
-            if (isDesktop) focusInput();
-            void chat.send(chat.draft);
-          }}
-          onStop={() => {
-            if (isDesktop) focusInput();
-            void chat.stop();
-          }}
-          onDismiss={chat.clearNotice}
-        />
-      </main>
-      {chrome.overlay}
-    </m.div>
+          <Composer
+            inputRef={textArea}
+            draft={chat.draft}
+            phase={chat.phase}
+            blocked={
+              !!entry ||
+              chat.awaitingSnapshot ||
+              (sessionId !== null && !chat.detail.data) ||
+              chrome.blocksCoreInput
+            }
+            notice={chat.notice}
+            extension={chrome.composer}
+            onDraft={chat.setDraft}
+            onSend={() => {
+              if (isDesktop) focusInput();
+              void chat.send(chat.draft);
+            }}
+            onStop={() => {
+              if (isDesktop) focusInput();
+              void chat.stop();
+            }}
+            onDismiss={chat.clearNotice}
+          />
+        </main>
+        {chrome.overlay}
+      </m.div>
+    </PluginSlotsProvider>
   );
 }

@@ -392,6 +392,40 @@ type ModelAttemptObservation struct {
 
 type ModelObserver func(ModelAttemptObservation)
 
+// ModelUsage is the token accounting one OpenAI-compatible provider reported for
+// one completion. 它是唯一可信的用量来源：本地 EstimateTokens 是保守口径（实测
+// 比上游报的多约三分之一），既算不准成本，也看不出 prompt 前缀缓存有没有命中。
+type ModelUsage struct {
+	PromptTokens     int
+	CompletionTokens int
+	TotalTokens      int
+	// CachedTokens 是输入里命中上游前缀缓存的部分。它和 PromptTokens 的比值就是
+	// 缓存命中率：命中率掉到 0 说明请求前缀被改坏了（例如每轮都变的内容被塞到了
+	// 提示词最前面），这是线上唯一能直接看到「缓存没生效」的证据。
+	CachedTokens int
+}
+
+// ModelUsageReport 汇总一次生成里所有补全轮次的真实用量。一次生成可能因为工具
+// 循环连发几轮，每轮各有一份 usage，所以这里是累加值而不是最后一轮的值。
+type ModelUsageReport struct {
+	Usage  ModelUsage
+	Rounds int
+	// FirstPromptTokens 只算第一轮的输入。本地估算只覆盖第一轮请求（拟合后的
+	// messages，不含工具 schema），估算偏差只能拿它来对比。
+	FirstPromptTokens int
+	// StreamOptionsDropped 表示这一轮没有向上游要 usage：上游拒绝过
+	// stream_options，或者这个 endpoint 已经被记为不支持，只能退回本地估算。
+	StreamOptionsDropped bool
+}
+
+// UsageReporter is an optional capability of a model adapter: 上游的 usage 帧只在
+// 流末尾出现，而 Stream 的返回值只有 error，所以用可选接口把「这一轮的真实用量」
+// 留给调用方按需读取，而不是改 ModelStream 的签名、把所有假实现和 mock 都逼着改
+// 一遍。未实现的适配器（例如 mock）就拿不到真实数字，表现为 Rounds == 0。
+type UsageReporter interface {
+	UsageReport() ModelUsageReport
+}
+
 // DiagnosticError lets an error contribute structured, redaction-safe fields
 // to local diagnostics without making diagnostics import domain packages.
 type DiagnosticError interface {

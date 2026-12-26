@@ -20,6 +20,10 @@ const (
 
 // TextOnlyGuidance is the host fallback when the voice plugin is absent or
 // disabled: text chat remains available, but the model is not offered a voice
-// reply mode that no active plugin can render or synthesize.
-const TextOnlyGuidance = "当前消息类型是文字消息。语音功能当前未启用，本次只能用文字回复。每次回复第一行只输出一个单行合法 JSON 控制对象 {\"mode\":\"text\",\"tone\":\"\"}，不要加代码块或解释；第二行起直接写自然正文。文字回复按平时聊天自然地写，不受语音朗读规则限制。" +
+// reply mode that no active plugin can render or synthesize. This path also has
+// no voice_send_message tool, so it must not pay for a JSON control object the
+// host would only parse back into the same text mode: the model writes the body
+// directly, and chat/reply_mode.go treats a headerless reply as text, which is
+// exactly the only shape this fallback allows.
+const TextOnlyGuidance = "当前消息类型是文字消息。语音功能当前未启用，本次只能用文字回复：直接输出正文，不要写 JSON 控制对象、代码块或任何格式标注，也不要写语气字段。文字回复按平时聊天自然地写，不受语音朗读规则限制。" +
 	"\n\n" + voiceprompts.TimeMetadataGuidance

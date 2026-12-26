@@ -88,6 +88,13 @@ export const PLUGIN_PANELS: Record<string, ComponentType<PluginPanelProps>> = {
     exportName: "CoreChatPanel",
     load: () => import("./CoreChatPanel"),
   }),
+  // 角色立绘（live2d）：模型署名与渲染方式都是它自己的资产，所以「角色形象」那块挂在
+  // 这个面板下，而不是 core-chat 名下——一个设置只能有一个家。
+  live2d: lazyPanel({
+    name: "角色立绘",
+    exportName: "Live2dPanel",
+    load: () => import("./Live2dPanel"),
+  }),
 };
 
 type PluginPanelBoundaryProps = {

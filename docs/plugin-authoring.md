@@ -315,9 +315,11 @@
 | `entry` | string | 是 | — | 包内相对路径，**必须是 `.html`**，必须存在且是文件 |
 | `title` | string | 否 | 无 | iframe 的无障碍标题 |
 | `description` | string | 否 | `""` | 随清单返回，当前界面不展示 |
-| `slots` | string[] | 否 | `[]` | 宿主目前只驱动 `plugin.detail.view`；写别的不会渲染（也不报错） |
+| `slots` | string[] | 否 | `[]` | 这份界面还要铺进哪些命名槽位（当前只有 `chat.stage` / `chat.background`，见 7.2）。宿主把**同一个 `ui.entry` 页面**在那些槽位里再开一块铺满父容器的沙箱 iframe；自己在槽位里是装饰层（指针穿透、不可聚焦）。未知槽位名跳过并告警，不会让包加载失败 |
 
-有个容易误解的点：**只要有 `ui`，插件详情页就多一个「界面」页签**，页签顺序由前端按「是否有专属面板 / 是否有 ui / 是否 config 非空」决定。未安装的包同样会显示这个页签（见 2.5）。
+有个容易误解的点：**判定「有没有界面页签」的是 `ui.entry`，不是 `ui` 块本身。** 只有 `entry` 非空，插件详情页才多一个「界面」页签，也才会真的去加载那个页面；官方原生插件 `live2d` 就是只声明 `ui.slots`、没有 `entry`，所以它没有页签（见 7.2）。页签顺序由前端按「是否有专属面板 / 是否有 ui / 是否 config 非空」决定。未安装的包同样会显示这个页签（见 2.5）。
+
+所以 `slots` 里**不要写** `plugin.detail.view`：详情页只看 `entry`，这个名字不是命名槽位（`chat.stage` / `chat.background` 才是），写进去会被当成未知槽位跳过并在控制台告警。`slots` 只回答一个问题——「这份界面还要出现在聊天页的哪个位置」。
 
 ### 4.6 解码规则（写错就整个目录挂掉）
 
@@ -486,7 +488,7 @@ lines.on("line", (line) => {
 
 ## 7. 界面注入：宿主槽位
 
-这是「一切基于插件」在界面侧的落点：**宿主只提供外壳与槽位，其余可视区域都由插件往槽位里注入。**
+这是「一切基于插件」在界面侧的落点：**宿主只提供外壳与槽位，其余可视区域都由插件往槽位里注入。** 前端实现在 `apps/web/src/plugins/slots/`：`types.ts`（槽位名与 props）、`registry.ts`（注册表）、`contributions.ts`（官方插件声明表）、`context.tsx`（provider 与 hooks）、`PluginSlot.tsx`（渲染槽位）、`index.ts`（对外出口）。
 
 ### 7.1 外壳与槽位
 
@@ -496,56 +498,129 @@ lines.on("line", (line) => {
 | --- | --- |
 | 路由与顶栏 | 页面结构、导航、菜单骨架 |
 | 聊天容器与输入框骨架 | 消息流滚动、输入框、发送按钮等**交互骨架** |
-| 主题变量 | 浅色 / 深色两套配色，由外壳统一下发 |
-| 命名槽位 | 外壳里预留的空区域，初始为空；插件注册后才出现内容 |
+| 主题变量 | 浅色 / 深色两套配色，由外壳统一下发；槽位拿到的是已解析的 `light` / `dark` |
+| 命名槽位 | 外壳里预留的区域，由槽位注册表装配；插件没启用就没有内容，外壳也不塌 |
 
-「立绘」就是典型例子：它**不应该**是宿主源码里写死的一个组件。正确的形态是宿主在聊天页留出 `chat.stage`（宽屏左栏）与 `chat.background`（窄屏背景层）两个槽位，立绘插件自己注册进去。
+「立绘」就是这个机制的产物，**不再是宿主源码里写死的组件**：聊天页在宽屏左栏留出 `chat.stage`、在窄屏消息区留出 `chat.background`，立绘的内容由官方插件 `live2d` 注册进去，同一份组件靠 `mode` 区分呈现方式。`live2d` 是 Core 插件（随程序常驻、不可停用），所以立绘这一栏始终有人声明；它只声明 `ui.slots`、没有 `ui.entry`，因此插件详情页没有「界面」页签（见 4.5）。
 
 ### 7.2 槽位目录
 
-下表是按当前实现与迁移目标整理的槽位清单。**状态一栏很重要**：标「尚未实现」的槽位现在还不存在，不要照它写代码。
+下表是**当前真实存在**的槽位。`SlotName`（`apps/web/src/plugins/slots/types.ts`）就是这张表的联合类型：写表里没有的名字编译不过，`SlotPropsMap` 里没有对应的行也编译不过。
 
-| 槽位名 | 位置 | 状态 | 当前注入方式 |
+| 槽位名 | 位置 | 状态 | 注入方式 |
 | --- | --- | --- | --- |
-| `plugin.detail.view` | 插件详情页的主体区域（「界面」页签） | **已实现** | 沙箱 iframe（声明式包声明 `ui`；也可以是插件自己写的原生页，见插件中心） |
+| `chat.stage` | 聊天页宽屏左栏（主视觉区） | **已实现** | 原生 React 组件：官方插件在 `contributions.ts` 的 `PLUGIN_SLOT_CONTRIBUTIONS` 里静态声明，`load()` 动态 import 插件自己的组件；声明式包在清单 `ui.slots` 里声明同一槽位，由宿主挂沙箱 iframe |
+| `chat.background` | 窄屏时铺在消息背后的背景层（水印） | **已实现** | 同上；同一份立绘按 `mode: "background"` 呈现 |
+| `plugin.detail.view` | 插件详情页「界面」页签的主体区域 | **已实现**（独立通道，不经过槽位注册表） | 沙箱 iframe：清单 `ui` 声明，`apps/web/src/plugins/PluginUiFrame.tsx` 里写死这个槽位名 |
 | （原生面板页签） | 插件详情页的第一个页签「设置」 | **已实现**（但不是命名槽位） | 原生 React 组件，由 `apps/web/src/plugins/panels/registry.ts` 的 `PLUGIN_PANELS` 按插件 id 注册，只对官方插件开放 |
-| `chat.stage` | 聊天页主视觉区（宽屏左栏） | **尚未实现**：目前由宿主 `apps/web/src/App.tsx` 直接渲染立绘舞台（`packages/live2d-stage`） | 目标：立绘插件注册进该槽位 |
-| `chat.background` | 窄屏时的背景层（消息区水印） | **尚未实现**：目前由宿主 `apps/web/src/ChatPane.tsx` 直接渲染 | 目标：同一插件在窄屏降级到背景层 |
-| `settings.sections` | 设置类插件的分区注入点 | **尚未实现** | 目标：插件把「自己那一段设置」注入设置页，而不是宿主为它写一页 |
+| `settings.sections` | 设置页的分区注入点 | **尚未实现** | — |
 
-> 现状一句话：**今天宿主真正驱动的槽位只有 `plugin.detail.view`**（`PluginUiFrame.tsx` 里写死的 `detailSlot`）。清单里的 `ui.slots` 字段已经存在，但宿主并不按它分发——写别的槽位名不会报错，也不会渲染。
+> 现状一句话：宿主渲染 `chat.stage` 与 `chat.background` 两个命名槽位（`PluginSlot`），`plugin.detail.view` 仍然是「界面」页签的 iframe 通道、没有并进槽位注册表，`settings.sections` 还没有。
+
+加一个新槽位只有两步（`types.ts` 的注释也是这么写的）：在 `SlotName` 与 `SlotPropsMap` 里加名字，再在宿主对应位置渲染一次 `<PluginSlot name="…" />`。插件一侧不用改代码就能注册进来。
 
 ### 7.3 两种注入方式与信任边界
 
 | | **原生插件组件** | **沙箱 iframe 界面** |
 | --- | --- | --- |
 | 谁可以用 | 只有官方插件（编译进前端 bundle 的受信代码） | 任何声明式包（第三方） |
-| 技术形态 | 直接注册 React 组件到槽位，React 由宿主提供 | 宿主在槽位里放一个 `<iframe sandbox="allow-scripts">` |
-| 融合度 | 最好：能读主题变量、能用宿主路由与既有组件、能参与布局计算 | 受限：**只能是矩形区域**，无法参与宿主布局计算，拿不到主题变量（只收到 `light`/`dark` 字符串） |
+| 声明在哪 | `apps/web/src/plugins/slots/contributions.ts` 的 `PLUGIN_SLOT_CONTRIBUTIONS`（`plugin` / `slot` / `id` / `order` / `load`） | 清单 `ui.slots`，由 `apps/web/src/plugins/slots/packageContributions.tsx` 换成槽位声明 |
+| 技术形态 | 直接注册 React 组件，React 由宿主提供 | 宿主在槽位里放 `<iframe sandbox="allow-scripts">`（`PluginSlotFrame.tsx`） |
+| 融合度 | 最好：能读主题变量、能用宿主路由与既有组件、能参与布局计算 | 受限：**只能是矩形区域**，不参与宿主布局计算，拿不到主题变量（只收到 `light`/`dark` 字符串） |
 | 与宿主通信 | 直接调用宿主 API 与状态 | **只有 `postMessage`**（协议见第 8 节） |
-| 安全边界 | 与宿主同权（它本来就是宿主的一部分） | 无同源权限：拿不到 Cookie、localStorage、父页面 DOM |
-| 出错影响面 | 组件抛错会影响所在页面，宿主用错误边界兜住（`PluginPanelBoundary` 的做法） | 只影响那个 iframe |
+| 安全边界 | 与宿主同权（它本来就是宿主 bundle 的一部分） | 无同源权限：拿不到 Cookie、localStorage、父页面 DOM |
+| 出错影响面 | 每条内容各自套错误边界，抛错只让那一条消失 | 只影响那个 iframe |
+| 排序 | 声明里写 `order`（缺省 `0`） | 统一 `order: 100`，排在原生内容之后 |
 
-所以对第三方作者的现实结论：**你能注入的是「一块矩形界面」，不是「宿主布局的一部分」。** 想把某个东西做成聊天页左栏，需要的是原生插件——那不在外部作者的范围内（见第 14 节）。界面里该做什么、不该做什么，见第 8 节。
+所以对第三方作者的结论没有变：**你能注入的是「一块矩形界面」，不是「宿主布局的一部分」**；要真正的组件级融合得是原生插件，那不在外部作者的范围内（见 14.1）。界面里该做什么、不该做什么见第 8 节。
 
-### 7.4 槽位契约（实现这套机制时必须遵守）
+### 7.4 槽位契约（已实现，契约如下）
 
-以下约定给未来的槽位实现者，也说明插件一侧要准备什么：
+`SlotRegistry`（`apps/web/src/plugins/slots/registry.ts`）是唯一真相，下表每一条都能在那几个文件里对上：
 
-| 项 | 约定 |
+| 项 | 契约 |
 | --- | --- |
-| 注册 | 声明槽位名、插件 id，可选优先级与尺寸约束（最小/最大宽高、是否可压缩） |
-| 路由 | 槽位名前缀表示归属：`chat.*` 聊天页、`settings.*` 设置类、`plugin.*` 插件中心 |
-| 生命周期 | 宿主负责挂载、卸载、主题变化、尺寸变化；插件**必须**在 dispose 回调里释放监听器、定时器、媒体流与渲染资源 |
-| 空槽位 | 没有插件注册时保持为空且不占位，不能让外壳塌陷或跳动 |
-| 冲突 | 同一槽位多个注册者时按优先级排序；宿主不做「猜你想要谁」的合并 |
-| 失败降级 | 插件缺失、停用、加载失败时槽位回到空态，**外壳必须照常可用** |
+| 注册 | `register<K extends SlotName>(slot: K, registration: SlotRegistration<K>): () => void`，`registration = { owner?, id?, order?, load }`。`owner` 缺省取 `inject()` 的 owner（两边都没有就抛错），`id` 缺省等于 `owner`；**同 `owner` + 同 `id` 再注册一次会替换旧的那条** |
+| 注入范围 | `inject(owner: string, body: () => void): () => void`：`body` 里注册的条目都归这个 owner，返回的函数一次性撤销它们（**逆序**）；`register` 自己也返回撤销函数，可以单条撤 |
+| 懒加载 | `SlotLoader = () => Promise<ComponentType<Props> \| { default: ComponentType<Props> }>`，注册时包成 `React.lazy`：只有内容真要上屏才 import，**插件没启用就一行都不下载** |
+| 排序 | 同一槽位按 `order` 升序（缺省 `0`）；`order` 相同保持注册顺序 |
+| 空槽位 | 一条都没有时 `PluginSlot` 渲染 `empty`（缺省 `null`），不占版面；外壳自己保证那一栏本来就留好了位置，不靠兜底去撑开 |
+| 失败降级 | 每条内容各自套错误边界 + `Suspense`：某一份加载或渲染失败只让**那一份**消失（`failed` 决定它的占位内容），同槽位其余内容和整个外壳照常可用；控制台留一条带插件 id 与槽位名的记录 |
+| 环境 | 宿主只给 `characterId` / `theme` / `layout`，外加 `slot` 与 `mode`；**不传聊天内容、草稿、会话 id** |
+| 生命周期 | 注册表按「当前人物已启用的插件 id」重建（`PluginSlotsProvider` 的 `enabled`），插件一停用，它的内容立刻从槽位消失 |
+| 主题 | `theme` 永远是已解析的 `light` / `dark`，不会是 `auto`；跟随系统与手动切换都由外壳解析完再下发 |
+
+最小可抄版本：声明一次注入，在里面注册组件。
+
+```ts
+// 官方插件走下面的静态声明表；要自己注册（测试、运行期装配）就是这个形状
+const dispose = registry.inject("my-plugin", () => {
+  registry.register("chat.stage", {
+    order: 10,                        // 小的在前，缺省 0
+    load: () => import("./MyStage"),  // 默认导出；`{ default }` 或具名导出都收
+  });
+});
+
+dispose();   // 这次 inject 里注册的内容一起释放（逆序）
+```
+
+官方插件用静态声明表（`contributions.ts`），宿主按「这个插件在当前人物上启用没有」决定注册哪几条：
+
+```ts
+// apps/web/src/plugins/slots/contributions.ts
+export const PLUGIN_SLOT_CONTRIBUTIONS: readonly SlotContribution[] = [
+  {
+    plugin: "live2d",                 // 只有这个插件启用时才注册
+    slot: "chat.stage",               // slot 与 load() 的组件 props 类型绑在一起，写错编译不过
+    id: "stage",                      // 同插件同槽位内唯一，缺省等于 plugin
+    order: 0,
+    load: () => import("../live2d/slot"),
+  },
+  // …
+];
+```
+
+组件那一侧只管默认导出、接住 props：
+
+```tsx
+// 组件放在插件自己的目录里，不在宿主目录里堆业务代码
+export default function Stage({ mode }: CharacterSlotProps) {
+  // mode: "stage" 铺满宽屏左栏；"background" 铺满窄屏消息区
+  // characterId / theme / layout / slot 也在这份 props 里，用不到就别读（live2d 就是这么写的）
+  return <div data-mode={mode} />;
+}
+```
+
+宿主那一侧就是一行槽位（外面必须有 `PluginSlotsProvider`）：
+
+```tsx
+// 宽屏左栏：外壳已经留好位置，槽位为空就什么都不渲染
+<PluginSlot name="chat.stage" />
+
+// 窄屏水印层：同一份立绘，mode 由槽位名决定
+<PluginSlot name="chat.background" />
+```
+
+```tsx
+<PluginSlotsProvider
+  characterId={character.id}
+  theme={resolved}                 // 已解析的 "light" | "dark"
+  layout={wide ? "split" : "stacked"}
+  enabled={enabledPluginIds}       // 当前人物已启用的插件 id
+>
+  …聊天页…
+</PluginSlotsProvider>
+```
+
+要自己读条目用 `useSlotEntries(name)`，读环境用 `useSlotEnvironment()`，拿注册表用 `useSlotRegistry()`；判断「这一栏有没有内容」用 `useSlotFilled(name)`。测试里可以 `createSlotRegistry(["live2d"])` 直接造一个，不必挂 React。聊天页现在是照**声明表**判断要不要留那一栏的（`PLUGIN_SLOT_CONTRIBUTIONS` 里有没有人声明），这样插件清单还在加载时版面也不会先塌再撑开。
+
+**边界：宿主只给环境，不给业务状态。** 槽位 props 里没有会话 id、没有消息、没有草稿——这条是故意的：插件要更多数据就用自己的接口去取，别让槽位变成一个隐式协议（DSH 的槽位能读会话投影，这里不能，见 14.1）。
 
 ### 7.5 禁止事项
 
 - **不得直接改宿主 DOM**（`document.body`、父页面节点、全局样式表）；要影响外观只能通过自己槽位内的元素。
-- **不得读取其他插件的槽位内容**，也不得假设槽位里有什么。
-- **不得依赖宿主 CSS 类名或 DOM 结构定位**：宿主样式一改就失效，这是最容易「今天能跑、明天错位」的做法。要位置就给尺寸约束，不要靠选择器。
+- **不得读取其他插件的槽位内容**，也不得假设槽位里有什么、或者自己是唯一一条。
+- **不得依赖宿主 CSS 类名或 DOM 结构定位**：宿主样式一改就失效。槽位契约里**没有**尺寸约束字段——撑版面是外壳的事，你的组件铺满父容器就行，别假设自己多大。
 - **不得把「槽位」当成权限**：注入到某个槽位不会让你获得额外能力，工具、配置、数据仍按人物与插件隔离。
 
 ### 7.6 与 DSH 的对应关系
@@ -554,11 +629,11 @@ DSH（DeepSeek Harness）的界面同样是「外壳 + 命名槽位」，但它�
 
 | DSH 的做法 | 本项目 |
 | --- | --- |
-| `ctx.slots.register(slot, factory, options)` 注册到命名槽位，`ctx.slots.inject(ownerKey, () => ...)` 让注册跟着所属声明一起卸载 | 已实现的 `plugin.detail.view` 用清单 `ui` 声明，宿主渲染 iframe；原生面板用 `PLUGIN_PANELS` 按 id 注册 |
-| 槽位是 React 组件，React 由宿主模块表提供，插件不重复打包 React | 原生插件组件同思路（React 来自宿主 bundle）；第三方只能 iframe，不注入宿主页面 |
-| 用主题 token（`--dsw-alias-*`）自动适配浅/深色 | 原生组件可用宿主主题变量；iframe 只收到 `light`/`dark`，配色自备 |
-| 插件 `apply` 里注册资源并返回清理函数，卸载即释放 | 同一原则：槽位注册必须有 dispose，宿主负责调用 |
-| 插件可读会话投影与服务 | 第三方读不到会话原文，也拿不到宿主服务（见第 9、14 节） |
+| `ctx.slots.inject(ownerKey, () => …)` 声明注入范围、`ctx.slots.register(slot, factory, options)` 往命名槽位放内容 | 同构：`SlotRegistry.inject(owner, body)` / `register(slot, { owner?, id?, order?, load })`（`slots/registry.ts`）；官方插件的条目写在静态声明表 `PLUGIN_SLOT_CONTRIBUTIONS` 里，由宿主按启用状态装配 |
+| 槽位内容是惰性工厂，React 由宿主模块表提供，插件不重复打包 React | 一致：`load` 是 `() => import(...)`，注册时包成 `React.lazy`；React 来自宿主 bundle |
+| 用主题 token（`--dsw-alias-*`）自动适配浅/深色 | 原生组件可用宿主主题变量；iframe 只收到 `light` / `dark`，配色自备 |
+| 插件 `apply` 里注册资源并返回清理函数，卸载即释放 | 一致：`inject` 返回一次性撤销函数，注册表随「这个人启用哪些插件」重建 |
+| 插件可读会话投影与服务 | 槽位只给环境（`characterId` / `theme` / `layout`），读不到会话原文与宿主服务（见第 9、14 节） |
 
 ---
 
@@ -611,7 +686,7 @@ script-src 'self' 'unsafe-inline'; frame-ancestors 'self'
 // iframe onload 之后立刻发送一次
 {
   type: "xder:init",
-  slot: "plugin.detail.view",
+  slot: "plugin.detail.view",   // 命名槽位里渲染时是 chat.stage / chat.background
   locale: "zh-CN",
   theme: "light" | "dark",
   characterId: "…",
@@ -648,8 +723,10 @@ script-src 'self' 'unsafe-inline'; frame-ancestors 'self'
 | 自己算、自己存（内存里） | 用 `localStorage` / Cookie / IndexedDB 持久化 |
 | 跟随宿主主题切换 | 读父页面 DOM、路由或 React 状态 |
 | 用 `postMessage` 上报「我准备好了」 | 通过消息让宿主替你做事（没有这种消息） |
+| 用 `xder:init` 的 `slot` 判断自己被放在了哪（详情页 / `chat.stage` / `chat.background`） | — |
+| 放纯展示内容（立绘、水印、说明） | 在宿主命名槽位里要求交互：那里整块 `aria-hidden` + `inert` + `pointer-events: none`，读屏跳过、键盘进不去、点击穿透到聊天页 |
 
-实用建议：界面适合放**说明、边界、常见问题、工具清单**这类不会过期的东西；需要交互改配置的，把入口指回插件中心的「配置」页（在文案里写「到配置页修改」）。
+实用建议：界面适合放**说明、边界、常见问题、工具清单**这类不会过期的东西；需要交互改配置的，把入口指回插件中心的「配置」页（在文案里写「到配置页修改」）。放进命名槽位（槽位见第 7 节）时还要再收一层：那里是装饰层，不能点、不能聚焦，适合立绘、水印这类纯展示内容。
 
 ---
 
@@ -871,7 +948,7 @@ node scripts/validate-plugin.mjs templates/plugin/with-ui
 | 能力 | DSH（对照） | 本项目现状 |
 | --- | --- | --- |
 | 外部作者提供**自己的可执行程序与协议**（`.xderplugin`、JSON-RPC、SDK、CLI、签名） | npm 包 + bundle patch，安装后进 profile | **无**。外部作者只能写声明式包；MCP 是唯一能被拉起的进程，协议也只实现了一个子集（第 5 节） |
-| 通用命名槽位 `chat.stage` / `chat.background` / `settings.sections` | `ctx.slots.register/inject` 注册到任意命名槽位 | **无**。宿主只驱动 `plugin.detail.view`（见 7.2） |
+| 通用命名槽位 `chat.stage` / `chat.background` | `ctx.slots.register/inject` 注册到任意命名槽位 | **已实现**（见 7.2、7.4）：注册路径是**静态声明表 + 懒加载**——官方插件的条目写在 `PLUGIN_SLOT_CONTRIBUTIONS` 里（一行一条，`load()` 时才 import），不是 DSH 那种运行期任意注册；第三方包在同一槽位里只能挂沙箱 iframe。`settings.sections` 仍未实现 |
 | 第三方 UI 注入宿主页面（React 组件级融合） | Client 模块直接进页面，React 由宿主提供 | **无**。第三方只能是沙箱 iframe，拿不到主题变量与路由 |
 | 主题 token 下发 | `--dsw-alias-*` 一组变量 | 只下发 `light` / `dark` 字符串，配色自备 |
 | 本地化服务 | Client locale 服务，`ctx.locale` | 固定 `zh-CN` 字符串 |
@@ -895,7 +972,7 @@ node scripts/validate-plugin.mjs templates/plugin/with-ui
 
 | 你想要 | 现阶段怎么做 |
 | --- | --- |
-| 在聊天页显示一块自己的内容 | 做不到（没有通用槽位）。改成在插件详情页的「界面」里说明，或让工具返回文本给模型 |
+| 在聊天页显示自己的内容 | 官方原生插件能往 `chat.stage` / `chat.background` 注入 React 组件（7.4 有最小示例）。声明式包只能在同一槽位里挂沙箱 iframe（矩形区域，见 7.3）；组件级融合仍然只有宿主团队做得到 |
 | 按钮点一下改配置 | 做不到（界面不能调宿主 API）。在界面里写清「到配置页修改」，或让用户复制粘贴 |
 | 主动发消息/定时干活 | 做不到。只能被动等模型调用你的工具 |
 | 存自己的状态 | 写到包目录之外的自选路径，路径写进 README；或让用户在 `config` 里指定 |
@@ -932,6 +1009,7 @@ node scripts/validate-plugin.mjs <包目录>
 | 8 | 停用 → 再启用 | 工具消失后重新出现；子进程重启；界面仍可打开 |
 | 9 | 换一个人物看 | 该人物是「未安装」状态，看不到你的工具与技能 |
 | 10 | 卸载 | 工具与技能消失，包目录与日志还在 |
+| 11 | 装一个在 `ui.slots` 里声明了 `chat.stage` 的包 | 聊天页左栏出现那块界面（铺满父容器、点不到也聚焦不了），详情页「界面」页签加载的是同一份页面；停用该包后这块界面消失，聊天与输入照常 |
 
 ### 15.3 发布前清单
 
@@ -963,7 +1041,7 @@ node scripts/validate-plugin.mjs <包目录>
 ### 步骤 2：定义插件清单与 `config` 字段
 
 - 先决定它是不是需要 Go 代码：**能只靠「MCP 工具 + 技能 + 界面」做完就不要写原生插件**。原生插件意味着编译进宿主，外部作者做不了。
-- 原生插件：实现 `plugin.Instance`、登记进 `pluginhost.builtinPackages()`、需要专属面板时在 `PLUGIN_PANELS` 注册（见 [plugin-system.md](plugin-system.md) 第 9 节）。
+- 原生插件：实现 `plugin.Instance`、登记进 `pluginhost.builtinPackages()`、需要专属面板时在 `PLUGIN_PANELS` 注册（见 [plugin-system.md](plugin-system.md) 第 9 节）；要往聊天页槽位放界面内容，就在 `apps/web/src/plugins/slots/contributions.ts` 的 `PLUGIN_SLOT_CONTRIBUTIONS` 里加一条声明，组件放插件自己的目录（见 7.4）。
 - 如果它承载的是**基础能力**（缺了界面就空转），它必须是核心插件：在 `builtinPackages()` 里标记 `Core`，靠 `ensureCorePlugins` 自动装给所有人物，并在界面上隐藏卸载/停用入口（`CatalogEntry.Core` 已经透传到前端）。
 - 声明式包：按本文第 4 节写清单；每个 `config` 字段都要有 `default`，`label` 面向用户，`key` 面向代码。
 - 停用语义要提前想好：停用后哪些工具消失、界面还能不能打开、数据留着还是清掉。
@@ -986,8 +1064,8 @@ node scripts/validate-plugin.mjs <包目录>
 
 - 从宿主菜单/页面里**删掉入口**，不要「新旧两处都留一段时间」。
 - 宿主侧只保留：外壳、槽位、以及把用户导到插件详情的链接（如果需要）。
-- 原生插件：专属面板注册到 `PLUGIN_PANELS`（页面里的 `设置` 页签）。
-- 声明式包：界面走 `ui.entry` 的沙箱 iframe。
+- 原生插件：专属面板注册到 `PLUGIN_PANELS`（页面里的 `设置` 页签）；聊天页那一块写成槽位内容——在 `PLUGIN_SLOT_CONTRIBUTIONS` 里声明、组件放插件目录，宿主那边只留 `<PluginSlot name="…" />`（见 7.2、7.4）。
+- 声明式包：界面走 `ui.entry` 的沙箱 iframe；要在聊天页出现，就声明 `ui.slots`（沙箱 iframe，见 7.3）。
 - **同一项设置不允许两个入口**（见 1.4、13.16）：发现重复就当场合并，别留「以后再清」。
 
 **验收**：在全站搜索那个设置的字面量，只剩插件这一处能改它。
@@ -1024,6 +1102,7 @@ node scripts/validate-plugin.mjs <包目录>
 | 原生插件 | 编译进宿主的 Go 插件，只有宿主团队能写 |
 | 人物作用域 | 一组按人物隔离的配置、数据、工具、进程与日志；键是「人物 × 插件」 |
 | 沙箱 iframe | 不带 `allow-same-origin` 的 iframe，插件自带界面的运行环境 |
-| 槽位 | 宿主外壳里预留的命名区域，由插件注入内容（见第 7 节） |
+| 槽位 | 宿主外壳里预留的命名区域，由插件注册内容进去（实现在 `apps/web/src/plugins/slots/`，见第 7 节） |
+| 槽位声明表 | `PLUGIN_SLOT_CONTRIBUTIONS`：官方插件「谁往哪个槽位放什么」的静态清单，宿主按当前人物启用了哪些插件来装配 |
 | 核心插件 | 全人物自带、自动安装、不可卸载、不可停用的官方插件 |
 

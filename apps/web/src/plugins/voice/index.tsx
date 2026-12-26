@@ -5,27 +5,61 @@ import type { ChatPresentation, PluginChrome } from "../types";
 import {
   CallRecordRow,
   VoiceCallDetail,
+  VoiceLiveRow,
   VoiceMessageRow,
 } from "./ChatVoiceRows";
 import { useVoiceChat } from "./useVoiceChat";
 import { prepareVoiceEngine } from "./voiceApi";
+import {
+  primeLiveSpeechAudio,
+  releaseLiveSpeechAudio,
+  useLiveSpokenReplyId,
+} from "./voiceLivePlayback";
 import { useVoicePlayback } from "./voicePlayback";
 import { synthesizeVoiceReply } from "./voiceReply";
+import { createSpokenReplyStream } from "./voiceStreamReply";
 import { VoiceBar } from "./VoiceBar";
 import { VoiceCall } from "./VoiceCall";
+import { defaultVoiceMicOptions, type VoiceMicOptions } from "./voiceCapture";
 
 export const VOICE_PLUGIN_ID = "voice";
 /** Native frontend runtime for one enabled voice plugin activation. */
 export function useVoiceRuntime(enabled: boolean) {
   const playback = useVoicePlayback();
   useEffect(() => {
-    if (enabled) void prepareVoiceEngine().catch(() => undefined);
+    if (!enabled) {
+      // 插件关掉：连流式朗读的 AudioContext 一起收掉，别留一条静默的音频上下文。
+      releaseLiveSpeechAudio();
+      return;
+    }
+    void prepareVoiceEngine().catch(() => undefined);
   }, [enabled]);
   const spokenReply = enabled
     ? {
         // Called synchronously from the text-send gesture. Reusing this media
         // element lets the reply play after the later, async TTS completes.
-        prime: () => playback.unlock(),
+        prime: () => {
+          playback.unlock();
+          // WebAudio 的流式排程同样得在用户手势里解锁：不预热的话，合成回来的
+          // 每一块 PCM 都排不进一个正在跑的上下文，用户只会看到波形在跳。
+          primeLiveSpeechAudio();
+        },
+        // 边生成边朗读。返回 null 表示这一轮不做流式（浏览器没有 WebSocket，或
+        // 刚连接失败过），聊天层照旧整段 synthesize，不会因为流式不可用而失声。
+        openStream: (instruction: string | undefined, messageId: string) =>
+          createSpokenReplyStream({
+            instruction,
+            messageId,
+            // 这一轮一声都没出（WebAudio 被自动播放策略挡住）时，音频已经落库，
+            // 用语音条自己的播放入口补播，至少让回复被听见。
+            onSilent: (audio) => {
+              void playback.playFromStart({
+                messageId,
+                audioId: audio.id,
+                durationMs: audio.durationMs,
+              });
+            },
+          }),
         synthesize: (
           message: Message,
           instruction: string | undefined,
@@ -57,6 +91,8 @@ export function useVoicePresentation({
   playback: ReturnType<typeof useVoicePlayback>;
 }): ChatPresentation {
   const [openCallId, setOpenCallId] = useState<string | null>(null);
+  // 正在流式朗读的那条消息：音频落库之前先占一个「没有时长的语音条」。
+  const liveReplyId = useLiveSpokenReplyId();
   useEffect(() => {
     if (!enabled) setOpenCallId(null);
   }, [enabled]);
@@ -67,10 +103,15 @@ export function useVoicePresentation({
   return useMemo(() => {
     if (!enabled) return {};
     return {
-      renderMessage: (message: Message) =>
-        message.audio ? (
-          <VoiceMessageRow message={message} playback={playback} />
-        ) : null,
+      renderMessage: (message: Message) => {
+        if (message.audio)
+          return <VoiceMessageRow message={message} playback={playback} />;
+        // 时长后置：整段音频真正落库之前，这条回复只有跳动的波形和「正在朗读」；
+        // 落库之后 message.audio 出现，上一行就会换成带时长、可拖动的语音条。
+        if (message.id === liveReplyId)
+          return <VoiceLiveRow message={message} />;
+        return null;
+      },
       timeline: calls.map((call) => ({
         id: call.id,
         createdAt: call.startedAt,
@@ -90,7 +131,7 @@ export function useVoicePresentation({
         />
       ) : null,
     };
-  }, [enabled, calls, playback, openCall]);
+  }, [enabled, calls, playback, openCall, liveReplyId]);
 }
 
 /**
@@ -106,6 +147,7 @@ export function useVoiceChrome({
   playback,
   chatBusy,
   chatUnavailable,
+  micOptions = defaultVoiceMicOptions,
 }: {
   enabled: boolean;
   allowMessages?: boolean;
@@ -115,9 +157,11 @@ export function useVoiceChrome({
   playback: ReturnType<typeof useVoicePlayback>;
   chatBusy: boolean;
   chatUnavailable: boolean;
+  /** voice 插件配置里的浏览器采集开关。 */
+  micOptions?: VoiceMicOptions;
 }): PluginChrome {
-  const voice = useVoiceChat(sessionId, chat, playback);
-  const [callMode, setCallMode] = useState<"settings" | "call" | null>(null);
+  const voice = useVoiceChat(sessionId, chat, playback, micOptions);
+  const [callMode, setCallMode] = useState<"call" | null>(null);
   useEffect(() => {
     if (!enabled) {
       voice.stopVoice();
@@ -190,23 +234,15 @@ export function useVoiceChrome({
         : [],
       actionsDisabled: voiceBusy,
     },
-    menuItems: [
-      {
-        id: "voice-settings",
-        label: "语音设置",
-        icon: "mic",
-        disabled: voiceBusy,
-        onSelect: () => {
-          voice.stopVoice();
-          setCallMode("settings");
-        },
-      },
-    ],
+    // 聊天右上角菜单不再挂「语音设置」：语音的所有设置只有一个家，就是
+    // 「插件管理 → 语音」的面板（含本机偏好与克隆音色）。这里再挂一个入口，
+    // 就是规范第 16 条要消灭的那种「同一设置两处入口」。
+    menuItems: [],
     overlay: callMode ? (
       <VoiceCall
         key={callMode}
         sessionId={sessionId}
-        settingsOnly={callMode === "settings"}
+        micOptions={micOptions}
         onClose={() => setCallMode(null)}
       />
     ) : null,

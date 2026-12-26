@@ -25,12 +25,18 @@ var (
 	errInvalidModelSSEEvent  = errors.New("Invalid model SSE event")
 )
 
-// readSSEStream reads an OpenAI-style SSE stream until data: [DONE]. It mirrors
-// the eventsource-parser based loop in src/model.ts: a leading UTF-8 BOM is
-// stripped, lines may end in CR, LF or CRLF, events are dispatched on blank
-// lines, and the stream must contain [DONE] before EOF. UTF-8 is validated
-// per line (a valid multi-byte sequence can never contain CR or LF).
+// readSSEStream reads an OpenAI-style SSE stream without collecting usage.
 func readSSEStream(ctx context.Context, body io.Reader, emit func(string) error) error {
+	return readSSEStreamWithUsage(ctx, body, emit, nil)
+}
+
+// readSSEStreamWithUsage reads an OpenAI-style SSE stream until data: [DONE] and
+// hands every usage frame to sink. It mirrors the eventsource-parser based loop
+// in src/model.ts: a leading UTF-8 BOM is stripped, lines may end in CR, LF or
+// CRLF, events are dispatched on blank lines, and the stream must contain [DONE]
+// before EOF. UTF-8 is validated per line (a valid multi-byte sequence can never
+// contain CR or LF).
+func readSSEStreamWithUsage(ctx context.Context, body io.Reader, emit func(string) error, sink *usageSink) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -46,6 +52,17 @@ func readSSEStream(ctx context.Context, body io.Reader, emit func(string) error)
 		}
 		if data == "[DONE]" {
 			return errSSEStreamDone
+		}
+		// usage 帧先取走：开了 include_usage 之后，流末尾那一帧只有 usage、没有
+		// choices，交给 delta schema 校验会被判成非法事件，而这一帧恰好是本轮唯一的
+		// 真实用量。
+		if sink != nil {
+			if parsed, ok := parseUsageFrame(data); ok {
+				sink.add(parsed.Usage)
+				if parsed.OnlyUsage {
+					return nil
+				}
+			}
 		}
 		return emitSSEData(data, emit)
 	})

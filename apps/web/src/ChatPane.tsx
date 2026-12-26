@@ -177,7 +177,8 @@ interface ChatPaneProps {
   error: string | null;
   onRetry: () => void;
   /**
-   * 窄屏形态下铺在消息背后的角色立绘（App 传入 CharacterStage 的 background 模式）。
+   * 窄屏形态下铺在消息背后的角色立绘（App 传入 `chat.background` 槽位内容，
+   * 由立绘插件自己渲染；宿主只负责这一层的位置和顶部渐隐）。
    * 传了就启用「背景水印 + 顶部渐隐」这套逻辑；不传则保持原来的纯消息列表。
    */
   backdrop?: ReactNode;

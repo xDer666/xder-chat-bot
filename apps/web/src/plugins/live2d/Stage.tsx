@@ -6,10 +6,11 @@ import {
   loadCharacterModelFromUrl,
   type LoadedCharacterModel,
 } from "@xder/live2d-stage";
-import { WhaleCompanion } from "../WhaleCompanion";
-import { STAGE_BOTTOM_BLEED_RATIO } from "./layout";
-import { DESCRIPTOR_URL, compactCredit, ensureStageRuntime } from "./live2d";
-import styles from "./CharacterStage.module.css";
+import { WhaleCompanion } from "../../WhaleCompanion";
+// 描述文件地址、运行时脚本与短署名规则都留在宿主的 character/live2d.ts：那里是服务端
+// 只读路由（/api/v1/live2d/*）的唯一入口，插件复用同一份，避免出现第二套模型加载逻辑。
+import { DESCRIPTOR_URL, compactCredit, ensureStageRuntime } from "../../character/live2d";
+import styles from "./stage.module.css";
 
 /**
  * 立绘出现在聊天页的两种位置。
@@ -17,20 +18,22 @@ import styles from "./CharacterStage.module.css";
  * - `stage`：宽屏左栏的立绘舞台（全身构图、底部对齐、水平居中、允许底部轻微出血）。
  * - `background`：窄屏时降级为消息区背后的水印层（居中偏上、低不透明度、不接收指针事件）。
  */
-export type CharacterStageMode = "stage" | "background";
+export type PortraitMode = "stage" | "background";
 
 /** 构图。目前只有 `full`（全身），预留给以后按模型增加半身等构图。 */
-export type CharacterFraming = "full";
+export type PortraitFraming = "full";
 
-export interface CharacterStageProps {
-  mode: CharacterStageMode;
+export interface CharacterPortraitProps {
+  mode: PortraitMode;
   /** 默认 `full`。 */
-  framing?: CharacterFraming;
+  framing?: PortraitFraming;
   /**
-   * 仅 `stage` 模式生效：底部出血比例（相对舞台高度，0–1）。
-   * 0.08 表示脚站到画面下沿之外 8% 高度。默认 STAGE_BOTTOM_BLEED_RATIO。
+   * 底部出血比例（相对容器高度，0–1）：0.08 表示脚站到画面下沿之外 8% 高度。
+   *
+   * 由 slot.tsx 按 `mode` 传进来。出血多少是立绘的呈现决定，所以它属于插件，
+   * 宿主不再传（旧版由 App.tsx 传 STAGE_BOTTOM_BLEED_RATIO）。
    */
-  bottomBleedRatio?: number;
+  bottomBleedRatio: number;
   /** 表情名（对应 model3.json 里的 Name）；null 或省略表示默认表情。 */
   expression?: string | null;
   /**
@@ -48,37 +51,39 @@ export interface CharacterStageProps {
  * `loading` 期间先显示静态头像，模型就绪后才切到 Live2D 画布；任何一步失败都停在
  * `static`，所以聊天页永远不会因为没有模型而白屏。
  */
-type CharacterStagePhase = "loading" | "live" | "static";
+type PortraitPhase = "loading" | "live" | "static";
 
 /**
- * 角色立绘的容器。**对外接口是稳定的**：布局与 props 由 App.tsx / ChatPane 使用，
- * 内部由 packages/live2d-stage 渲染真实模型，失败时回退到静态头像。
+ * 角色立绘本体：一个纯粹的装饰层，只认 props，不认识槽位与插件注册表。
  *
- * 布局约定（细节见 CharacterStage.module.css）：
+ * 布局约定（细节见 stage.module.css）：
  * - 容器自己负责位置、尺寸与裁切，`mode` 决定用哪套定位规则；
- * - 立绘本体（canvas 或静态图）铺满容器、底部对齐、水平居中，`bottomBleedRatio` 只改
+ * - 立绘（canvas 或静态图）铺满容器、底部对齐、水平居中，`bottomBleedRatio` 只改
  *   本体盒子比容器高多少（超出画面下沿的部分由容器裁掉）；
  * - 整个组件是装饰层：`pointer-events: none` + `aria-hidden`，不参与交互。
  *   以后不要在容器里放可点击控件。
  */
-export function CharacterStage({
+export function CharacterPortrait({
   mode,
   framing = "full",
-  bottomBleedRatio = STAGE_BOTTOM_BLEED_RATIO,
+  bottomBleedRatio,
   expression = null,
   talking = false,
-}: CharacterStageProps) {
-  // 只有舞台态允许出血；背景水印永远留在消息区内部。
+}: CharacterPortraitProps) {
+  // 只有舞台态允许出血；背景水印永远留在消息区内部，即使上游传了大数字也压回 0。
   const bleed = mode === "stage" ? clampBleed(bottomBleedRatio) : 0;
   const hostRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<Live2DStage | null>(null);
-  const [phase, setPhase] = useState<CharacterStagePhase>("loading");
+  const [phase, setPhase] = useState<PortraitPhase>("loading");
   // 不可再分发的模型必须在界面上署名；这里的短署名同样来自描述文件。
-  // 完整署名（模型名、作者、来源、许可全文）在「插件管理 → 基础对话 → 关于角色形象」里。
+  // 完整署名（模型名、作者、来源、许可全文）在「插件管理 → 角色立绘 → 角色形象」里。
   const [credit, setCredit] = useState<string>("");
 
   // 加载与释放只在挂载 / 卸载时发生。换 mode 或换构图不重建 canvas：舞台用
   // ResizeObserver 自适应容器尺寸，重建会闪一下并重新下载十几兆模型。
+  //
+  // 槽位切换（宽窄布局变化）会让这个组件卸载再挂载，写法是刻意的：模型的生命周期
+  // 跟着 DOM 走，而不是跟着 props。
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
@@ -114,7 +119,7 @@ export function CharacterStage({
         }
         if (model.attribution.required) {
           // 舞台是 aria-hidden 装饰层：这里放一行给眼睛看的短署名，完整署名在插件面板的
-          // 「关于角色形象」区块里可读，同时留一条日志便于排查。
+          // 「角色形象」区块里可读，同时留一条日志便于排查。
           console.info(`[character] 模型署名：${model.attribution.text}`);
           setCredit(compactCredit(model.attribution.author));
         }
@@ -188,8 +193,8 @@ export function CharacterStage({
   );
 }
 
-/** 出血比例只接受 0–1，避免传错把立绘整个推出画面。 */
+/** 出血比例只接受 0–1，避免算错把立绘整个推出画面。 */
 function clampBleed(value: number) {
-  if (!Number.isFinite(value)) return STAGE_BOTTOM_BLEED_RATIO;
+  if (!Number.isFinite(value)) return 0;
   return Math.min(Math.max(value, 0), 1);
 }

@@ -25,7 +25,6 @@ import {
   type SessionSettings,
 } from "@xder/contracts";
 import {
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -34,7 +33,6 @@ import {
 import { useMatch } from "react-router";
 import { Array as ArraySchema, type Static, type TSchema } from "typebox";
 import { Check } from "typebox/value";
-import { fetchCharacterCredit, type CharacterCredit } from "../../character/live2d";
 import { chatApi } from "../../chatApi";
 import { companionHref } from "../../companionRoutes";
 import { Icon } from "../../Icon";
@@ -182,99 +180,7 @@ export function CoreChatPanel({ characterId, entry }: CoreChatPanelProps) {
       <ModelAccessSection characterId={characterId} />
       <PromptsSection characterId={characterId} />
       <ContextWindowSection characterId={characterId} />
-      <CharacterCreditSection />
     </div>
-  );
-}
-
-/**
- * 关于角色形象：只读署名块。
- *
- * 模型由作者免费配布、禁止再分发（descriptor 的 redistributable=false），授权要求
- * 界面上显示署名。舞台右下角那行小字是可看见的短署名，完整信息（模型名、作者、来源、
- * 许可全文）放在这里，数据全部来自 GET /api/v1/live2d/descriptor，代码里不写死。
- * 这块原本在「角色设置 → 角色形象」里，入口收进插件后跟着搬了过来。
- */
-function CharacterCreditSection() {
-  const [credit, setCredit] = useState<CharacterCredit | null>(null);
-  const [phase, setPhase] = useState<"loading" | "ready" | "missing">("loading");
-
-  useEffect(() => {
-    let cancelled = false;
-    void fetchCharacterCredit().then(
-      (value) => {
-        if (cancelled) return;
-        setCredit(value);
-        setPhase(value ? "ready" : "missing");
-      },
-      () => {
-        if (!cancelled) setPhase("missing");
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return (
-    <section className={styles.credit} aria-label="关于角色形象" aria-labelledby="core-chat-credit-heading">
-      <h3 id="core-chat-credit-heading">关于角色形象</h3>
-      {phase === "loading" && (
-        <p className={styles.hint} role="status">
-          正在读取角色形象信息…
-        </p>
-      )}
-      {phase === "missing" && (
-        <p className={styles.hint}>
-          没有读到角色形象描述文件，聊天页的立绘会使用静态头像。
-        </p>
-      )}
-      {phase === "ready" && credit !== null && (
-        <>
-          <dl className={styles.creditList}>
-            <div className={styles.creditRow}>
-              <dt className={styles.creditTerm}>模型</dt>
-              <dd className={styles.creditValue}>{credit.name}</dd>
-            </div>
-            <div className={styles.creditRow}>
-              <dt className={styles.creditTerm}>作者署名</dt>
-              <dd className={styles.creditValue}>{credit.author}</dd>
-            </div>
-            <div className={styles.creditRow}>
-              <dt className={styles.creditTerm}>来源</dt>
-              <dd className={styles.creditValue}>
-                {credit.source}
-                {credit.sourceUrl ? (
-                  <>
-                    {" "}
-                    <a
-                      className={styles.creditLink}
-                      href={credit.sourceUrl}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                    >
-                      作者发布页
-                    </a>
-                  </>
-                ) : null}
-              </dd>
-            </div>
-            <div className={styles.creditRow}>
-              <dt className={styles.creditTerm}>授权</dt>
-              <dd className={styles.creditValue}>{credit.licenseText}</dd>
-            </div>
-          </dl>
-          {credit.redistributable ? null : (
-            <p className={styles.hint}>
-              该模型由作者免费配布，禁止重新分发模型文件；本机只做本地加载并显示署名。
-            </p>
-          )}
-          {credit.attributionNote ? (
-            <p className={styles.hint}>{credit.attributionNote}</p>
-          ) : null}
-        </>
-      )}
-    </section>
   );
 }
 

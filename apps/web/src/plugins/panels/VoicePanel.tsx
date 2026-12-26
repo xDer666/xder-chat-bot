@@ -1,4 +1,14 @@
-import { Alert, Badge, Button, Skeleton, Switch } from "@mantine/core";
+import {
+  Alert,
+  Badge,
+  Button,
+  FileButton,
+  NumberInput,
+  Select,
+  Skeleton,
+  Switch,
+  Textarea,
+} from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   apiPrefix,
@@ -7,11 +17,29 @@ import {
   type PluginEntry,
   type VoiceStatus,
 } from "@xder/contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check } from "typebox/value";
 import type { Static, TSchema } from "typebox";
 import { pluginApi, pluginCatalogKey } from "../api";
 import { characterHeader } from "../scope";
+import { cloneVoice } from "../voice/voiceApi";
+import {
+  readLastCaptureDiagnostics,
+  voiceCaptureDiagnosticsEvent,
+  voiceSilenceOptions,
+  voiceVadConfig,
+  type VoiceCaptureDiagnostics,
+} from "../voice/voiceCapture";
+import {
+  normalizeVoiceInstruction,
+  voiceInstructionStorageKey,
+} from "../voice/voiceSettings";
+import {
+  defaultVoiceSpeed,
+  isVoiceSpeed,
+  voiceSpeedOptions,
+  type VoiceSpeed,
+} from "../voice/voiceTempo";
 import styles from "./VoicePanel.module.css";
 
 const PLUGIN_ID = "voice";
@@ -182,10 +210,156 @@ const VOICE_SWITCHES = [
   },
 ];
 
+/**
+ * 浏览器采集开关。两项默认关闭：WebRTC APM 的降噪会把判定为噪声的 10 ms 帧
+ * 整帧置成数字零，录音里留下 9~29 ms 的空洞（一卡一卡），识别也被切碎。
+ */
+const MIC_SWITCHES = [
+  {
+    key: "micNoiseSuppression",
+    label: "浏览器降噪",
+    description:
+      "关闭可避免录音空洞，但环境噪声会一并录进去；SenseVoice 对底噪鲁棒，默认保持关闭。",
+  },
+  {
+    key: "micEchoCancellation",
+    label: "浏览器回声消除",
+    description:
+      "用耳机时保持关闭；如果你用外放而不是耳机，打开它可以避免角色语音回灌进麦克风。",
+  },
+] as const;
+
+/**
+ * 五项「本机语音偏好」原先只存在于聊天里那个「语音设置」浮层（VoiceCall.tsx
+ * 的 settingsOnly 模式），搬到本面板之后浮层才能撤掉。
+ *
+ * 下面三个键名在 voice/ 里没有导出：VoiceCall.tsx、useVoiceChat.ts、voiceReply.ts
+ * 各自写了一份同样的字符串，所以这里只能照抄同名键；键名要是改了，三处和这里必须一起改。
+ * 取值范围、默认值与归一化都不在这里重复实现，一律从 voice/ 的模块 import。
+ */
+const silenceStorageKey = "xder-voice-dispatch-silence-ms";
+const speedStorageKey = "xder-voice-speed";
+const seedStorageKey = "xder-voice-seed";
+/** seed 上限：与 voice/ 三处读法、contracts 里 VoiceSpeechRequest.seed 的上限一致。 */
+const seedMax = 2147483647;
+/** seed 的默认值；VoiceCall.tsx 里叫 fallbackSeed。 */
+const fallbackSeed = 42;
+
+function readStoredPreference(key: string) {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    // 隐私模式或存储被禁用时读不到，按默认值处理。
+    return null;
+  }
+}
+
+function storePreference(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // 写不进去时界面仍按新值显示；下次打开会回到上一次成功写入的值。
+  }
+}
+
+function isValidSeed(value: number) {
+  return Number.isFinite(value) && value >= 0 && value <= seedMax;
+}
+
+/** 读法与 VoiceCall.tsx 的 readInitialSilence 完全一致：非法值回落到 VAD 默认。 */
+function readInitialSilenceMs() {
+  const parsed = Number.parseInt(
+    readStoredPreference(silenceStorageKey) ?? "",
+    10,
+  );
+  return voiceSilenceOptions.some((option) => option === parsed)
+    ? parsed
+    : voiceVadConfig.dispatchSilenceMs;
+}
+
+/** 读法与 VoiceCall.tsx 的 readInitialSpeed 完全一致。 */
+function readInitialSpeed(): VoiceSpeed {
+  const parsed = Number.parseFloat(readStoredPreference(speedStorageKey) ?? "");
+  return isVoiceSpeed(parsed) ? parsed : defaultVoiceSpeed;
+}
+
+/** 读法与 VoiceCall.tsx 的 readInitialInstruction 完全一致：存原文，读的时候才归一化。 */
+function readInitialInstruction() {
+  return normalizeVoiceInstruction(
+    readStoredPreference(voiceInstructionStorageKey),
+  );
+}
+
+/** 读法与 VoiceCall.tsx 的 readInitialSeed 完全一致。 */
+function readInitialSeed() {
+  const parsed = Number.parseInt(readStoredPreference(seedStorageKey) ?? "", 10);
+  return isValidSeed(parsed) ? parsed : fallbackSeed;
+}
+
+/** 选项文案沿用「语音设置」浮层，免得同一个设置在两个地方有两种叫法。 */
+const SILENCE_OPTIONS = voiceSilenceOptions.map((option) => ({
+  value: String(option),
+  label: `${(option / 1000).toFixed(1)} 秒`,
+}));
+
+const SPEED_OPTIONS = voiceSpeedOptions.map((option) => ({
+  value: String(option),
+  label:
+    option === 1
+      ? "1.0×（正常）"
+      : `${option.toFixed(1)}×（${option < 1 ? "更慢" : "更快"}）`,
+}));
+
+/** 毫秒的短格式；超过 1 秒改用秒，便于一眼看出录音有多长。 */
+function formatMs(value: number | undefined) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  if (value >= 1000) return `${(value / 1000).toFixed(2)} 秒`;
+  return `${value.toFixed(1)} ms`;
+}
+
+/**
+ * 最近一次录音的采集健康度。录音结束时由 useVoiceChat / VoiceCall 写进本地
+ * 存储并广播事件，所以面板开着也能立刻刷新。
+ */
+function useLatestCaptureDiagnostics() {
+  const [diagnostics, setDiagnostics] =
+    useState<VoiceCaptureDiagnostics | null>(readLastCaptureDiagnostics);
+  useEffect(() => {
+    const refresh = () => setDiagnostics(readLastCaptureDiagnostics());
+    window.addEventListener(voiceCaptureDiagnosticsEvent, refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      window.removeEventListener(voiceCaptureDiagnosticsEvent, refresh);
+      window.removeEventListener("storage", refresh);
+    };
+  }, []);
+  return diagnostics;
+}
+
 export function VoicePanel({ characterId, entry }: VoicePanelProps) {
   const queryClient = useQueryClient();
   const [warmUntil, setWarmUntil] = useState(0);
   const warming = warmUntil > Date.now();
+
+  // 本机语音偏好：和 VoiceCall 一样在挂载时读一次 localStorage，改动即时写回，
+  // 所以这几项没有「保存」按钮，也没有未保存状态。
+  const [silenceMs, setSilenceMs] = useState(readInitialSilenceMs);
+  const [speed, setSpeed] = useState<VoiceSpeed>(readInitialSpeed);
+  const [instruction, setInstruction] = useState(readInitialInstruction);
+  // seed 存输入框里的原始值（用户清空时是空字符串），只有合法整数才写回本地。
+  const [seedValue, setSeedValue] = useState<number | string>(readInitialSeed);
+  const [cloneAudio, setCloneAudio] = useState<{
+    fileName: string;
+    base64: string;
+  } | null>(null);
+  const [cloneText, setCloneText] = useState("");
+  const [cloneBusy, setCloneBusy] = useState(false);
+  const [cloneNotice, setCloneNotice] = useState<{
+    tone: "success" | "error";
+    text: string;
+  } | null>(null);
+  // FileButton 不会自己清空原生 input：校验失败后不清空，用户再选同一个文件就不触发 change。
+  const cloneResetRef = useRef<(() => void) | null>(null);
 
   // The catalog is the only source of the voice diagnostics snapshot: engine
   // states, voiceprint count, audio store size and the saved config.
@@ -200,6 +374,8 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
   const config = plugin.config;
   const messagesEnabled = Boolean(config["messagesEnabled"]);
   const callsEnabled = Boolean(config["callsEnabled"]);
+  // 最近一次录音的采集健康度：录音在聊天页发生，这里只读它留下的数字。
+  const captureDiagnostics = useLatestCaptureDiagnostics();
   // registerRoutes skips every route but /voice/status when both modes are off.
   const engineRouteMounted = active && (messagesEnabled || callsEnabled);
 
@@ -270,9 +446,107 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
     },
   });
 
+  /** 停顿：只接受 voiceSilenceOptions 里的值，和浮层一样即时写回本地。 */
+  function changeSilence(value: string | null) {
+    const parsed = Number.parseInt(value ?? "", 10);
+    if (!voiceSilenceOptions.some((option) => option === parsed)) return;
+    setSilenceMs(parsed);
+    storePreference(silenceStorageKey, String(parsed));
+  }
+
+  /** 语速：范围来自 voiceTempo.ts，取值必须过 isVoiceSpeed。 */
+  function changeSpeed(value: string | null) {
+    const parsed = Number.parseFloat(value ?? "");
+    if (!isVoiceSpeed(parsed)) return;
+    setSpeed(parsed);
+    storePreference(speedStorageKey, String(parsed));
+  }
+
+  /** 语气：和浮层一样存原文，读取时再交给 normalizeVoiceInstruction。 */
+  function changeInstruction(value: string) {
+    setInstruction(value);
+    storePreference(voiceInstructionStorageKey, value);
+  }
+
+  /** seed：只有 0..2147483647 的整数才写入，输入途中的空值不动已经存下的值。 */
+  function changeSeed(value: number | string) {
+    setSeedValue(value);
+    const parsed =
+      typeof value === "number" ? value : Number.parseInt(value, 10);
+    if (isValidSeed(parsed)) storePreference(seedStorageKey, String(parsed));
+  }
+
+  /** 参考音频：校验项与提示文案都照搬 VoiceCall.tsx 的 handleCloneFile。 */
+  async function pickCloneFile(file: File | null) {
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      setCloneNotice({
+        tone: "error",
+        text: "参考音频太大了，请控制在 8MB 以内（建议 5–20 秒清晰人声 WAV）。",
+      });
+      cloneResetRef.current?.();
+      return;
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (
+      bytes.length < 12 ||
+      String.fromCharCode(...bytes.slice(0, 4)) !== "RIFF" ||
+      String.fromCharCode(...bytes.slice(8, 12)) !== "WAVE"
+    ) {
+      setCloneNotice({
+        tone: "error",
+        text: "请选择 WAV 格式的参考音频（任意采样率；5–20 秒清晰人声，原话要和音频完全一致）。",
+      });
+      cloneResetRef.current?.();
+      return;
+    }
+    // 分块转 base64：一次 spread 整个文件会撑爆函数参数栈。
+    let binary = "";
+    const chunk = 0x8000;
+    for (let offset = 0; offset < bytes.length; offset += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk));
+    }
+    setCloneAudio({ fileName: file.name, base64: btoa(binary) });
+    setCloneNotice(null);
+  }
+
+  /** 保存克隆音色：调用顺序与提示文案都照搬 VoiceCall.tsx 的 saveClone。 */
+  async function saveClone() {
+    if (!cloneAudio || cloneText.trim().length === 0 || cloneBusy) return;
+    setCloneBusy(true);
+    setCloneNotice(null);
+    try {
+      const result = await cloneVoice({
+        audioBase64: cloneAudio.base64,
+        refText: cloneText.trim(),
+      });
+      setCloneAudio(null);
+      setCloneText("");
+      cloneResetRef.current?.();
+      setCloneNotice({
+        tone: "success",
+        text: `已保存并固定音色 ${result.voiceId}，下一句开始生效。`,
+      });
+      // 浮层里对应的是 setEngineRefresh：克隆只往引擎目录写一份音色文件，
+      // 插件配置的 voiceId 并不改动，所以这里也只重读一次引擎状态，
+      // 让下面「当前生效的声音」显示这个新音色。
+      if (active) void status.refetch();
+    } catch (error) {
+      setCloneNotice({
+        tone: "error",
+        text:
+          error instanceof Error ? error.message : "克隆音色失败，请再试一次。",
+      });
+    } finally {
+      setCloneBusy(false);
+    }
+  }
+
   const breeze = status.data?.breeze ?? diagnostics?.voice?.breeze;
   const asr = status.data?.asr ?? diagnostics?.voice?.asr;
   const defaults = status.data?.defaults ?? diagnostics?.voice?.defaults;
+  // 固定音色：语气描述的叫法跟着它变（见下面的语音偏好区块）。
+  const fixedVoiceId = defaults?.voiceId ?? null;
   const profileCount = diagnostics?.speakerProfiles ?? 0;
   const audioFiles = diagnostics?.audioFiles ?? 0;
   const audioBytes = diagnostics?.audioBytes ?? 0;
@@ -537,6 +811,249 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
             </p>
           </section>
 
+          <section className={styles.section} aria-label="语音偏好（本机）">
+            <h3 className={styles.sectionTitle}>
+              语音偏好
+              <small>本机偏好 · 存在这台浏览器里，换设备或换浏览器不会跟过去</small>
+            </h3>
+            <p className={styles.note}>
+              前四项写在浏览器 localStorage
+              里，不是「按人物保存到服务端」的配置：上面的语音开关和插件中心「配置」里的
+              音色 ID、默认语气、seed 都存在服务端，清理站点数据也不会动它们；而这里填的
+              值会在每次合成时随请求发出，优先级更高，但同样不会改动服务端配置。第五项
+              「克隆音色」相反——它真的往本机语音引擎的目录里写一份音色文件，换浏览器也还在。
+            </p>
+            <div className={styles.prefs}>
+              <Select
+                label="停顿多久算说完"
+                description="默认 1.0 秒；稍微停顿补充信息不会马上变成新消息。觉得太灵敏就调长，想更快回复就调短。"
+                data={SILENCE_OPTIONS}
+                value={String(silenceMs)}
+                allowDeselect={false}
+                onChange={changeSilence}
+              />
+              <Select
+                label="语速"
+                description="只改变说话的节奏，不改变音色和音高；范围 0.8×–1.3×，默认 1.0× 原速。"
+                data={SPEED_OPTIONS}
+                value={String(speed)}
+                allowDeselect={false}
+                onChange={changeSpeed}
+              />
+              <NumberInput
+                label="固定 seed"
+                description="整数 0–2147483647，默认 42。同一段文字配同一个 seed，合出来的细节才稳定可复现。"
+                value={seedValue}
+                min={0}
+                max={seedMax}
+                step={1}
+                allowDecimal={false}
+                clampBehavior="strict"
+                onChange={changeSeed}
+              />
+              <Textarea
+                className={styles.prefWide}
+                label={
+                  fixedVoiceId
+                    ? `语气描述（音色已固定为 ${fixedVoiceId}，这里只调语气）`
+                    : "语气 / 音色描述（还没有固定音色时用它描述音色）"
+                }
+                description="模型为本轮给出了语气时以它为准；这里是你自己保存的默认表演指导。留空、或就是中性默认（Speak clearly and naturally.）时，服务端仍用自己的默认语气。"
+                value={instruction}
+                onChange={(event) =>
+                  changeInstruction(event.currentTarget.value)
+                }
+                autosize
+                minRows={2}
+                maxRows={4}
+                maxLength={1000}
+              />
+            </div>
+            <div className={styles.clone}>
+              <h4 className={styles.cloneTitle}>克隆音色</h4>
+              <p className={styles.note}>
+                准备 5–20 秒清晰人声 WAV，并填写这段音频里说的原话（必须一字不差）。
+                保存会覆盖当前固定音色（{fixedVoiceId ?? "dafeiyu"}），下一句立即生效。
+              </p>
+              <div className={styles.cloneFileRow}>
+                <FileButton
+                  accept=".wav,audio/wav,audio/x-wav"
+                  resetRef={cloneResetRef}
+                  disabled={cloneBusy}
+                  onChange={(file) => {
+                    void pickCloneFile(file);
+                  }}
+                >
+                  {(props) => (
+                    <Button
+                      {...props}
+                      size="sm"
+                      variant="default"
+                      aria-label="选择参考音频（WAV，不超过 8MB）"
+                    >
+                      选择参考音频
+                    </Button>
+                  )}
+                </FileButton>
+                <span className={styles.cloneFileName}>
+                  {cloneAudio
+                    ? `已选择：${cloneAudio.fileName}`
+                    : "还没有选择参考音频"}
+                </span>
+              </div>
+              <Textarea
+                label="参考音频里的原话"
+                description="必须和音频里说的一字不差，否则克隆出来的音色会走样。"
+                value={cloneText}
+                onChange={(event) => setCloneText(event.currentTarget.value)}
+                autosize
+                minRows={2}
+                maxRows={4}
+                maxLength={2000}
+                disabled={cloneBusy}
+              />
+              {cloneNotice && (
+                <p
+                  className={styles.cloneNotice}
+                  data-tone={cloneNotice.tone}
+                  role={cloneNotice.tone === "error" ? "alert" : "status"}
+                >
+                  {cloneNotice.text}
+                </p>
+              )}
+              <div className={styles.cloneActions}>
+                <Button
+                  size="sm"
+                  loading={cloneBusy}
+                  disabled={
+                    cloneBusy || !cloneAudio || cloneText.trim().length === 0
+                  }
+                  onClick={() => {
+                    void saveClone();
+                  }}
+                >
+                  {cloneBusy ? "正在保存音色…" : "保存克隆音色"}
+                </Button>
+              </div>
+            </div>
+            <p className={styles.note}>
+              前四项改完就写进本机，没有「保存」按钮；它们在下一次合成（语音条与通话）和
+              下一次录音的收句判定时被读走。克隆音色是唯一要点按钮的一项，结果由本地语音
+              引擎返回，成功后立刻成为固定音色。
+            </p>
+          </section>
+
+          <section className={styles.section} aria-label="麦克风采集">
+            <h3 className={styles.sectionTitle}>
+              麦克风采集
+              <small>只影响本机浏览器，改完对下一次录音生效</small>
+            </h3>
+            <div className={styles.switches}>
+              {MIC_SWITCHES.map((item) => {
+                const field = plugin.configSchema.find(
+                  (candidate) => candidate.key === item.key,
+                );
+                const saving = savingKey === item.key;
+                return (
+                  <div key={item.key} className={styles.switchRow}>
+                    <Switch
+                      checked={config[item.key] === true}
+                      label={field?.label ?? item.label}
+                      description={field?.description ?? item.description}
+                      disabled={saveConfig.isPending}
+                      onChange={(event) =>
+                        saveConfig.mutate({
+                          [item.key]: event.currentTarget.checked,
+                        })
+                      }
+                    />
+                    {saving && <span className={styles.savingHint}>保存中…</span>}
+                  </div>
+                );
+              })}
+            </div>
+            <p className={styles.note}>
+              默认两项都关闭。浏览器降噪（WebRTC APM）会把判定为噪声的 10 ms 音频帧整帧
+              置成数字零，录音里出现一段段硬静音，听起来一卡一卡，识别也被切成碎片；
+              所以只有环境噪声实在太大时才值得打开。用外放而不是耳机时，再打开回声消除。
+            </p>
+          </section>
+
+          <section className={styles.section} aria-label="最近一次录音">
+            <h3 className={styles.sectionTitle}>
+              最近一次录音
+              <small>采集健康度，来自浏览器本地存储</small>
+            </h3>
+            {captureDiagnostics ? (
+              <>
+                <div className={styles.statGrid}>
+                  <div className={styles.stat}>
+                    <span>录音时长</span>
+                    <strong>{formatMs(captureDiagnostics.durationMs)}</strong>
+                    <small>
+                      {(captureDiagnostics.sampleRate ?? 0) / 1000} kHz 单声道
+                    </small>
+                  </div>
+                  <div className={styles.stat}>
+                    <span>精确零值段</span>
+                    <strong>{captureDiagnostics.zeroRuns} 段</strong>
+                    <small>
+                      合计 {formatMs(captureDiagnostics.zeroTotalMs)}，最长{" "}
+                      {formatMs(captureDiagnostics.longestZeroMs)}
+                    </small>
+                  </div>
+                  <div className={styles.stat}>
+                    <span>≥8 ms 空洞</span>
+                    <strong>{captureDiagnostics.holeRuns} 段</strong>
+                    <small>
+                      合计 {formatMs(captureDiagnostics.holeMs)}
+                      {captureDiagnostics.holeRuns > 0
+                        ? "，被整帧掐掉的可疑位置"
+                        : "，没有被整帧掐掉"}
+                    </small>
+                  </div>
+                  <div className={styles.stat}>
+                    <span>真实丢帧</span>
+                    <strong>{captureDiagnostics.gapCount} 次</strong>
+                    <small>
+                      缺失 {captureDiagnostics.lostSamples} 样本
+                      {captureDiagnostics.timelineOverflow ? "，时间轴溢出过" : ""}
+                    </small>
+                  </div>
+                  <div className={styles.stat}>
+                    <span>头尾裁剪</span>
+                    <strong>
+                      {formatMs(captureDiagnostics.trimmedHeadMs)} /{" "}
+                      {formatMs(captureDiagnostics.trimmedTailMs)}
+                    </strong>
+                    <small>开麦预热与结尾零值只保留 200 ms</small>
+                  </div>
+                  <div className={styles.stat}>
+                    <span>兜底填充</span>
+                    <strong>{captureDiagnostics.filledRuns} 段</strong>
+                    <small>
+                      合计 {formatMs(captureDiagnostics.filledMs)}，填成 -60 dBFS 抖动
+                    </small>
+                  </div>
+                </div>
+                <p className={styles.note}>
+                  采集设置：浏览器降噪
+                  {captureDiagnostics.noiseSuppression ? "开" : "关"} · 回声消除
+                  {captureDiagnostics.echoCancellation ? "开" : "关"} ·{" "}
+                  {new Date(captureDiagnostics.at).toLocaleString()}。≥8 ms 空洞
+                  基本只可能是降噪把整帧置零（或被掐帧的兜底结果）；「真实丢帧」才是
+                  采集链路真的缺了数据。两者一起看，才能分清是降噪又被打开，还是确实
+                  丢了帧。
+                </p>
+              </>
+            ) : (
+              <p className={styles.note}>
+                还没有录音记录。在聊天里发一条语音后，这里会显示时长、零值段、空洞、
+                丢帧与裁剪 / 填充的具体数字。
+              </p>
+            )}
+          </section>
+
           <section className={styles.section} aria-label="当前生效的声音">
             <h3 className={styles.sectionTitle}>
               当前生效的声音
@@ -562,6 +1079,8 @@ export function VoicePanel({ characterId, entry }: VoicePanelProps) {
             </div>
             <p className={styles.note}>
               这三项是 voice 插件配置的当前生效值，这里只读展示；改动请在插件中心完成。
+              上面「语音偏好」里的语气描述与 seed 属于本机偏好，只在合成请求里覆盖它们，
+              不会改动这里显示的服务端配置。
             </p>
           </section>
         </>

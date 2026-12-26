@@ -24,6 +24,12 @@ type Config struct {
 	MatchThreshold float64
 	LearnThreshold float64
 	MergeThreshold float64
+	// MicNoiseSuppression / MicEchoCancellation 是浏览器采集开关，默认全关：
+	// WebRTC APM 的降噪会把判定为噪声的 10 ms 帧整帧置成数字零，录音里出现
+	// 9~29 ms 的空洞，语音听起来一卡一卡、识别也被切碎。两项只传给前端
+	// getUserMedia，服务端不参与音频处理。
+	MicNoiseSuppression bool
+	MicEchoCancellation bool
 }
 
 func floatPtr(v float64) *float64 { return &v }
@@ -39,6 +45,8 @@ func ConfigFields() []plugin.ConfigField {
 		{Key: "cfgScale", Label: "情绪合成强度", Description: "Breeze 的 cfg_scale：官方默认 1.0 等于关闭引导，只有 2 到 3 才会让语气指令与 (laugh) 这类内联标签真正生效。实测 2.5 比 1.0 语速慢约 25%、基频起伏反而更平，所以它不是越大越夸张。只在带情绪的一轮使用，普通中性句子会自动回落到 1.0。", Type: "number", Default: defaultEmotionalCfgScale, Min: floatPtr(minCfgScale), Max: floatPtr(maxCfgScale), Advanced: true, Group: "声音"},
 		{Key: "seed", Label: "合成 Seed", Description: "固定合成随机种子以保持角色音色稳定。", Type: "number", Default: float64(42), Min: floatPtr(0), Max: floatPtr(2147483647), Advanced: true, Group: "声音"},
 		{Key: "warmOnStart", Label: "启动时预热引擎", Description: "该人物启用 voice 时预热共享 TTS/ASR 引擎；多人启用时复用池化实例。", Type: "boolean", Default: true, Group: "资源"},
+		{Key: "micNoiseSuppression", Label: "浏览器降噪", Description: "默认关闭。开着时浏览器（WebRTC APM）会把判定为噪声的 10 ms 音频帧整帧置成数字零，录音里出现 9~29 ms 的空洞：听起来一卡一卡，识别也会被切碎。关掉之后底噪会一起录进去，但 SenseVoice 对底噪鲁棒，裸音频更利于识别。", Type: "boolean", Default: false, Group: "采集"},
+		{Key: "micEchoCancellation", Label: "浏览器回声消除", Description: "默认关闭。用耳机时应该关闭；如果你用外放（扬声器）而不是耳机，打开它可以避免角色的语音回灌进麦克风。回声消除同样会改写波形，排查录音问题时先关掉。", Type: "boolean", Default: false, Group: "采集"},
 		{Key: "matchThreshold", Label: "声纹匹配阈值", Description: "余弦相似度达到该值视为同一声音。默认 0.40。", Type: "number", Default: 0.40, Min: floatPtr(0.20), Max: floatPtr(0.95), Advanced: true, Group: "声纹"},
 		{Key: "learnThreshold", Label: "声纹学习阈值", Description: "达到该值才更新声纹中心；应不低于匹配阈值。默认 0.50。", Type: "number", Default: 0.50, Min: floatPtr(0.20), Max: floatPtr(0.98), Advanced: true, Group: "声纹"},
 		{Key: "mergeThreshold", Label: "旧档案合并阈值", Description: "初始化时合并高度相似匿名档案所需的相似度。默认 0.38。", Type: "number", Default: 0.38, Min: floatPtr(0.20), Max: floatPtr(0.95), Advanced: true, Group: "声纹"},
@@ -48,7 +56,7 @@ func ConfigFields() []plugin.ConfigField {
 
 // DefaultConfig returns the package defaults independent of any saved character.
 func DefaultConfig() Config {
-	return Config{MessagesEnabled: true, CallsEnabled: true, VoiceprintEnabled: true, DefaultInstruction: "Speak clearly and naturally.", Seed: 42, CfgScale: defaultEmotionalCfgScale, WarmOnStart: true, LogLevel: "info", MatchThreshold: 0.40, LearnThreshold: 0.50, MergeThreshold: 0.38}
+	return Config{MessagesEnabled: true, CallsEnabled: true, VoiceprintEnabled: true, DefaultInstruction: "Speak clearly and naturally.", Seed: 42, CfgScale: defaultEmotionalCfgScale, WarmOnStart: true, LogLevel: "info", MatchThreshold: 0.40, LearnThreshold: 0.50, MergeThreshold: 0.38, MicNoiseSuppression: false, MicEchoCancellation: false}
 }
 
 // ParseConfig validates raw persisted JSON against ConfigFields and returns typed values.
@@ -76,6 +84,8 @@ func ParseConfig(raw json.RawMessage) (Config, error) {
 	cfg.MatchThreshold = normalized["matchThreshold"].(float64)
 	cfg.LearnThreshold = normalized["learnThreshold"].(float64)
 	cfg.MergeThreshold = normalized["mergeThreshold"].(float64)
+	cfg.MicNoiseSuppression = normalized["micNoiseSuppression"].(bool)
+	cfg.MicEchoCancellation = normalized["micEchoCancellation"].(bool)
 	if cfg.LearnThreshold < cfg.MatchThreshold {
 		return cfg, fmt.Errorf("learnThreshold must be >= matchThreshold")
 	}

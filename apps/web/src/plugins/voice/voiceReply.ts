@@ -24,19 +24,30 @@ function readStored(key: string) {
   }
 }
 
-function readSeed() {
+/** 音色种子：整段合成和流式朗读必须读到同一个值，否则同一条回复的音色会漂。 */
+export function readVoiceSeed() {
   const parsed = Number.parseInt(readStored(seedStorageKey) ?? "", 10);
   return Number.isFinite(parsed) && parsed >= 0 && parsed <= 2147483647
     ? parsed
     : fallbackSeed;
 }
 
-function readSpeed() {
+/** 语速：两条路径共用同一份读法，流式只是把 WSOLA 用在边到边的碎块上。 */
+export function readVoiceSpeed() {
   const parsed = Number.parseFloat(readStored(speedStorageKey) ?? "");
   return isVoiceSpeed(parsed) ? parsed : defaultVoiceSpeed;
 }
 
-function mergeSamples(chunks: readonly Float32Array[], total: number) {
+/** 本轮真正要用的语气描述：模型给的 tone 优先，其次才是用户保存的设置。 */
+export function resolveVoiceInstruction(tone: string | undefined) {
+  return (
+    tone?.trim() ||
+    normalizeVoiceInstruction(readStored(voiceInstructionStorageKey))
+  );
+}
+
+/** 把若干块 PCM 拼成一段连续的样本。 */
+export function mergeSamples(chunks: readonly Float32Array[], total: number) {
   const merged = new Float32Array(total);
   let offset = 0;
   for (const chunk of chunks) {
@@ -46,25 +57,40 @@ function mergeSamples(chunks: readonly Float32Array[], total: number) {
   return merged;
 }
 
-/** Whole-turn TTS for a model-chosen voice reply from text chat; returns the message with audio metadata. */
-export async function synthesizeVoiceReply(
-  message: Message,
-  tone: string | undefined,
-  signal: AbortSignal,
-): Promise<Message> {
-  const text = toSpeakable(message.content);
-  if (!text) throw new Error("回复里没有可朗读的文字。");
-  const instruction =
-    tone?.trim() ||
-    normalizeVoiceInstruction(readStored(voiceInstructionStorageKey));
+export interface SpeechWav {
+  wav: ArrayBuffer;
+  samples: Float32Array;
+  sampleRate: number;
+}
+
+/**
+ * 把一段完整文本一次性合成成整段 WAV（HTTP 一次到底）。
+ *
+ * 整段回复和「流式连不上时的兜底」都走这一份实现，两条路径的音色、语速、
+ * 结果完全一致；区别只在于流式平时是边收边播，这里是一次收完。
+ */
+export async function synthesizeSpeechWav({
+  text,
+  instruction,
+  seed,
+  speed,
+  signal,
+}: {
+  text: string;
+  instruction?: string;
+  seed?: number;
+  speed: number;
+  signal?: AbortSignal;
+}): Promise<SpeechWav> {
+  // 流式兜底这一侧没有可用的 AbortSignal；内部补一个永远不会触发的，
+  // 两条路径就都走同一个 openSpeech 调用。
   const response = await openSpeech({
     text,
     instruction,
-    seed: readSeed(),
-    signal,
+    seed,
+    signal: signal ?? new AbortController().signal,
   });
   const reader = response.stream.getReader();
-  const speed = readSpeed();
   const stretcher =
     speed === 1 ? null : new WsolaTimeStretcher(speed, response.sampleRate);
   const chunks: Float32Array[] = [];
@@ -109,7 +135,29 @@ export async function synthesizeVoiceReply(
     }
   }
   if (total === 0) throw new Error("语音合成没有返回音频。");
-  const wav = encodeWavMono(mergeSamples(chunks, total), response.sampleRate);
+  const samples = mergeSamples(chunks, total);
+  return {
+    wav: encodeWavMono(samples, response.sampleRate),
+    samples,
+    sampleRate: response.sampleRate,
+  };
+}
+
+/** Whole-turn TTS for a model-chosen voice reply from text chat; returns the message with audio metadata. */
+export async function synthesizeVoiceReply(
+  message: Message,
+  tone: string | undefined,
+  signal: AbortSignal,
+): Promise<Message> {
+  const text = toSpeakable(message.content);
+  if (!text) throw new Error("回复里没有可朗读的文字。");
+  const { wav } = await synthesizeSpeechWav({
+    text,
+    instruction: resolveVoiceInstruction(tone),
+    seed: readVoiceSeed(),
+    speed: readVoiceSpeed(),
+    signal,
+  });
   const audio = await saveMessageAudio(
     message.id,
     new Blob([wav], { type: "audio/wav" }),

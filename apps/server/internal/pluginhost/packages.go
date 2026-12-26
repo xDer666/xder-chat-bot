@@ -79,6 +79,11 @@ func builtinPackages() map[string]*Package {
 		// 它是核心插件：程序本身只提供界面，没有它这个人物就连文字对话都发不出去。
 		// 面板见 apps/web/src/plugins/panels/CoreChatPanel.tsx。
 		"core-chat": {ID: "core-chat", Name: "基础对话", Version: "1.0.0", Description: "官方内置插件：提供基础的语言交互与文字行为，包括核心系统提示词、分条规则与上下文窗口。", Kind: "native", Official: true, Native: true},
+		// 「角色立绘」同样是只声明槽位的原生插件：界面内容不走沙箱 iframe，而是由前端的命名
+		// 槽位渲染（apps/web/src/plugins/live2d/slot.tsx）。所以 UI 只写 Slots、不写 Entry——
+		// Entry 为空正是「没有界面文件、只有槽位」的表达。它没有独立的 Go 运行时，因此也
+		// 不声明 Config：立绘怎么画完全归插件自己，宿主只把槽位摆好。
+		"live2d": {ID: "live2d", Name: "角色立绘", Version: "1.0.0", Description: "官方内置插件：在聊天页呈现角色立绘（Live2D）。宽屏显示在左栏舞台，窄屏降级为消息区背景水印；模型不可用时回退静态头像。", Kind: "native", Official: true, Native: true, UI: &PackageUI{Title: "角色立绘", Slots: []string{"chat.stage", "chat.background"}}},
 	}
 	// 内置的官方插件全部是核心插件：界面由程序提供，能力由它们提供。缺了核心插件
 	// 就没有对应的基础能力（尤其 core-chat：没有它就连文字对话都发不出去）。

@@ -275,49 +275,6 @@
   gap: 0.6rem;
 }
 
-/* 「关于角色形象」：只读署名块，样式比设置分区轻一档。 */
-.credit {
-  display: grid;
-  gap: 0.5rem;
-  min-width: 0;
-  padding: 0.8rem 0.85rem;
-  border: 1px dashed var(--chat-line);
-  border-radius: 0.9rem;
-  background: var(--chat-bg);
-}
-.credit h3 {
-  margin: 0;
-  font-size: 0.86rem;
-}
-.creditList {
-  display: grid;
-  gap: 0.4rem;
-  margin: 0;
-}
-.creditRow {
-  display: grid;
-  grid-template-columns: 4.5rem minmax(0, 1fr);
-  align-items: baseline;
-  gap: 0.5rem;
-}
-.creditTerm {
-  color: var(--chat-muted);
-  font-size: 0.75rem;
-  line-height: 1.6;
-}
-.creditValue {
-  margin: 0;
-  color: var(--chat-text);
-  font-size: 0.78rem;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-.creditLink {
-  color: var(--chat-accent);
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
-}
-
 /* 手机上顺着插件中心外层的单列滚动走：面板里不再套内部滚动条，也不做粘性按钮。 */
 @media (max-width: 47rem), (max-height: 32rem) and (pointer: coarse) {
   .scopeRow {

@@ -1,6 +1,7 @@
 import {
   messageLimit,
   type Message,
+  type MessageAudio,
   type Session,
   type SessionDetail,
 } from "@xder/contracts";
@@ -14,17 +15,54 @@ import { nextReplyGapMs, waitForReplyGap } from "./replyPacing";
 const sessionsKey = ["sessions"] as const;
 const sessionKey = (id: string | null) => ["session", id] as const;
 
+/**
+ * 流式文字的渲染节流间隔。delta 常常几十毫秒就到一条，逐条 setState 只是让 React
+ * 反复合并同一段正文；约每 80ms 刷一次，肉眼看到的就是字一个个长出来。
+ * 用时间戳判断而不是 setTimeout/setInterval：这里不额外持有需要清理的定时器，
+ * 流结束、用户停止、离开会话时都不会有迟到的 setState，每条出口也不必清 timer。
+ */
+const deltaPublishIntervalMs = 80;
+
 // Optional spoken-reply extension supplied by a native frontend plugin. Core
-// chat owns the stream and transcript; the plugin only synthesizes/plays the
-// finished reply and turns failure into a boolean for the shared notice UI.
+// chat owns the stream and transcript; the plugin only turns reply text into
+// speech. Two paths, and the plugin decides per turn: `openStream` speaks the
+// reply while it is still being generated, `synthesize` renders the whole turn
+// after it ends.
 export interface SpokenReplyDelivery {
   prime?(): void;
+  /**
+   * 边生成边朗读：返回句柄后，聊天层每收到一段正文就 `push` 一次累积全文。
+   * 返回 null 表示这个插件不做流式，聊天层回落到下面的 `synthesize`。
+   */
+  openStream?(
+    instruction: string | undefined,
+    messageId: string,
+  ): SpokenReplyStream | null;
   synthesize(
     message: Message,
     instruction: string | undefined,
     signal: AbortSignal,
   ): Promise<Message>;
   autoPlay(message: Message): Promise<boolean>;
+}
+
+/**
+ * 一次「边生成边朗读」的句柄。聊天层只负责喂文本和收尾；分句、合成、排程播放、
+ * 落库全部归插件。
+ */
+export interface SpokenReplyStream {
+  /**
+   * 传入到目前为止的**完整正文**，不是增量。插件自己 diff 出还没念过的部分——
+   * 聊天层手里的正文会随服务端的权威结果被替换或回退，只有累积全文能对齐。
+   */
+  push(text: string): void;
+  /**
+   * 正文说完了：把剩余文本喂进去，等音频流收尾，把它挂到这条消息上。
+   * 返回 null 表示这一轮没有产生可保存的音频（例如全文没有可朗读的文字）。
+   */
+  finish(messageId: string): Promise<MessageAudio | null>;
+  /** 用户停止、生成失败或换会话：立刻静音，之后到达的音频一律丢弃。 */
+  cancel(): void;
 }
 
 export type ChatPhase =
@@ -39,6 +77,22 @@ interface Operation {
   hiddenReplyIds?: Set<string>;
   replyMode?: "text" | "voice";
   instruction?: string;
+  /** 语音插件正在「边生成边朗读」时的句柄；为空表示这一轮没有活动语音流。 */
+  spokenStream?: SpokenReplyStream;
+  /** 上一次因 delta 触发 publish 的时间戳，只用于节流，不参与渲染。 */
+  lastDeltaPublishAt?: number;
+}
+
+/**
+ * 掐掉正在出声的语音流。幂等：先摘掉句柄再 cancel，
+ * 所以「停止 → 失败 → 离开」这类多条出口重复调用也安全，不会 cancel 第二次。
+ */
+function cancelSpokenStream(task: Operation | null | undefined) {
+  if (!task) return;
+  const stream = task.spokenStream;
+  if (!stream) return;
+  task.spokenStream = undefined;
+  stream.cancel();
 }
 
 interface Notice {
@@ -145,6 +199,8 @@ export function useChat(
     if (previous && previous.sessionId !== sessionId) {
       operation.current = null;
       previous.controller.abort();
+      // 换会话：上一轮还在播的语音必须先静音，别把旧会话的声音带到新会话。
+      cancelSpokenStream(previous);
       setActivity(null);
     }
     setNotice(null);
@@ -155,6 +211,8 @@ export function useChat(
       const previous = operation.current;
       operation.current = null;
       previous?.controller.abort();
+      // 卸载：同样是立刻静音，不给插件留下无人接管的声音。
+      cancelSpokenStream(previous);
     },
     [],
   );
@@ -200,6 +258,8 @@ export function useChat(
     const task = operation.current;
     operation.current = null;
     task?.controller.abort();
+    // 离开（新建对话、切走、卸载）＝ 立刻静音。
+    cancelSpokenStream(task);
     setActivity(null);
     setNotice(null);
   }
@@ -353,15 +413,44 @@ export function useChat(
             task.pair
           ) {
             const [user, assistant] = task.pair;
-            task.pair = [
-              user,
-              { ...assistant, content: assistant.content + event.text },
-            ];
-            // Buffer deltas; the transcript shows the reply only after it settles.
+            const text = assistant.content + event.text;
+            task.pair = [user, { ...assistant, content: text }];
+            // 语音流式要等到第一个 delta 才开店，不能更早。服务端的事件顺序是
+            // start → replyMode → tone → delta：在 replyMode 那一刻语气还没到，
+            // 提前开店会把这一轮的表演指令丢掉（这正是上一轮修过的「语气从不生效」）。
+            // 而第一个 delta 之前本来就没有字可念，推迟到这里没有任何延迟代价。
+            if (
+              task.replyMode === "voice" &&
+              !task.spokenStream &&
+              spokenReply?.openStream
+            ) {
+              // 拿不到句柄（null）就静默回落到收尾时的 synthesize 整段合成，
+              // 下面那条老路径一行都不用改。
+              const stream = spokenReply.openStream(task.instruction, assistant.id);
+              if (stream) task.spokenStream = stream;
+            }
+            // 喂的是累积后的完整正文（不是增量），插件自己 diff 出没念过的部分。
+            // 这里不节流——朗读要跟着文字走，掉句子比多推一次难看得多。
+            task.spokenStream?.push(text);
+            // 渲染节流：约每 80ms 最多 publish 一次，气泡随文字增长而不是整段蹦出。
+            // 被跳过的中间几帧不会丢字：下一次 publish 带的就是最新累积值，
+            // 流结束时还有一次收尾 publish + commit 兜底。
+            const now = Date.now();
+            if (now - (task.lastDeltaPublishAt ?? 0) >= deltaPublishIntervalMs) {
+              task.lastDeltaPublishAt = now;
+              publish(task);
+            }
           }
         },
       });
-      if (!isCurrent(task) || !task.pair) return;
+      if (!isCurrent(task) || !task.pair) {
+        // 这轮已经不是当前任务（换会话、被新任务顶掉）：语音不能继续出声。
+        cancelSpokenStream(task);
+        return;
+      }
+      // 节流可能压掉了最后几个 delta；流已结束，补一次 publish 让气泡走完最终正文，
+      // 紧随其后的 commitMessages 会用服务端权威内容覆盖这份本地累积值。
+      publish(task);
       const [first] = replies;
       const final = replies.at(-1);
       if (!first || !final) throw new Error("回复流缺少最终状态。");
@@ -377,20 +466,35 @@ export function useChat(
         task.hiddenReplyIds = new Set(replies.map((reply) => reply.id));
         task.phase = "delivering";
         publish(task);
+        // replyMode 那一刻开的流：正文已经随 delta 喂完，这里只等音频收尾。
+        const stream = task.spokenStream;
         try {
-          const voiced = await spokenReply.synthesize(
-            first,
-            task.instruction,
-            signal,
-          );
-          if (!isCurrent(task)) return;
+          let voiced: Message;
+          if (stream) {
+            const audio = await stream.finish(first.id);
+            // finish 一返回这轮流式就结束了：先摘掉句柄，
+            // 免得后面的失败/离开出口去 cancel 一个已经收尾的流。
+            if (task.spokenStream === stream) task.spokenStream = undefined;
+            if (!isCurrent(task)) return;
+            // 音频在流式期间已经边生成边播过，这里只是把可保存的 audio 挂回消息；
+            // 拿不到音频（例如正文没有可朗读的字）就退回纯文字，别把回复静默吞掉。
+            voiced = audio ? { ...first, audio } : first;
+          } else {
+            voiced = await spokenReply.synthesize(
+              first,
+              task.instruction,
+              signal,
+            );
+            if (!isCurrent(task)) return;
+          }
           const hidden = new Set(task.hiddenReplyIds ?? []);
           hidden.delete(first.id);
           task.hiddenReplyIds = hidden;
           commitMessages(id, [task.pair[0], voiced]);
           publish(task);
           setNotice(null);
-          if (voiced.audio) {
+          // 流式路径的音频已经播过了，不能再 autoPlay 一遍；整段合成的老路径保持原样。
+          if (!stream && voiced.audio) {
             void spokenReply.autoPlay(voiced).then((played) => {
               if (!played)
                 setNotice({
@@ -400,6 +504,8 @@ export function useChat(
             });
           }
         } catch (error) {
+          // 合成/收尾失败：先把还在出声的流掐掉，再照现状退回文字。
+          cancelSpokenStream(task);
           if (!isCurrent(task)) return;
           task.hiddenReplyIds = new Set();
           commitMessages(id, [task.pair[0], ...replies]);
@@ -410,6 +516,8 @@ export function useChat(
           });
         }
       } else {
+        // 不是「语音 + 完整结束」的路径（纯文字、停止、失败）：这一轮不该留下还开着的语音流。
+        cancelSpokenStream(task);
         if (later.length > 0)
           task.hiddenReplyIds = new Set(later.map((reply) => reply.id));
         commitMessages(id, [task.pair[0], first]);
@@ -436,6 +544,8 @@ export function useChat(
         }
       }
     } catch (error) {
+      // 生成中断或失败：先静音，别让语音继续往下念。
+      cancelSpokenStream(task);
       if (!isCurrent(task)) return;
       const id = task.sessionId;
       if (task.pair && id !== null) {
@@ -447,6 +557,9 @@ export function useChat(
         text: task.pair ? errorText(error) : `未能发送：${errorText(error)}`,
       });
     } finally {
+      // 兜底：这一轮已经结束，任何还挂着的语音流都不该继续出声
+      // （正常路径上句柄早已清空或 finish 过了，这里是一次空操作）。
+      cancelSpokenStream(task);
       finish(task);
       if (task.sessionId !== null) {
         void queryClient.invalidateQueries({
@@ -468,6 +581,9 @@ export function useChat(
     )
       return;
     task.phase = "stopping";
+    // 用户按了停止：立刻静音，音频不能比文字多念一段。
+    // 这里只掐声音；能否停止的判断（phase === "streaming"）保持原样。
+    cancelSpokenStream(task);
     setNotice(null);
     publish(task);
     try {
@@ -489,14 +605,39 @@ export function useChat(
   }
 
   const active = activity?.sessionId === sessionId ? activity : null;
+  // 正在流式朗读的那一条助手消息必须放出来：音频已经边生成边响了，屏幕上不能空着，
+  // 要交给 voice 插件的 renderMessage 画成「正在朗读」的无时长语音条。它同时被两条
+  // 藏匿规则挡着（hiddenReplyIds 在 replyMode 那一刻就设好了），所以这里单独开口子。
+  // 文字仍然不会露出来：renderMessage 认领了这条 id 就轮不到默认的气泡渲染。
+  // 音频落库、句柄清掉之后就回到普通路径，换成带时长的真语音条。
+  const speakingId = active?.spokenStream ? active.pair?.[1]?.id : undefined;
+  // 两条藏匿规则对「服务端行」和「本地流式行」一视同仁：语音插件还没交付完的
+  // 回复不能露文字，语音模式下也不能把文字先闪出来。
+  const hiddenReply = (id: string) =>
+    id !== speakingId &&
+    (pluginHiddenIds.has(id) || active?.hiddenReplyIds?.has(id) === true);
   const settled = (detail.data?.messages ?? []).filter(
-    ({ status, id }) =>
-      status !== "streaming" &&
-      !active?.hiddenReplyIds?.has(id) &&
-      !pluginHiddenIds.has(id),
+    ({ status, id }) => status !== "streaming" && !hiddenReply(id),
   );
+  const settledIds = new Set(settled.map(({ id }) => id));
+  /*
+   * 本次生成还没结束：本地 pair 也要进消息列表，气泡才能边收边长。
+   * - 用户那条 start 一到就显示（服务端把它标成什么状态都不影响）；
+   * - 助手那条在文字模式下随 delta 长出来；语音模式默认藏着（否则文字会先闪一下
+   *   再变成语音条），只有 `speakingId` 那一条例外——音频正在响，屏幕上不能空着；
+   * - 已经在 settled 里的 id 直接跳过：mergeMessages 是后者覆盖前者，
+   *   本地流式副本不能盖掉权威内容（否则 commit 上来的 audio 会被抹掉）。
+   */
   const visiblePending =
-    active?.pair?.filter(({ status }) => status !== "streaming") ?? [];
+    active?.pair?.filter(({ id, role, status, content }) => {
+      if (settledIds.has(id) || hiddenReply(id)) return false;
+      if (role === "user") return true;
+      return (
+        status !== "streaming" ||
+        id === speakingId ||
+        (active?.replyMode !== "voice" && content.length > 0)
+      );
+    }) ?? [];
   const messages = mergeMessages(settled, visiblePending);
   const phase: ChatPhase = active?.phase ?? "idle";
   const waitingForReply =

@@ -15,7 +15,7 @@ import (
 
 // corePluginIDs 是 builtinPackages 里登记的全部官方核心插件。程序本身只提供界面，
 // 这些包提供基础能力，所以它们必须随每个（含新建的）人物自带、启用、且不可卸载/停用。
-var corePluginIDs = []string{"core-chat", "iterative-persona", "proactive", "terminal", "voice"}
+var corePluginIDs = []string{"core-chat", "iterative-persona", "live2d", "proactive", "terminal", "voice"}
 
 func catalogByID(t *testing.T, a *testApp, characterID string) map[string]pluginhost.CatalogEntry {
 	t.Helper()
@@ -49,7 +49,7 @@ func TestAppAutoInstallsCorePluginsForEveryCharacter(t *testing.T) {
 		options.DisableCorePlugins = false
 	})
 
-	// 默认人物：五个官方插件全部已安装并启用，并且都带 core 标记。
+	// 默认人物：六个官方插件全部已安装并启用，并且都带 core 标记。
 	installed := catalogByID(t, a, "")
 	for _, id := range corePluginIDs {
 		entry, ok := installed[id]
@@ -63,6 +63,20 @@ func TestAppAutoInstallsCorePluginsForEveryCharacter(t *testing.T) {
 	baseChat := installed["core-chat"]
 	if baseChat.Name != "基础对话" || baseChat.Version != "1.0.0" {
 		t.Fatalf("core-chat entry = %+v, want 基础对话 v1.0.0", baseChat)
+	}
+	// live2d 是只声明槽位的原生插件：没有独立的 Go 运行时，界面内容由前端槽位
+	// （apps/web/src/plugins/live2d）提供。ui.entry 必须留空——非空会被前端当成沙箱 iframe
+	// 页面加载，而原生包并没有那套文件；ui.slots 必须把舞台与水印两个槽位都声明出来，
+	// 否则前端不知道该把这个插件的立绘放进哪一栏。
+	live2d := installed["live2d"]
+	if live2d.UI == nil {
+		t.Fatalf("live2d entry has no ui block: %+v", live2d)
+	}
+	if live2d.UI.Entry != "" {
+		t.Fatalf("live2d ui.entry = %q, want empty (native slot-only plugin)", live2d.UI.Entry)
+	}
+	if got, want := strings.Join(live2d.UI.Slots, ","), "chat.stage,chat.background"; got != want {
+		t.Fatalf("live2d ui.slots = %q, want %q", got, want)
 	}
 
 	// 新建人物同样自带全部核心插件。

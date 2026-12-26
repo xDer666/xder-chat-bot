@@ -1,0 +1,43 @@
+/*
+ * 槽位是「铺满父容器的一块区域」，不是详情页里的一张卡片：
+ * 尺寸完全由外壳决定（100% 宽高），这里不写死高度、不留外框、不出现滚动条。
+ */
+.root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  /* 装饰层：聊天页的点击要能穿过去，落到下面的消息流上。 */
+  pointer-events: none;
+}
+
+/*
+ * 铺满规则写在槽位自己的样式表里，而不是另写一套 iframe 和加载遮罩：
+ * PluginUiFrame 内部是「外层 div > .stage > iframe + 加载遮罩」，把外壳两层拉成
+ * 100% 高，遮罩（absolute + inset: 0）自己就铺满了；iframe 的详情页外观
+ * （480px 固定高、边框、圆角、底色）被覆盖成透明满屏。
+ *
+ * 选择器都带 [data-chrome="fill"] 作用域，详情页那张卡片完全不受影响——
+ * 两个形态共用同一个组件，样式差异只在这一处收敛。
+ */
+.root [data-chrome="fill"] {
+  height: 100%;
+  min-height: 0;
+  /* fill 形态不渲染底部说明文字，网格的行间距会变成多余的顶部留白。 */
+  gap: 0;
+}
+
+.root [data-chrome="fill"] > div {
+  height: 100%;
+  min-height: 0;
+}
+
+.root [data-chrome="fill"] iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  /* 槽位是背景/舞台，界面自己决定画什么；外层不该再垫一层底色。 */
+  background: transparent;
+}

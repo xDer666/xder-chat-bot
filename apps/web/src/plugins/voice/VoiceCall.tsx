@@ -27,14 +27,18 @@ import {
   updateVoiceCall,
 } from "./voiceApi";
 import {
+  buildCaptureConstraints,
+  defaultVoiceMicOptions,
   EnergyVad,
-  encodeWav16kMono,
   encodeWavMono,
   ContinuousAudioTimeline,
-  normalizeVoicePeak,
+  prepareCaptureAudio,
+  publishCaptureDiagnostics,
   readCaptureMessage,
   voiceSilenceOptions,
   voiceVadConfig,
+  type VoiceMicOptions,
+  type VoiceTimelineStats,
 } from "./voiceCapture";
 import {
   createSpeechChunker,
@@ -190,17 +194,29 @@ const engineStateText: Record<string, string> = {
 interface VoiceCallProps {
   sessionId: string | null;
   onClose: () => void;
+  /**
+   * 只显示设置、不拨号。**现在没有任何入口再传它**：语音设置已经归「插件管理 →
+   * 语音」的面板（本机偏好与克隆音色都在那里），聊天菜单那条注入也撤掉了。
+   * 保留这个模式是因为它内部那套本地偏好的读盘逻辑与通话共用；要清理就在
+   * 能真机验收通话之后再整块删，别在没有通话验证的情况下动它。
+   */
   settingsOnly?: boolean;
+  /** 浏览器采集开关：默认两项都关，见 voiceCapture.ts 的 VoiceMicOptions。 */
+  micOptions?: VoiceMicOptions;
 }
 
 export function VoiceCall({
   sessionId,
   onClose,
   settingsOnly = false,
+  micOptions = defaultVoiceMicOptions,
 }: VoiceCallProps) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const reduceMotion = useReducedMotion();
+  // 采集开关跟着插件配置走；用 ref 读，getUserMedia 永远拿到最新的值。
+  const micOptionsRef = useRef(micOptions);
+  micOptionsRef.current = micOptions;
   const [phase, setPhaseState] = useState<CallPhase>(
     settingsOnly ? "ready" : "ringing",
   );
@@ -1231,16 +1247,25 @@ export function VoiceCall({
     }
   }
 
-  async function transcribeUtterance(samples: Float32Array) {
+  async function transcribeUtterance(
+    samples: Float32Array,
+    timelineStats: VoiceTimelineStats = {},
+  ) {
     if (!activeRef.current) return;
     setPhase("transcribing");
     setNotice(null);
     const controller = new AbortController();
     transcribeAbortRef.current = controller;
     try {
-      // 每轮提交前统一电平：峰值归一化到 -3 dBFS（最多放大 20 dB）。
-      // 识别和存下来的用户语音条用的是同一份音频。
-      const wav = encodeWav16kMono(normalizeVoicePeak(samples).audio);
+      // 每轮提交前统一处理：裁掉过长的头尾预热零值、把被掐成数字零的帧填回极低
+      // 电平抖动，再做峰值归一化（-3 dBFS，最多放大 20 dB）。识别和存下来的用户
+      // 语音条用的是同一份音频。
+      const prepared = prepareCaptureAudio(samples, {
+        mic: micOptionsRef.current,
+        timeline: timelineStats,
+      });
+      publishCaptureDiagnostics(prepared.diagnostics);
+      const wav = prepared.wav;
       const recording = new Blob([wav], { type: "audio/wav" });
       const result = await transcribeWav(recording, controller.signal);
       if (!activeRef.current || controller.signal.aborted) return;
@@ -1304,10 +1329,16 @@ export function VoiceCall({
     if (!activeRef.current || phaseRef.current !== "listening") return;
     pendingSegmentRef.current = null;
     const audio = timeline.slice(pending.start, pending.end);
+    // 丢帧统计要在时间轴被裁掉这一段之前取出来，随音频一起进诊断日志。
+    const timelineStats: VoiceTimelineStats = {
+      gapCount: timeline.gapCount,
+      lostSamples: timeline.lostSamples,
+      overflowed: timeline.overflowed,
+    };
     // 已提交的部分从时间轴裁掉，长时间通话不会无限增长。
     timeline.discardBefore(pending.end);
     if (audio.length === 0) return;
-    void transcribeUtterance(audio);
+    void transcribeUtterance(audio, timelineStats);
   }
 
   async function connectCall(greeting: string, tone = "") {
@@ -1325,13 +1356,9 @@ export function VoiceCall({
     setPhase("listening");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          sampleRate: 16000,
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: false,
-        },
+        // 通话同样不做浏览器侧的降噪 / 回声消除：APM 会把 10 ms 帧整帧置零，
+        // 语音听起来一卡一卡，识别也被切碎。需要时在 voice 插件面板里打开。
+        audio: buildCaptureConstraints(micOptionsRef.current),
       });
       if (!activeRef.current) {
         for (const track of stream.getTracks()) track.stop();

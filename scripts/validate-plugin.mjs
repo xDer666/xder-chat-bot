@@ -36,6 +36,10 @@ const OPTION_FIELDS = new Set(["value", "label"]);
 const SERVER_FIELDS = new Set(["id", "command", "args", "env", "cwd"]);
 const SKILL_FIELDS = new Set(["name", "description", "path"]);
 const UI_FIELDS = new Set(["entry", "title", "description", "slots"]);
+// 宿主真正渲染的命名槽位，与 apps/web/src/plugins/slots/types.ts 的 SlotName 一一对应，
+// 改这里时要一起改那一处。plugin.detail.view 不在列表里：它是插件详情页的 iframe 通道，
+// 由 ui.entry 本身触发，不是槽位名，写进 ui.slots 会被宿主当未知槽位跳过。
+const KNOWN_SLOTS = ["chat.stage", "chat.background"];
 
 const findings = [];
 const pass = (text) => findings.push({ tier: "ok", text });
@@ -602,9 +606,11 @@ function checkUi(manifest, root) {
     if (!Array.isArray(slots) || slots.some((slot) => typeof slot !== "string")) {
       fail("ui.slots 必须是字符串数组");
     } else {
-      const unknownSlots = slots.filter((slot) => slot !== "plugin.detail.view");
-      if (unknownSlots.length > 0) warn("ui.slots 里的 " + unknownSlots.join("、") + " 目前没有宿主渲染；现在只驱动 plugin.detail.view");
-      else pass("ui.slots 只声明了 plugin.detail.view");
+      const unknownSlots = slots.filter((slot) => !KNOWN_SLOTS.includes(slot));
+      if (slots.length === 0) warn("ui.slots 是空数组；不需要这个字段就整个删掉");
+      else if (unknownSlots.length > 0)
+        warn("ui.slots 里的 " + unknownSlots.join("、") + " 宿主不渲染，那份界面会被跳过；当前可用槽位：" + KNOWN_SLOTS.join("、"));
+      else pass("ui.slots 都是宿主已知的槽位：" + slots.join("、"));
     }
   }
 

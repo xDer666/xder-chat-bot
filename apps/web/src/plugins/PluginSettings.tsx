@@ -61,16 +61,23 @@ function planTabs({
   return { tabs, defaultTab: hasUi ? "ui" : "overview" };
 }
 /**
- * The package-manifest `ui` block. The host only needs its title: the server
- * resolves `entry` when the frame asks for the bare directory, and the mere
- * presence of the block decides whether the detail page offers the interface.
+ * 清单 `ui` 块里宿主敢当真用的两项：`entry` 与 `title`，且只收字符串。
+ *
+ * `entry` 才是「有没有一个可嵌的 iframe 界面」的判据：官方原生插件（live2d）会声明
+ * `ui.slots` 把界面交给命名槽位，却没有 `ui.entry`；只判 `ui` 块存在就会给这种插件
+ * 去拉一个不存在的页面。`title` 只用来给 iframe 起可访问名。
  */
 function readPluginUi(plugin: PluginDetailEntry): PluginPackageUi | null {
   const raw: unknown = plugin.ui;
   if (typeof raw !== "object" || raw === null || Array.isArray(raw))
     return null;
   const record = raw as Record<string, unknown>;
-  return { title: typeof record.title === "string" ? record.title : undefined };
+  const entry = typeof record.entry === "string" ? record.entry.trim() : "";
+  return {
+    // 空串等于没写：后端对没有入口的包输出 `"entry": ""`，空格同样不算。
+    entry: entry === "" ? undefined : entry,
+    title: typeof record.title === "string" ? record.title : undefined,
+  };
 }
 type VoiceDiagnostics = {
   active?: boolean;
@@ -1110,12 +1117,14 @@ export function PluginSettings({
   const pending = mutation.isPending && mutation.variables?.id === selected?.id;
   const diagnostics = (selected?.diagnostics ?? {}) as PluginDiagnostics;
   const selectedUi = selected ? readPluginUi(selected) : null;
+  // 有 ui 块不等于有界面：只有 ui.entry 非空，详情页才真的有一个可嵌的页面。
+  const selectedUiEntry = selectedUi?.entry ?? "";
   // A registered panel owns the first tab; every other plugin keeps the
   // shared 概览 / 配置 / 日志 / 数据 template.
   const ActivePanel = selected ? (PLUGIN_PANELS[selected.id] ?? null) : null;
   const { tabs, defaultTab } = planTabs({
     hasPanel: ActivePanel !== null,
-    hasUi: selectedUi !== null,
+    hasUi: selectedUiEntry !== "",
     hasConfig: Boolean(selected?.configSchema.length),
   });
   const chosenTab =
@@ -1370,7 +1379,7 @@ export function PluginSettings({
                       </PluginPanelBoundary>
                     </Tabs.Panel>
                   )}
-                  {selectedUi && (
+                  {selectedUi && selectedUiEntry !== "" && (
                     <Tabs.Panel value="ui" pt="md">
                       <PluginUiFrame
                         key={`${characterId}:${selected.id}`}

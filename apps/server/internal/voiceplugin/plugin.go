@@ -134,6 +134,10 @@ func (p *Plugin) Start(c *plugin.Context) error {
 	}
 	c.AddSessionDecorator(p.decorateSession)
 	if cfg.MessagesEnabled {
+		// 语音条形态由工具选择：模型调用 voice_send_message 即表示这一轮用语音条
+		// 回复。工具与消息类型的开关绑在一起，关掉语音条时不会留下一个能切换但没有
+		// 合成器的工具。
+		p.registerMessageTools(c)
 		c.AddMessageType(string(domain.MessageTypeVoiceMessage))
 	}
 	if cfg.CallsEnabled {
@@ -151,7 +155,10 @@ func (p *Plugin) Start(c *plugin.Context) error {
 		_ = p.Stop(context.Background())
 		return err
 	}
-	p.logInfo("voice.started", diagnostics.Fields{"characterId": p.characterID, "messages": cfg.MessagesEnabled, "calls": cfg.CallsEnabled, "voiceprint": cfg.VoiceprintEnabled, "poolRefs": p.options.Pool.Refs()})
+	// 把租约与引擎进程一起写进日志：下次再出现「两个引擎抢显存」时，
+	// 看这一行就知道当时是谁持着租约、内核里到底有几个引擎。
+	started := p.options.Pool.Engines()
+	p.logInfo("voice.started", diagnostics.Fields{"characterId": p.characterID, "messages": cfg.MessagesEnabled, "calls": cfg.CallsEnabled, "voiceprint": cfg.VoiceprintEnabled, "poolRefs": started.Refs, "engineCount": started.Count, "enginePids": started.PIDs, "engineSpawns": started.Spawns})
 	if cfg.WarmOnStart {
 		p.startBackgroundTask(func(ctx context.Context) {
 			if err := breeze.Prepare(ctx); err != nil {
@@ -205,7 +212,13 @@ func (p *Plugin) Stop(ctx context.Context) error {
 	if releasePool != nil {
 		releasePool()
 	}
-	p.logInfo("voice.stopped", diagnostics.Fields{"characterId": characterID})
+	// 租约归零时 Pool 已经关掉并确认回收了引擎，所以这里 engineCount 期望是 0；
+	// 归还租约后仍是 1 说明还有别的实例持着引擎，大于 1 才说明泄漏。
+	stopped := EngineSnapshot{PIDs: []int{}}
+	if p.options.Pool != nil {
+		stopped = p.options.Pool.Engines()
+	}
+	p.logInfo("voice.stopped", diagnostics.Fields{"characterId": characterID, "poolRefs": stopped.Refs, "engineCount": stopped.Count, "enginePids": stopped.PIDs})
 	p.mu.Lock()
 	p.breeze, p.asr, p.speakers, p.audio = nil, nil, nil, nil
 	p.ctx, p.cancel = nil, nil
@@ -353,29 +366,36 @@ func (p *Plugin) promptGuidance(request plugin.PromptRequest) []plugin.PromptCon
 func (p *Plugin) Diagnostics() any {
 	p.mu.RLock()
 	cfg, characterID, started := p.config, p.characterID, p.startedAt
+	audio, speakers := p.audio, p.speakers
+	active := p.active
+	p.mu.RUnlock()
+	// 先取完快照再调用 voiceStatus：它自己要读锁，放在 RLock 里会变成重入读取。
 	status := p.voiceStatus()
 	audioStats, profileCount := voice.AudioStoreStats{}, 0
-	if p.audio != nil {
-		audioStats = p.audio.Stats()
+	if audio != nil {
+		audioStats = audio.Stats()
 	}
-	if p.speakers != nil {
-		profileCount = p.speakers.SpeakerProfileCount()
+	if speakers != nil {
+		profileCount = speakers.SpeakerProfileCount()
 	}
-	active := p.active
-	poolRefs := 0
+	// engines 报告「本应用现在有几个 breeze-server 进程、PID 是多少、累计拉起过几次」。
+	// 以后在插件面板上就能看出泄漏（count > 1），不必再靠 nvidia-smi 和任务管理器对账。
+	engines := EngineSnapshot{PIDs: []int{}}
 	if p.options.Pool != nil {
-		poolRefs = p.options.Pool.Refs()
+		engines = p.options.Pool.Engines()
 	}
-	p.mu.RUnlock()
 	upMs := int64(0)
 	if active {
 		upMs = time.Since(started).Milliseconds()
 	}
 	tools := []string{}
+	if cfg.MessagesEnabled {
+		tools = append(tools, voiceMessageToolName)
+	}
 	if cfg.VoiceprintEnabled {
 		tools = append(tools, speakerUpdateToolName)
 	}
-	return map[string]any{"characterId": characterID, "active": active, "uptimeMs": upMs, "voice": status, "speakerProfiles": profileCount, "audioFiles": audioStats.Files, "audioBytes": audioStats.Bytes, "poolRefs": poolRefs, "tools": tools}
+	return map[string]any{"characterId": characterID, "active": active, "uptimeMs": upMs, "voice": status, "speakerProfiles": profileCount, "audioFiles": audioStats.Files, "audioBytes": audioStats.Bytes, "poolRefs": engines.Refs, "engines": engines, "tools": tools}
 }
 
 // decorateSession makes a learned voiceprint name authoritative at read time,

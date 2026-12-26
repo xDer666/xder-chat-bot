@@ -10,17 +10,21 @@ import {
   transcribeWav,
 } from "./voiceApi";
 import {
+  buildCaptureConstraints,
   ContinuousAudioTimeline,
+  defaultVoiceMicOptions,
   EnergyVad,
-  encodeWav16kMono,
   encodeWavMono,
-  normalizeVoicePeak,
+  prepareCaptureAudio,
+  publishCaptureDiagnostics,
   readCaptureMessage,
   voiceCaptureSampleRate,
   voiceMinSubmitMs,
   voicePeakDb,
   voiceSilenceOptions,
   voiceVadConfig,
+  type VoiceMicOptions,
+  type VoiceTimelineStats,
 } from "./voiceCapture";
 import { toSpeakable } from "./voiceText";
 import type { VoicePlayback } from "./voicePlayback";
@@ -158,6 +162,7 @@ export function useVoiceChat(
   sessionId: string | null,
   chat: ChatBridge,
   playback: VoicePlayback,
+  micOptions: VoiceMicOptions = defaultVoiceMicOptions,
 ) {
   const bridgeRef = useRef(chat);
   bridgeRef.current = chat;
@@ -187,6 +192,10 @@ export function useVoiceChat(
   const captureNodeRef = useRef<AudioWorkletNode | null>(null);
   const vadRef = useRef<EnergyVad | null>(null);
   const transcribeAbortRef = useRef<AbortController | null>(null);
+
+  // 采集开关跟着插件配置走；用 ref 读，避免 getUserMedia 拿到某次渲染的旧值。
+  const micOptionsRef = useRef(micOptions);
+  micOptionsRef.current = micOptions;
 
   const ttsActiveRef = useRef(false);
   const ttsAbortRef = useRef<AbortController | null>(null);
@@ -856,7 +865,13 @@ export function useVoiceChat(
     // 整段没人说话就不送识别；但短促的一声（VAD 还没攒够确认时长）只要过了
     // 阈值也照送，避免「嗯」「好」这类短句被整段丢弃。
     if (!voiced && voicePeakDb(samples) <= voiceVadConfig.thresholdDb) return;
-    void transcribeUtterance(samples);
+    // 丢帧统计记在时间轴对象上，这里连同音频一起交给诊断，别只报「一卡一卡」。
+    const timelineStats: VoiceTimelineStats = {
+      gapCount: timeline?.gapCount ?? 0,
+      lostSamples: timeline?.lostSamples ?? 0,
+      overflowed: timeline?.overflowed ?? false,
+    };
+    void transcribeUtterance(samples, timelineStats);
   }
 
   function stopVoiceMode() {
@@ -920,14 +935,12 @@ export function useVoiceChat(
   }
 
   async function startCapture() {
+    // 采集约束默认不带任何 WebRTC 处理（降噪 / 回声消除都关）：
+    // APM 的降噪会把判定为噪声的 10 ms 帧整帧置成数字零，录音里就出现一卡一卡
+    // 的空洞，识别也被切碎；SenseVoice 对底噪鲁棒，裸音频更利于识别。
+    // 两项都能在 voice 插件面板里打开（外放时值得开回声消除）。
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        sampleRate: 16000,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: false,
-      },
+      audio: buildCaptureConstraints(micOptionsRef.current),
     });
     if (!activeRef.current) {
       for (const track of stream.getTracks()) track.stop();
@@ -1248,16 +1261,26 @@ export function useVoiceChat(
     }
   }
 
-  async function transcribeUtterance(samples: Float32Array) {
+  async function transcribeUtterance(
+    samples: Float32Array,
+    timelineStats: VoiceTimelineStats = {},
+  ) {
     if (!activeRef.current) return;
     setPhase("transcribing");
     setNotice(null);
     const controller = new AbortController();
     transcribeAbortRef.current = controller;
     try {
-      // 发送前统一电平：峰值归一化到 -3 dBFS（最多放大 20 dB）。识别和存下来的
-      // 语音条用的是同一份归一化后的音频，两端听到的电平一致。
-      const wav = encodeWav16kMono(normalizeVoicePeak(samples).audio);
+      // 编码前统一处理：裁掉过长的头尾预热零值、把中间被掐成数字零的帧填回极低
+      // 电平抖动，再沿用原来的峰值归一化（-3 dBFS，最多放大 20 dB）。识别和存下来
+      // 的语音条用的是同一份音频，两端听到的电平一致。
+      const prepared = prepareCaptureAudio(samples, {
+        mic: micOptionsRef.current,
+        timeline: timelineStats,
+      });
+      // 采集健康度：一行结构化日志 + 插件面板里的「最近一次录音」。
+      publishCaptureDiagnostics(prepared.diagnostics);
+      const wav = prepared.wav;
       const result = await transcribeWav(
         new Blob([wav], { type: "audio/wav" }),
         controller.signal,

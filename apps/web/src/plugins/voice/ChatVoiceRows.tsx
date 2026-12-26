@@ -13,6 +13,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Icon } from "../../Icon";
 import { companionName, WhaleCompanion } from "../../WhaleCompanion";
+import { clearLiveSpokenReply } from "./voiceLivePlayback";
 import { useVoicePlaybackState, type VoicePlayback } from "./voicePlayback";
 import styles from "../../ChatPane.module.css";
 
@@ -317,6 +318,12 @@ export const VoiceMessageRow = memo(function VoiceMessageRow({
   const { role, status, content } = message;
   const isAssistant = role === "assistant";
   const isVoice = message.audio !== undefined;
+  // 音频真正落库之后，流式朗读的无时长占位条就该退休了：这一刻渲染的已经是
+  // 带时长、可拖动的真语音条，顺手把「正在朗读」的标记清掉。
+  // clearLiveSpokenReply 只清当前那一条，其它语音条走到这里是空操作。
+  useEffect(() => {
+    if (message.audio) clearLiveSpokenReply(message.id);
+  }, [message.audio, message.id]);
   // The speaker caption sits outside the outgoing bubble, above it, like a
   // sender name; assistant voice messages never carry one.
   const speaker =
@@ -366,6 +373,43 @@ export const VoiceMessageRow = memo(function VoiceMessageRow({
         ) : (
           <div className={styles.userText}>{content}</div>
         )}
+      </Bubble>
+    </m.article>
+  );
+});
+
+/**
+ * 流式朗读期间的占位语音条：音频还没落库，时长未知，所以只有跳动的波形和
+ * 「正在朗读」，不显示秒数、也没有可拖动的进度——进度未知就不该画出一个
+ * 假的百分比。音频一到（message.audio 存在）就换回 VoiceMessageRow。
+ * 样式全部复用入口处的既有语音条规则，只是少了时长和 seek 层。
+ */
+export const VoiceLiveRow = memo(function VoiceLiveRow({
+  message,
+}: {
+  message: Message;
+}) {
+  return (
+    <m.article
+      className={styles.message}
+      data-side={message.role}
+      data-live="true"
+      initial={{ opacity: 0, y: 8, scale: 0.99 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ duration: 0.22, ease: messageEase }}
+      data-testid="voice-live-reply"
+      data-status={message.status}
+      aria-label="助手消息，正在朗读"
+    >
+      <Bubble side={message.role} compact>
+        <div className={styles.voiceMessage}>
+          <div className={styles.voiceRow}>
+            <span className={styles.voiceWave}>
+              <VoiceBars active />
+            </span>
+            <span className={styles.voiceDuration}>正在朗读</span>
+          </div>
+        </div>
       </Bubble>
     </m.article>
   );

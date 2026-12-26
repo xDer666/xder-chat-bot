@@ -4,13 +4,14 @@
 >
 > **实现细节看本文。** 本文讲插件内核、人物作用域、官方插件、人物作用域 API 与模型工具循环；外部作者怎么写包不在本文范围内。
 
-日期：2026-12-25。实现：人物作用域插件内核、统一插件包、官方 voice 2.1（含声纹人物信息工具）、官方宿主只读工具（绑定 ID terminal v2.0.0）、官方 proactive 1.0.0 主动生活插件、官方 iterative-persona 1.0.0 迭代人格插件。默认核心提示词已精简为一句话。P4 外部原生插件 SDK/商店治理仍是后续规划。
+日期：2026-12-26。实现：人物作用域插件内核、统一插件包、官方 voice 2.1（含声纹人物信息工具）、官方宿主只读工具（绑定 ID terminal v2.0.0）、官方 proactive 1.0.0 主动生活插件、官方 iterative-persona 1.0.0 迭代人格插件、前端命名槽位（`chat.stage` / `chat.background`）与第一个槽位注入者官方 live2d 插件。默认核心提示词已精简为一句话。P4 外部原生插件 SDK/商店治理仍是后续规划。
 
 ## 1. 核心模型
 
 - **人物卡是隔离边界。** 数据库 `characters` 保存人物；`sessions.character_id` 决定会话归属；`character_plugins` 保存每个人物的插件安装、启用、版本和配置。
 - **插件是唯一扩展入口。** 原生扩展、MCP 工具、技能文件都作为插件包贡献，由人物插件中心安装、启停、配置、查看日志和数据。没有独立的用户级 MCP 或技能安装入口。
 - **只读包与可写实例分离。** 内置/声明式包是全局只读目录；每个 `characterId × pluginId` 有独立运行实例、目录、日志、声纹、音频与 MCP 子进程。
+- **界面同样归插件。** 宿主只渲染命名槽位（`chat.stage` 宽屏左栏、`chat.background` 窄屏水印），内容由插件注册进来：前端注册表在 `apps/web/src/plugins/slots/`，官方插件用静态声明表 `PLUGIN_SLOT_CONTRIBUTIONS` + 懒加载，插件没启用就一行都不下载；第三方包只能在同样的槽位里挂沙箱 iframe。槽位 props 只给环境（`characterId` / `theme` / `layout`），不给聊天内容与会话 id。
 
 ```text
 <dataDir>/
@@ -62,9 +63,10 @@ plugin-packages/weather-bundle/
 
 - `id` 为 2–32 位小写字母/数字/`_`/`-`；`voice`、`mcp-bridge` 为保留 id。也可将包目录放在源码示例或自行分发；应用从 `<dataDir>/plugin-packages/` 读取只读清单。
 - `kind` 可省略，根据贡献自动成为 `mcp`、`skills` 或 `bundle`。宿主只读清单和文件，不执行包内任意原生代码。
-- `ui` 可省略，声明插件自带的静态界面：`{ "entry": "ui/index.html", "title": "…", "description": "…", "slots": ["plugin.detail.view"] }`。`entry` 必须是包内相对路径、且是 `.html`；宿主校验存在性与越界。
+- `ui` 可省略，声明插件自带的静态界面：`{ "entry": "ui/index.html", "title": "…", "description": "…", "slots": ["chat.stage"] }`。`entry` 必须是包内相对路径、且是 `.html`；宿主校验存在性与越界。`entry` 同时决定详情页有没有「界面」页签：声明式包的 `entry` 是必填（校验器直接拦），官方内置原生插件由后端序列化，`live2d` 只填 `slots`、`entry` 为空串，所以它没有那个页签。
   界面由 `GET /api/v1/characters/:cid/plugins/:pid/ui/<相对路径>` 提供（空路径返回 `entry`），只放行 `.html/.css/.js/.mjs/.json/.svg/.png/.webp/.jpg/.woff2/.ico`，并带 `nosniff` 与 CSP。
   详情页以 `<iframe sandbox="allow-scripts">`（无 `allow-same-origin`）加载，插件界面拿不到宿主 Cookie、localStorage 和 DOM；参数通过 `postMessage` 传入：`xder:init`（slot、locale、theme、characterId、pluginId、pluginName）、`xder:theme`、`xder:dispose`，插件页面回 `xder:ready`。
+  `slots` 里的命名槽位（当前 `chat.stage` / `chat.background`，见 [plugin-authoring.md](plugin-authoring.md) 第 7 节）由 `apps/web/src/plugins/slots/packageContributions.tsx` 转成槽位声明，把**同一个 `ui.entry` 页面**再铺进聊天页对应位置，`xder:init` 的 `slot` 会带真实槽位名。那块是装饰层：容器 `aria-hidden` + `inert` + `pointer-events: none`，读屏跳过、键盘进不去、点击穿透；未知槽位名跳过并告警。只有 `state === "active"` 的包会参与，停用即从槽位消失。
 - 配置字段支持 `boolean`、`string`、`number`、`select`；可设默认值、分组、说明、高级折叠、min/max、`secret`。保存时校验，配置只存在人物的绑定记录里。
 - MCP 当前支持 stdio：`initialize → notifications/initialized → tools/list（分页）→ tools/call`。命令/参数/env/cwd 可用 `${config.key}` 插值。子进程只继承最小系统环境加显式 env，不启动 shell。
 - 技能从当前人物已安装插件包内的相对路径读取，128 KiB 上限、SHA-256 记录；注册只给该人物运行时。模型看到技能目录和 `plugin__<id>__load_skill` 工具，按需读取正文；技能不能安装插件、改权限或读取其他人物。
@@ -227,7 +229,8 @@ plugin-packages/weather-bundle/
 - 热路径只读原子快照；Manager 仅在安装/配置/启停/路由解析时取锁。
 - 新人物初始零插件；只有该人物启用 voice 才获取引擎租约。声明式 MCP 子进程属于人物实例，Stop/卸载关闭并回收。
 - 新原生插件：实现 `plugin.Instance`，通过 Context 注册提示/消息类型/路由/装饰/UI/工具/媒体/日志；官方包登记进 `pluginhost.builtinPackages()`。
-- 新声明式插件：放 `<dataDir>/plugin-packages/<id>/plugin.json` 与技能文件，重启/刷新目录后在人物插件中心安装。
+- 原生插件要在聊天页出现，就把那块界面写成槽位内容：在 `apps/web/src/plugins/slots/contributions.ts` 的 `PLUGIN_SLOT_CONTRIBUTIONS` 里声明 `plugin` / `slot` / `id` / `order` / `load`，组件放插件自己的目录（`live2d` 的 `slot.tsx` 是第一个例子），宿主只留 `<PluginSlot name="…" />`。清单 `ui` 只写 `slots`、不写 `entry` 时，详情页不会多出「界面」页签。
+- 新声明式插件：放 `<dataDir>/plugin-packages/<id>/plugin.json` 与技能文件，重启/刷新目录后在人物插件中心安装。要出现在聊天页就在清单 `ui.slots` 里写槽位名，宿主挂的是沙箱 iframe（装饰层，不可交互）。
 
 ## 10. 本轮实机验收（非自动化回归）
 

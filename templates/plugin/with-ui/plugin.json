@@ -6,7 +6,6 @@
   "ui": {
     "entry": "ui/index.html",
     "title": "示例界面",
-    "description": "展示宿主与沙箱界面的握手、主题切换和释放。",
-    "slots": ["plugin.detail.view"]
+    "description": "展示宿主与沙箱界面的握手、主题切换和释放。"
   }
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -26,6 +27,9 @@ const (
 	breezePollInterval   = 350 * time.Millisecond
 	breezeShutdownGrace  = 3 * time.Second
 	breezeShutdownReap   = time.Second
+	// breezeSpawnCleanupTimeout 是「拉起新引擎之前，等上一代引擎真正退出」的上限。
+	// 正常情况下 Job 早已为空，这一步不做任何事；只有上一次 Kill 被内核拖住时才会等。
+	breezeSpawnCleanupTimeout = 2 * time.Second
 )
 
 var errBreezeShutdown = errors.New("Breeze-TTS 已关闭")
@@ -36,6 +40,9 @@ type BreezeOptions struct {
 	Model     string
 	VoicesDir string
 	LogFile   string
+	// Job 是整个应用共享的引擎回收容器（见 EngineJob）。留空时本服务自建一个，
+	// 主要用于测试；生产路径由 voiceplugin.EnginePool 传入唯一的那一个。
+	Job *EngineJob
 }
 
 type breezeHealth struct {
@@ -53,25 +60,37 @@ type breezePrepare struct {
 }
 
 // BreezeService lazily starts and supervises the local Breeze-TTS server.
+//
+// 「本应用到底有没有引擎在跑」由 options.Job 这个 Job Object 回答（见 EngineJob）：
+// 拉起之前先确认里面一个进程都不剩，Shutdown 之后再确认一次。只靠 child 记账不够 ——
+// Kill 与关句柄都是异步的，Shutdown 返回时进程未必已经消失，而记账在那一刻已经清空了。
+//
+// childExitPending 表示上一次 Shutdown 结束时仍没能确认引擎进程退出（Kill 只是「请求」
+// 结束，Job 也可能看不见它：绑定失败、或非 Windows 平台没有 Job）。在它被证实退出之前
+// Prepare 一律拒绝拉起第二个引擎 —— 宁可语音暂时不可用，也不要两个引擎一起吃显存。
 type BreezeService struct {
 	options BreezeOptions
 	client  *http.Client
 
-	mu           sync.Mutex
-	state        domain.VoiceServiceStatus
-	child        *exec.Cmd
-	childDone    chan struct{}
-	port         int
-	wsPort       int
-	logWriter    *breezeLogWriter
-	pending      *breezePrepare
-	shuttingDown bool
-	shutdownDone chan struct{}
-	shutdownSeq  uint64
+	mu               sync.Mutex
+	state            domain.VoiceServiceStatus
+	child            *exec.Cmd
+	childDone        chan struct{}
+	childExitPending bool
+	port             int
+	wsPort           int
+	logWriter        *breezeLogWriter
+	pending          *breezePrepare
+	shuttingDown     bool
+	shutdownDone     chan struct{}
+	shutdownSeq      uint64
 }
 
 // NewBreezeService checks the required files but does not start the process.
 func NewBreezeService(opts BreezeOptions) *BreezeService {
+	if opts.Job == nil {
+		opts.Job = NewEngineJob()
+	}
 	service := &BreezeService{options: opts, client: &http.Client{}}
 	if missing := service.missingMessage(); missing != "" {
 		service.state = domain.VoiceServiceStatus{State: domain.VoiceStateMissing, Message: missing}
@@ -97,6 +116,11 @@ func (b *BreezeService) missingMessage() string {
 
 // Status returns a snapshot of the engine state.
 func (b *BreezeService) Status() domain.VoiceServiceStatus {
+	if b == nil {
+		// 插件停用后 Plugin 会丢掉对服务的引用，正在返回的 HTTP 处理器仍可能读状态；
+		// 这里给一个「已停止」而不是空指针崩溃。
+		return domain.VoiceServiceStatus{State: domain.VoiceStateStopped, Message: "本地语音合成引擎未启动。"}
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.state
@@ -104,6 +128,9 @@ func (b *BreezeService) Status() domain.VoiceServiceStatus {
 
 // BaseURL returns the loopback base URL while a child process owns a port.
 func (b *BreezeService) BaseURL() string {
+	if b == nil {
+		return ""
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.port == 0 {
@@ -114,6 +141,9 @@ func (b *BreezeService) BaseURL() string {
 
 // WebSocketURL returns the loopback speech-session endpoint while running.
 func (b *BreezeService) WebSocketURL() string {
+	if b == nil {
+		return ""
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.wsPort == 0 {
@@ -122,9 +152,26 @@ func (b *BreezeService) WebSocketURL() string {
 	return "ws://127.0.0.1:" + strconv.Itoa(b.wsPort) + "/"
 }
 
+// ProcessID 返回当前引擎子进程的进程号；没有子进程时返回 0。
+func (b *BreezeService) ProcessID() int {
+	if b == nil {
+		return 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.child == nil || b.child.Process == nil || channelClosed(b.childDone) {
+		return 0
+	}
+	return b.child.Process.Pid
+}
+
 // Prepare ensures the server is running and its model is loaded. Concurrent
 // callers share one start/load operation; a caller's context only bounds its own wait.
 func (b *BreezeService) Prepare(ctx context.Context) error {
+	if b == nil {
+		// 插件停用后 Plugin 会丢掉引用，但已经进入的请求仍可能调用到这里。
+		return errBreezeShutdown
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -249,6 +296,7 @@ func (b *BreezeService) startOrLoad(ctx context.Context) error {
 		return errBreezeShutdown
 	}
 	hasChild := b.child != nil && !channelClosed(b.childDone)
+	childExitPending := b.childExitPending
 	if hasChild {
 		b.state = domain.VoiceServiceStatus{State: domain.VoiceStateStarting, Message: "正在等待 Breeze-TTS 本地服务…"}
 	} else {
@@ -257,6 +305,10 @@ func (b *BreezeService) startOrLoad(ctx context.Context) error {
 	b.mu.Unlock()
 
 	if !hasChild {
+		if childExitPending {
+			// 上一个引擎还没被证实退出：此时拉起新进程必然并存两个引擎。
+			return errors.New("上一个 Breeze-TTS 引擎还没退出，暂时不重新启动；请稍后重试，仍然失败就重启应用")
+		}
 		if err := b.spawnServer(ctx); err != nil {
 			return err
 		}
@@ -370,6 +422,19 @@ func (b *BreezeService) spawnServer(ctx context.Context) error {
 			_ = writer.Close()
 		}
 	}()
+	// 拉起新引擎之前，先确认 Job 里没有上一代的残留进程。
+	//
+	// 只靠 b.child 记账不够：Shutdown 在拿到 child 之后就把字段清空了，而 Kill 与关句柄
+	// 都是异步的，那一刻进程未必真的消失。于是「refs 归零 → 引擎被关掉 → 请求又把它拉起」
+	// 这条路上会出现两个 breeze-server 同时吃显存，第二个还会因为 b.child 已经不是它而
+	// 永远没人回收。这里用内核事实兜底：Job 里还有活的就先结束、等到空为止，等不到就报错，
+	// 宁可暂时不给语音，也不允许同时跑两个引擎。
+	if err := b.options.Job.EnsureEmpty(breezeSpawnCleanupTimeout); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	port, wsPort, err := freeLocalPorts()
 	if err != nil {
 		return err
@@ -401,6 +466,11 @@ func (b *BreezeService) spawnServer(ctx context.Context) error {
 		b.mu.Unlock()
 		return fmt.Errorf("无法启动 breeze-server：%w", err)
 	}
+	// 登记进全进程共用的 Job（见 EngineJob）：应用被强杀时由内核顺手结束引擎，不再留下
+	// 占着显存的孤儿进程 —— 之前 7 个 breeze-server 残留把显存吃到 11125 MiB、合成掉到
+	// 0.25x 实时，就是这么来的。绑定失败不阻断合成，只是退化成旧行为，所以在解锁后补
+	// 一条 warning。
+	bindErr := b.options.Job.Bind(cmd)
 	b.child = cmd
 	b.childDone = done
 	b.port = port
@@ -409,6 +479,9 @@ func (b *BreezeService) spawnServer(ctx context.Context) error {
 	keepWriter = true
 	go b.monitorChild(cmd, done, writer)
 	b.mu.Unlock()
+	if bindErr != nil {
+		log.Printf("voice: 未能把 breeze-server 登记进引擎 Job（%v）：强杀应用会留下引擎进程，需要手动结束 %s", bindErr, b.options.ServerExe)
+	}
 	return nil
 }
 
@@ -431,7 +504,13 @@ func (b *BreezeService) monitorChild(cmd *exec.Cmd, done chan struct{}, writer *
 			b.state = domain.VoiceServiceStatus{State: domain.VoiceStateError, Message: message}
 		}
 	}
+	// 无论是哪个子进程退出，都解除「上一次没确认退出」的禁令：禁令期间不允许拉起新
+	// 引擎，所以此刻退出的必然是那个被挂起的进程。这是它退出的唯一可靠信号。
+	b.childExitPending = false
 	b.mu.Unlock()
+	// 引擎退出时它可能还留下了同 Job 里的子进程；那些进程交给下一次拉起前的
+	// EngineJob.EnsureEmpty 统一清掉 —— 这里不能碰 Job，因为此刻 Job 里可能已经
+	// 有别的实例刚拉起的新引擎。
 	close(done)
 }
 
@@ -527,6 +606,9 @@ func (b *BreezeService) postLoad(ctx context.Context, port int) error {
 }
 
 func (b *BreezeService) Shutdown() {
+	if b == nil {
+		return
+	}
 	b.mu.Lock()
 	if b.shuttingDown {
 		done := b.shutdownDone
@@ -561,6 +643,35 @@ func (b *BreezeService) Shutdown() {
 			_ = child.Process.Kill()
 			waitForChannel(childDone, breezeShutdownReap)
 		}
+	}
+	// 以内核事实收尾：Job 里还剩谁就结束谁，直到确认为空。
+	//
+	// 这一步不能省。b.child 在上面已经被清空，Kill 又只是「请求」结束进程；一旦内核
+	// 回收被拖住（例如线程卡在显卡驱动里），函数返回时引擎还活着，而记账里已经没有
+	// 它了 —— 下一次 Prepare 就会凭空拉起第二个引擎，两个一起占显存、一起抢 GPU。
+	reapErr := b.options.Job.EnsureEmpty(breezeShutdownReap)
+	if reapErr != nil {
+		log.Printf("voice: 关闭 Breeze-TTS 后仍有引擎进程残留：%v", reapErr)
+	}
+	// 仍然没确认退出时留下禁令，让下一次 Prepare 只报错、不拉起第二个引擎；等
+	// monitorChild 收到退出信号后自动解除。判定分两种：
+	//   - 有 Job 可查（Windows）：EnsureEmpty 成功就等于内核里确实没有引擎了，
+	//     哪怕 Wait 还没收尸（它还要等输出管道读完）也不算残留；
+	//   - 没 Job 可查：只能看 *exec.Cmd 的退出信号。
+	childConfirmedGone := child == nil || child.Process == nil
+	if !childConfirmedGone {
+		if b.options.Job.Verifiable() {
+			// Job 的进程列表就是权威答案：清空成功才算确认。
+			childConfirmedGone = reapErr == nil
+		} else {
+			childConfirmedGone = channelClosed(childDone)
+		}
+	}
+	if !childConfirmedGone {
+		b.mu.Lock()
+		b.childExitPending = true
+		b.mu.Unlock()
+		log.Printf("voice: breeze-server（PID %d）在关闭超时后仍未退出，先禁止重新拉起引擎", child.Process.Pid)
 	}
 	if op != nil {
 		<-op.done
