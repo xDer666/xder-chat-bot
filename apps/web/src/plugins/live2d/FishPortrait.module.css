@@ -1,0 +1,264 @@
+.portrait {
+  pointer-events: none;
+  user-select: none;
+}
+
+/* 静帧也要能读出表情；嘴型跟说话状态走，眉眼可以独立变化。 */
+.smilingEyes,
+.surprise,
+.voice,
+.portrait[data-expression="happy"] .eyes,
+.portrait[data-expression="happy"] .smile,
+.portrait[data-expression="curious"] .smile,
+.portrait[data-talking="true"] .smile {
+  opacity: 0;
+}
+
+.portrait[data-expression="happy"] .smilingEyes,
+.portrait[data-expression="happy"] .voice,
+.portrait[data-expression="curious"][data-talking="false"] .surprise,
+.portrait[data-talking="true"] .voice {
+  opacity: 1;
+}
+
+.flush {
+  opacity: 0.66;
+}
+
+.portrait[data-expression="shy"] .flush,
+.portrait[data-expression="happy"] .flush {
+  opacity: 1;
+}
+
+.portrait[data-expression="shy"] .eyes {
+  transform-origin: 238px 224px;
+  transform: translateY(4px) scaleY(0.82);
+}
+
+.portrait[data-expression="shy"] .brows {
+  transform: translateY(5px);
+}
+
+.portrait[data-expression="shy"] .smile {
+  transform-origin: 238px 250px;
+  transform: translateY(3px) scale(0.64);
+}
+
+.portrait[data-expression="curious"] .brows {
+  transform-origin: 238px 165px;
+  transform: translateY(-5px) rotate(-4deg);
+}
+
+.portrait[data-expression="curious"] .head {
+  transform-origin: 238px 272px;
+  transform: rotate(6deg);
+}
+
+/* 以同一个 SVG viewBox 的坐标标注关节，不因发梢、指尖的包围盒改变而漂移。 */
+@media (prefers-reduced-motion: no-preference) {
+  .portrait {
+    --greeting: 9.6s ease-in-out infinite;
+  }
+
+  .breathe {
+    transform-origin: 238px 448px;
+    animation: breathe 4.6s ease-in-out infinite;
+  }
+
+  .portrait[data-expression="idle"] .head,
+  .portrait[data-expression="happy"] .head {
+    transform-origin: 238px 275px;
+    animation: nod var(--greeting);
+  }
+
+  .blink {
+    transform-origin: 238px 211px;
+    animation: blink 5.8s ease-in-out infinite;
+  }
+
+  .portrait[data-expression="idle"] .eyes,
+  .portrait[data-expression="idle"][data-talking="false"] .smile {
+    animation: restFace var(--greeting);
+  }
+
+  .portrait[data-expression="idle"] .smilingEyes,
+  .portrait[data-expression="idle"][data-talking="false"] .voice {
+    animation: grin var(--greeting);
+  }
+
+  .portrait[data-talking="true"] .voice {
+    transform-origin: 238px 248px;
+    animation: speak 0.93s ease-in-out infinite;
+  }
+
+  .portrait[data-talking="true"][data-expression="idle"] .brows {
+    animation: brows 1.86s ease-in-out infinite;
+  }
+
+  .wave {
+    transform-origin: 117px 374px;
+    animation: wave var(--greeting);
+  }
+
+  .hand {
+    transform-origin: 76px 306px;
+    animation: wrist var(--greeting);
+  }
+
+  .locks {
+    transform-origin: 238px 145px;
+    animation: drift 4.6s 0.32s ease-in-out infinite;
+  }
+
+  .trail {
+    transform-origin: 240px 164px;
+    animation: drift 5.6s ease-in-out infinite reverse;
+  }
+
+  .cradle {
+    transform-origin: 358px 392px;
+    animation: cuddle 4.6s ease-in-out infinite;
+  }
+
+  .tail {
+    transform-origin: 171px 367px;
+    animation: flick 3.2s ease-in-out infinite;
+  }
+
+  .bubbles {
+    animation: rise 5.6s ease-in-out infinite;
+  }
+
+  .leftLeg {
+    --lift: translate(-6px, -16px) rotate(12deg);
+    transform-origin: 201px 480px;
+  }
+
+  .rightLeg {
+    --lift: translate(6px, -16px) rotate(-12deg);
+    transform-origin: 279px 480px;
+  }
+
+  /* 默认在挥手后向两侧踏两步。显式 false 时两只脚都落地。 */
+  .portrait:not([data-walking]) .leftLeg {
+    animation: tap var(--greeting);
+  }
+
+  .portrait:not([data-walking]) .rightLeg {
+    animation: tap var(--greeting) 0.8s;
+  }
+
+  .portrait:not([data-walking]) .stride {
+    animation: shift var(--greeting);
+  }
+
+  .portrait[data-walking="true"] .leftLeg {
+    animation: step 1.6s ease-in-out infinite;
+  }
+
+  .portrait[data-walking="true"] .rightLeg {
+    animation: step 1.6s 0.8s ease-in-out infinite;
+  }
+
+  .portrait[data-walking="true"] .stride {
+    animation: walk 1.6s ease-in-out infinite;
+  }
+
+  .skirt {
+    transform-origin: 240px 440px;
+    animation: drift 4.6s ease-in-out infinite;
+  }
+}
+
+@keyframes breathe {
+  50% { transform: translateY(-1px) scale(1.005, 1.01); }
+}
+
+@keyframes nod {
+  0%, 25%, 100% { transform: rotate(0); }
+  8% { transform: rotate(-2deg); }
+  16% { transform: translateY(4px) rotate(1deg); }
+  65% { transform: rotate(1.8deg); }
+}
+
+@keyframes blink {
+  0%, 43%, 47%, 84%, 88%, 100% { transform: scaleY(1); }
+  45%, 86% { transform: scaleY(0.06); }
+}
+
+@keyframes restFace {
+  0%, 9%, 19%, 100% { opacity: 1; }
+  10%, 18% { opacity: 0; }
+}
+
+@keyframes grin {
+  0%, 9%, 19%, 100% { opacity: 0; }
+  10%, 18% { opacity: 1; }
+}
+
+@keyframes speak {
+  0%, 32%, 69%, 100% { transform: scale(0.76, 0.16); }
+  13% { transform: scale(1, 1.12); }
+  48% { transform: scale(0.54, 0.92); }
+  59% { transform: scale(0.81, 0.7); }
+  82% { transform: scale(0.92, 0.79); }
+}
+
+@keyframes brows {
+  32%, 58% { transform: translateY(-4px); }
+}
+
+@keyframes wave {
+  0%, 24%, 100% { transform: rotate(0); }
+  5%, 13% { transform: rotate(-9deg); }
+  9%, 17% { transform: rotate(10deg); }
+  21% { transform: rotate(-3deg); }
+}
+
+@keyframes wrist {
+  0%, 25%, 100% { transform: rotate(0); }
+  6%, 14% { transform: rotate(-9deg); }
+  10%, 18% { transform: rotate(12deg); }
+  22% { transform: rotate(-4deg); }
+}
+
+@keyframes drift {
+  0%, 100% { transform: rotate(-1.25deg); }
+  50% { transform: rotate(1.25deg); }
+}
+
+@keyframes cuddle {
+  50% { transform: translateY(-2px) rotate(1.7deg); }
+}
+
+@keyframes flick {
+  0%, 28%, 100% { transform: rotate(0); }
+  9% { transform: rotate(8deg); }
+  18% { transform: rotate(-7deg); }
+}
+
+@keyframes rise {
+  50% { transform: translateY(-11px); opacity: 0.63; }
+}
+
+@keyframes tap {
+  0%, 50%, 58.333%, 100% { transform: none; }
+  54.166% { transform: var(--lift); }
+}
+
+@keyframes step {
+  0%, 50%, 100% { transform: none; }
+  25% { transform: var(--lift); }
+}
+
+@keyframes shift {
+  0%, 50%, 58.333%, 66.667%, 100% { transform: none; }
+  54.166% { transform: translate(7px, -5px); }
+  62.5% { transform: translate(-7px, -5px); }
+}
+
+@keyframes walk {
+  0%, 50%, 100% { transform: none; }
+  25% { transform: translate(7px, -5px); }
+  75% { transform: translate(-7px, -5px); }
+}

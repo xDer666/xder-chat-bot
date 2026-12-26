@@ -6,7 +6,7 @@ import {
   loadCharacterModelFromUrl,
   type LoadedCharacterModel,
 } from "@xder/live2d-stage";
-import { WhaleCompanion } from "../../WhaleCompanion";
+import { FishPortrait } from "./FishPortrait";
 // 描述文件地址、运行时脚本与短署名规则都留在宿主的 character/live2d.ts：那里是服务端
 // 只读路由（/api/v1/live2d/*）的唯一入口，插件复用同一份，避免出现第二套模型加载逻辑。
 import { DESCRIPTOR_URL, compactCredit, ensureStageRuntime } from "../../character/live2d";
@@ -48,7 +48,7 @@ export interface CharacterPortraitProps {
 /**
  * 立绘当前渲染的是真实模型还是静态兜底。
  *
- * `loading` 期间先显示静态头像，模型就绪后才切到 Live2D 画布；任何一步失败都停在
+ * `loading` 期间先显示原创立绘，模型就绪后才切到 Live2D 画布；任何一步失败都停在
  * `static`，所以聊天页永远不会因为没有模型而白屏。
  */
 type PortraitPhase = "loading" | "live" | "static";
@@ -148,9 +148,9 @@ export function CharacterPortrait({
         release();
         if (cancelled) return;
         const summary = describeError(error);
-        // 不能白屏：回退静态头像，并把原因留在控制台。
+        // 不能白屏：回退原创立绘，并把原因留在控制台。
         console.warn(
-          `[character] Live2D 立绘不可用，已回退静态头像（${summary.code}）：${summary.message}`,
+          `[character] Live2D 立绘不可用，已回退原创立绘（${summary.code}）：${summary.message}`,
           summary.hint,
         );
         setPhase("static");
@@ -188,7 +188,7 @@ export function CharacterPortrait({
       <div ref={hostRef} className={styles.canvasHost} />
       {/* 舞台右下角的短署名：不可聚焦、不接收指针事件；完整署名在插件面板里。 */}
       {phase === "live" && credit ? <p className={styles.credit}>{credit}</p> : null}
-      {phase === "live" ? null : <WhaleCompanion className={styles.figure} />}
+      {phase === "live" ? null : <FishPortrait className={styles.original} />}
     </div>
   );
 }

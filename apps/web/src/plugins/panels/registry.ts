@@ -88,12 +88,16 @@ export const PLUGIN_PANELS: Record<string, ComponentType<PluginPanelProps>> = {
     exportName: "CoreChatPanel",
     load: () => import("./CoreChatPanel"),
   }),
-  // 角色立绘（live2d）：模型署名与渲染方式都是它自己的资产，所以「角色形象」那块挂在
-  // 这个面板下，而不是 core-chat 名下——一个设置只能有一个家。
+  // 插件自行选择原创立绘或用户本机的 Live2D 描述与许可。
   live2d: lazyPanel({
     name: "角色立绘",
-    exportName: "Live2dPanel",
-    load: () => import("./Live2dPanel"),
+    exportName: "PortraitSettings",
+    load: () => import("../live2d/PortraitSettings"),
+  }),
+  "scene-cards": lazyPanel({
+    name: "双人场景笺",
+    exportName: "SceneCardsPanel",
+    load: () => import("./SceneCardsPanel"),
   }),
 };
 
@@ -130,7 +134,7 @@ export class PluginPanelBoundary extends Component<
     if (!this.state.failed) return this.props.children;
     return (
       this.props.fallback ??
-      "这个插件的自定义面板没有加载成功，请刷新页面后重试；「配置」「日志」「数据」页签仍然可用。"
+      "这个插件的设置暂时无法打开，请刷新页面重试；仍可在「更多」查看日志和数据。"
     );
   }
 }
