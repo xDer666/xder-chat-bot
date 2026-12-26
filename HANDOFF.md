@@ -125,6 +125,13 @@ function show(...items) {
 - 限制：小屋里角色只有呼吸/眨眼与表情，还不能走动或与家具互动；App 目前固定默认人物，人物分区只验证了存储模块与注入标识，没有真实多人物界面切换；未跑 build/类型/格式/全量测试。
 - 本次用户指定的单链循环仍然有效，若未完成，写好此文件和 REVIEW 后，schedule_list(active:true) 查重，再创建唯一的 10 秒后 target=new 接续；不自动停在 10:00。
 
+## 最新进度 · 2026-12-27 08:35 +08:00 · 用户接管：已推送，进入新工作
+- 用户 08:20 明确要求「提交一下，记得推送」，**推送限制解除**：`39f809e..7cc4fa7 main -> main` 已推到 `git@github.com:xDer666/xder-chat-bot.git`，夜间约定里的「不推送」作废。
+- 用户先前留下的后端改动已按三项提交：`c09339d` 修 `chat/usage.go` 语法错误（HEAD 上该包原本 build failed）、`fdd8df6` 模型 Key 与插件 secret 字段脱敏（10 文件 +208/−54，含两个新测试）、`7cc4fa7` 修 `model/usage_test.go` 缺失冒号（HEAD 上该包 setup failed）。`ToolApprovalDialog.{tsx,module.css}` 仍未提交、无挂载入口，等用户决定。
+- 已知问题（**既有，非本轮引入**，已用干净 worktree 复现）：`internal/chat` 三条断言失败——`TestRunWritesTurnDiagnostics`、`TestRunVoiceModeAndHistory`、`TestBuildModelHistoryClipsMemory`，实际消息顺序与期望不一致（长期记忆召回/较早摘要/消息类型提示的次序）。
+- 环境限制：`internal/api`、`internal/pluginhost` 在本机 `go test` 为 setup failed，原因是缺 `sherpa-onnx-go-windows` 构建文件（cgo/依赖），与改动无关；这两个包本轮未跑测试。
+- 已清理临时 worktree `E:/Codes/_tmp/20261227-xder-cold/head-check`。
+
 ## 最新进度 · 2026-12-27 07:55 +08:00 · 用户决定冷存：小屋与场景笺已撤出
 - 用户 07:52 明确指示：「海边小屋和双人场景筏这两个不需要，把这两个给我先放到临时文件夹进行冷处理」。已执行 `ffd06f8`（10 文件，-922/+16）：删除 `fish-room/` 五个文件、`SceneCardsPanel.tsx/.module.css`，移除 `registry.ts` 的 `WebPanel`/`WEB_PANELS`/`browserPanels` 与 `scene-cards` 条目、`PluginSticker` 两个图标、`PluginSettings.tsx` 的 `browserPanels` 调用、`docs/plugin-authoring.md` §7.2 段落。
 - 冷存位置 `E:/Codes/_tmp/20261227-xder-cold/`：`fish-room/`、`SceneCardsPanel.tsx/.module.css`、`RESTORE.md`（回装步骤与验收脚本）、`removed-snippets.txt`（摘除代码原文）。原提交 `74e2469`/`6f62d94` 仍在历史中，可 `git show` 取回。
