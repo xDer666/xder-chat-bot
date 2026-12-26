@@ -9,7 +9,6 @@ import {
   VoiceMessageRow,
 } from "./ChatVoiceRows";
 import { useVoiceChat } from "./useVoiceChat";
-import { prepareVoiceEngine } from "./voiceApi";
 import {
   primeLiveSpeechAudio,
   releaseLiveSpeechAudio,
@@ -27,12 +26,8 @@ export const VOICE_PLUGIN_ID = "voice";
 export function useVoiceRuntime(enabled: boolean) {
   const playback = useVoicePlayback();
   useEffect(() => {
-    if (!enabled) {
-      // 插件关掉：连流式朗读的 AudioContext 一起收掉，别留一条静默的音频上下文。
-      releaseLiveSpeechAudio();
-      return;
-    }
-    void prepareVoiceEngine().catch(() => undefined);
+    // 启动预热由服务端按 warmOnStart 决定；进入聊天不应绕过开关。
+    if (!enabled) releaseLiveSpeechAudio();
   }, [enabled]);
   const spokenReply = enabled
     ? {
