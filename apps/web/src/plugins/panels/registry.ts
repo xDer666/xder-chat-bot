@@ -73,6 +73,12 @@ export const WEB_PANELS: readonly WebPanel[] = [
     state: "local",
     Panel: lazy(() => import("./SceneCardsPanel")),
   },
+  {
+    id: "web:fish-room",
+    name: "海边小屋",
+    state: "local",
+    Panel: lazy(() => import("./fish-room/FishRoomPanel")),
+  },
 ];
 
 /** 只在同名官方包已经接管该能力时隐藏本地入口。 */

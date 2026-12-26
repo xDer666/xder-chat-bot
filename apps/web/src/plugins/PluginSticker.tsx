@@ -30,6 +30,11 @@ const shapes: Record<string, { paint: string; path: string; accent?: string }> =
     path: "M5 22a19 17 0 1 1 38 0 19 17 0 1 1-38 0Z",
     accent: "M13 15q4-5 11-5",
   },
+  "web:fish-room": {
+    paint: "#a4e5d7",
+    path: "M4 18 20 5Q24 2 28 5L44 18Q47 22 41 23V36Q41 42 35 42H13Q7 42 7 36V23Q1 22 4 18Z",
+    accent: "M12 17 22 9",
+  },
   "web:scene-cards": {
     paint: "#9ddde8",
     path: "M5 14Q3 8 10 8H38Q44 8 43 15L41 35Q40 40 34 40H12Q6 40 6 34Z M6 12L24 20L42 12",
