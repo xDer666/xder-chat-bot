@@ -5,32 +5,35 @@ export function HomeSeascape() {
   return (
     <svg
       className={styles.sea}
-      viewBox="0 0 1440 260"
+      viewBox="0 0 1440 900"
       preserveAspectRatio="none"
       aria-hidden="true"
       focusable="false"
     >
+      <path fill="var(--home-sky)" d="M0 0h1440v900H0z" />
       <path
-        fill="var(--chat-home-water)"
-        opacity=".44"
-        d="M0 63C207 2 383 66 547 106S861 166 1066 89 1324 53 1440 23V260H0Z"
+        fill="var(--home-water)"
+        opacity=".28"
+        d="M0 448c184-98 377-65 536 4 163 70 328 89 492 16 174-78 277-94 412-18v450H0Z"
       />
       <path
-        fill="var(--chat-home-depth)"
-        opacity=".16"
-        d="M0 81Q151 155 371 136T778 148Q995 192 1230 105T1440 87V260H0Z"
+        fill="var(--home-deep)"
+        opacity=".83"
+        d="M0 628c155-47 316-28 472 30 178 67 335 79 505 4 169-75 321-69 463-11v249H0Z"
       />
       <path
         fill="none"
-        stroke="var(--chat-home-sheen)"
-        strokeWidth="2"
-        d="M-10 79C157 153 273 140 442 126S820 122 964 157 1278 166 1460 74"
+        stroke="var(--home-sheen)"
+        strokeWidth="3"
+        opacity=".72"
+        d="M-10 587c190-62 337-32 516 35 150 56 316 73 479 10 175-67 291-77 465-15"
       />
       <path
-        fill="var(--chat-home-depth)"
-        opacity=".23"
-        d="M0 134Q194 229 429 191C679 147 770 235 1008 199Q1311 127 1440 151V260H0Z"
+        fill="var(--home-foam)"
+        opacity=".48"
+        d="M0 741c126-53 267-37 385 13 156 66 300 68 451 20 192-60 364-47 604 28v98H0Z"
       />
+      <path fill="var(--home-reef)" opacity=".72" d="M0 839c88-39 166-28 240 2 48 20 109 20 168-2 64-24 122-17 174 9 71 36 137 32 205-3 66-34 128-28 189 4 77 40 151 35 227-3 80-40 165-35 237 5v49H0Z" />
     </svg>
   );
 }

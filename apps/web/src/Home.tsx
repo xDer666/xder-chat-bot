@@ -5,10 +5,11 @@ import { Link } from "react-router";
 import { chatApi } from "./chatApi";
 import { companionHref } from "./companionRoutes";
 import { HomeSeascape, Shoal } from "./HomeSeascape";
+import { HomeSticker } from "./HomeSticker";
 import { Icon } from "./Icon";
 import { ThemeControl } from "./ThemeControl";
 import { sessionsKey } from "./useChat";
-import { companionName, WhaleCompanion } from "./WhaleCompanion";
+import { companionName } from "./WhaleCompanion";
 import styles from "./Home.module.css";
 
 const lastChat = new Intl.DateTimeFormat("zh-CN", {
@@ -39,7 +40,7 @@ export function Home({ onOpenPlugins }: { onOpenPlugins: () => void }) {
   const returning = date !== null && Number.isFinite(date.getTime());
 
   return (
-    <main className={styles.page}>
+    <main className={styles.page} data-companion-ui>
       <HomeSeascape />
       <header className={styles.header}>
         <div className={styles.brand}>
@@ -74,7 +75,7 @@ export function Home({ onOpenPlugins }: { onOpenPlugins: () => void }) {
               aria-label={`和${companionName}聊天`}
             >
               <div className={styles.portrait} aria-hidden="true">
-                <WhaleCompanion className={styles.art} width="900" height="900" />
+                <HomeSticker className={styles.art} data-testid="whale-companion" />
                 <span className={styles.bubbles} />
                 <Shoal />
               </div>
