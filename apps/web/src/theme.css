@@ -59,7 +59,7 @@
   --chat-portrait-bg:
     radial-gradient(ellipse at 72% 32%, #a4b7ec, transparent 42%),
     linear-gradient(130deg, #f5c7b3, #edb0bd 53%, #b58ca8);
-  --chat-bedroom-top: #fff1edcf;
+  --chat-bedroom-top: transparent;
   --chat-bedroom-light: linear-gradient(#ffeced0d 48%, #4d284829);
   --chat-scene-glass: #fff9f8;
   --chat-scene-outgoing: #baeadb;

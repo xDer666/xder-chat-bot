@@ -120,43 +120,6 @@
   background: transparent;
 }
 
-.workspace[data-layout="immersive"] .main::before,
-.workspace[data-layout="immersive"] .main::after {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  content: "";
-  z-index: 0;
-}
-
-.workspace[data-layout="immersive"] .main::before {
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--chat-bg) 38%, transparent) 0%,
-      color-mix(in srgb, var(--chat-bg) 8%, transparent) 22%,
-      transparent 48%,
-      color-mix(in srgb, var(--chat-bg) 10%, transparent) 72%,
-      color-mix(in srgb, var(--chat-bg) 32%, transparent) 100%
-    ),
-    linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--chat-bg) 18%, transparent) 0%,
-      transparent clamp(3rem, 9vw, 10rem),
-      transparent calc(100% - clamp(3rem, 9vw, 10rem)),
-      color-mix(in srgb, var(--chat-bg) 18%, transparent) 100%
-    );
-}
-
-.workspace[data-layout="immersive"] .main::after {
-  background: radial-gradient(
-    ellipse at center,
-    transparent 42%,
-    color-mix(in srgb, var(--chat-bg) 14%, transparent) 74%,
-    color-mix(in srgb, var(--chat-bg) 30%, transparent) 100%
-  );
-}
-
 .workspace[data-layout="immersive"] .controls {
   z-index: 2;
 }

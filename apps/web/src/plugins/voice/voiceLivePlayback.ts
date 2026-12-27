@@ -72,7 +72,12 @@ export function resetLiveSpeechRms() {
 function readSpeechRms(samples: Float32Array) {
   let sum = 0;
   for (const sample of samples) sum += sample * sample;
-  return Math.sqrt(sum / samples.length);
+  const rms = Math.sqrt(sum / Math.max(1, samples.length));
+  // PCM RMS is usually far below 1. Map the speech band to 0..1 so quiet but
+  // audible TTS still produces a visible mouth movement without changing audio.
+  const floor = 0.025;
+  const ceiling = 0.18;
+  return Math.min(1, Math.max(0, (rms - floor) / (ceiling - floor)));
 }
 
 /** 当前流式 PCM 的 RMS（0..1）；没有新 PCM 时自动回到 0。 */

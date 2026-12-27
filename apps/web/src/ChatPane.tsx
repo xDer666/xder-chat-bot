@@ -260,11 +260,11 @@ export function ChatPane({
   useLayoutEffect(() => {
     const pane = scrollport.current;
     if (!pane) return;
-    // 切换视图时重置阅读位置。整段到达的长对白从开头读，流式增量仍跟随到底部。
-    const fromStart = view === "dialogue" && pane.scrollHeight > pane.clientHeight;
-    followLatest.current = !fromStart;
+    // 切换会话或视图时先显示最新消息，避免移动端把尾部留在输入胶囊后面。
+    // 用户随后仍可手动向上滚动阅读；流式增量继续跟随到底部。
+    followLatest.current = true;
     setAwayFromLatest(false);
-    pane.scrollTop = fromStart ? 0 : pane.scrollHeight;
+    pane.scrollTop = pane.scrollHeight;
   }, [dialogueId, lastUserId, view]);
   useLayoutEffect(() => {
     if (followLatest.current) scrollToLatest();
