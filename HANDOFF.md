@@ -59,4 +59,11 @@
 - 工作区存在未跟踪的 `.dsh/` 目录，提交前先确认其用途，不要盲目入库。
 - 平台在本会话中途把模型从 `priten2/gpt-6.3-astra` 切换为 `custom-777/deepseek-v4.1-flash-1214`（非主动切换），仅作如实记录；后续会话请勿再中途切换模型。
 - 本环境 CUA 截图不可读（`MODEL_DOES_NOT_SUPPORT_IMAGES`），只能读无障碍树与尺寸数据。
-- `HANDOFF.md` 不含密钥、Token、密码或个人隐私。
+ - `HANDOFF.md` 不含密钥、Token、密码或个人隐私。
+
+## 6. 本次提交与推送
+- 用户已确认提交当前工作区全部改动（不含未跟踪的 `.dsh/`）。
+- 提交：`4d9aae148e62d4adfe43cff04335c5626af3a61a`（`feat: ship immersive Live2D chat and remove world bundle`）。
+- 分支：`main`；已推送到 `origin/main`，远端 ref 已核对为同一哈希。
+- 未运行 build、typecheck、测试、lint 或格式检查；本次只完成提交与推送。
+- 当前工作区仅保留未跟踪的 `.dsh/`，按用户选择未纳入提交。
