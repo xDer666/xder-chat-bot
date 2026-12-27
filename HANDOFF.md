@@ -129,7 +129,8 @@ function show(...items) {
 - 用户 08:20 明确要求「提交一下，记得推送」，**推送限制解除**：`39f809e..7cc4fa7 main -> main` 已推到 `git@github.com:xDer666/xder-chat-bot.git`，夜间约定里的「不推送」作废。
 - 用户先前留下的后端改动已按三项提交：`c09339d` 修 `chat/usage.go` 语法错误（HEAD 上该包原本 build failed）、`fdd8df6` 模型 Key 与插件 secret 字段脱敏（10 文件 +208/−54，含两个新测试）、`7cc4fa7` 修 `model/usage_test.go` 缺失冒号（HEAD 上该包 setup failed）。`ToolApprovalDialog.{tsx,module.css}` 仍未提交、无挂载入口，等用户决定。
 - 已知问题（**既有，非本轮引入**，已用干净 worktree 复现）：`internal/chat` 三条断言失败——`TestRunWritesTurnDiagnostics`、`TestRunVoiceModeAndHistory`、`TestBuildModelHistoryClipsMemory`，实际消息顺序与期望不一致（长期记忆召回/较早摘要/消息类型提示的次序）。
-- 环境限制：`internal/api`、`internal/pluginhost` 在本机 `go test` 为 setup failed，原因是缺 `sherpa-onnx-go-windows` 构建文件（cgo/依赖），与改动无关；这两个包本轮未跑测试。
+- 环境限制：`internal/api`、`internal/pluginhost`、`internal/voice`、`internal/voiceplugin` 在本机无法编译测试——`CGO_ENABLED=1` 时报 `cgo: C compiler "gcc" not found`，本机没有 gcc，与代码无关。这四个包本轮未跑测试；其余 internal 包全绿。
+- 三处红测试已按代码设计修正并推送 `c330f8b`：`TestRunVoiceModeAndHistory` 记忆召回移到历史之后；`TestBuildModelHistoryClipsMemory` 改为断言「提示紧贴当前用户消息、记忆紧贴提示之前」的不变量；`TestRunWritesTurnDiagnostics` 交换两处断言。`go test ./internal/chat/` 通过。
 - 已清理临时 worktree `E:/Codes/_tmp/20261227-xder-cold/head-check`。
 
 ## 最新进度 · 2026-12-27 07:55 +08:00 · 用户决定冷存：小屋与场景笺已撤出
