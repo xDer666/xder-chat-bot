@@ -13,7 +13,7 @@
 // 关键前提：一个写错的包会让**整个** plugin-packages 目录加载失败（启动时应用起不来），
 // 所以这里宁可提前报错，也不要让宿主在运行时才发现。
 
-import { lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 

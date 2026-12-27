@@ -11,7 +11,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { PluginConfigField } from "@xder/contracts";
 import { useRef } from "react";
 import { pluginApi, pluginCatalogKey } from "../api";
-import { QPanelFormActions, usePanelConfigDraft } from "../../ui/PanelPrimitives";
+import { usePanelConfigDraft } from "../../ui/PanelPrimitives";
 import { PROACTIVE_LABELS as LABELS } from "./panelFields";
 import ui from "./Panel.module.css";
 import styles from "./ProactivePanel.module.css";

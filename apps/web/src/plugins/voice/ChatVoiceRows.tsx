@@ -5,7 +5,6 @@ import {
   memo,
   useEffect,
   useRef,
-  useState,
   type CSSProperties,
   type ReactNode,
 } from "react";
@@ -24,7 +23,6 @@ const clockFormat = new Intl.DateTimeFormat("zh-CN", {
   minute: "2-digit",
   hour12: false,
 });
-const timestampGapMs = 5 * 60_000;
 const messageEase: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 function startOfDay(date: Date) {

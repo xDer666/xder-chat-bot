@@ -163,7 +163,6 @@ export function useVoiceChrome({
       setCallMode(null);
     }
     // Only a plugin state transition should dispose a live voice session.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled]);
   if (!enabled || (!allowMessages && !allowCalls)) {
     return {

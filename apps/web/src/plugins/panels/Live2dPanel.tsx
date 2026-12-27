@@ -214,7 +214,8 @@ function RedistributionSection({
     </QPanelSection>
   );
 }
-export function Live2dPanel({ entry: _entry }: Live2dPanelProps) {
+// 面板只读人物立绘状态，不消费插件条目；保留 props 类型导出供注册表使用。
+export function Live2dPanel() {
   const { phase, credit, reload } = useCharacterCredit();
   return (
     <QPanelFrame className={ui.panel}>
