@@ -50,6 +50,52 @@ const maxBufferMs = 3_200;
 const idleFloorMs = 350;
 const idleCeilMs = 2_000;
 
+let liveSpeechRms = 0;
+const speechRmsListeners = new Set<() => void>();
+
+function notifySpeechRms() {
+  for (const listener of speechRmsListeners) listener();
+}
+
+function setLiveSpeechRms(rms: number) {
+  const next = Number.isFinite(rms) ? Math.min(1, Math.max(0, rms)) : 0;
+  if (liveSpeechRms === next) return;
+  liveSpeechRms = next;
+  notifySpeechRms();
+}
+
+/** 清除当前 PCM 音量；没有 PCM 时始终保持 0，不用定时器伪造嘴型。 */
+export function resetLiveSpeechRms() {
+  setLiveSpeechRms(0);
+}
+
+function readSpeechRms(samples: Float32Array) {
+  let sum = 0;
+  for (const sample of samples) sum += sample * sample;
+  return Math.sqrt(sum / samples.length);
+}
+
+/** 当前流式 PCM 的 RMS（0..1）；没有新 PCM 时自动回到 0。 */
+export function getLiveSpeechRms() {
+  return liveSpeechRms;
+}
+
+export function subscribeLiveSpeechRms(listener: () => void) {
+  speechRmsListeners.add(listener);
+  return () => {
+    speechRmsListeners.delete(listener);
+  };
+}
+
+/** 渲染层用：订阅流式 PCM RMS，直接映射到嘴型音量。 */
+export function useLiveSpeechRms(): number {
+  return useSyncExternalStore(
+    subscribeLiveSpeechRms,
+    getLiveSpeechRms,
+    getLiveSpeechRms,
+  );
+}
+
 /** 攒在缓冲里、还没排进 WebAudio 的音频。 */
 interface PendingChunk {
   samples: Float32Array;
@@ -84,6 +130,10 @@ export class LiveSpeechPlayer {
   /** 相邻两块的平均到达间隔（指数平滑），用来判断「这一轮没有更多音频了」。 */
   private chunkGapMs: number | null = null;
   private idleTimer: number | null = null;
+  /** 嘴型计时器按 WebAudio 的实际 when 排程，而不是按 PCM 到达时刻排程。 */
+  private speechRmsTimers = new Set<number>();
+  private speechRmsEpoch = 0;
+  private speechRmsToken = 0;
   /** 第几轮：日志里带上一轮序号，方便和用户描述的那句话对上。 */
   private round = 0;
 
@@ -150,10 +200,16 @@ export class LiveSpeechPlayer {
    * PCM 攒起来落库——放不出声不代表要丢音频。
    */
   schedule(samples: Float32Array, sampleRate: number): boolean {
-    if (samples.length === 0 || !(sampleRate > 0)) return false;
+    if (samples.length === 0 || !(sampleRate > 0)) {
+      this.clearPlaybackSpeechRms();
+      return false;
+    }
     const context = this.ensure();
     // state 不是 running 时排进去也不会出声，攒在队列里只会让声音越拖越晚。
-    if (!context || context.state !== "running") return false;
+    if (!context || context.state !== "running") {
+      this.clearPlaybackSpeechRms();
+      return false;
+    }
 
     this.noteChunk(samples.length / sampleRate);
 
@@ -189,12 +245,14 @@ export class LiveSpeechPlayer {
   /** 新的一轮开始：一条回复一个播放通道，先清掉上一轮还没播完的尾巴。 */
   startReply() {
     this.stop();
+    resetLiveSpeechRms();
     this.round += 1;
     this.audible = 0;
   }
 
   /** 立刻静音：停掉所有已排程的块、丢掉缓冲，并把这一轮的统计打一行再归零。 */
   stop() {
+    this.clearPlaybackSpeechRms();
     this.clearIdleFlush();
     for (const source of this.sources) {
       source.onended = null;
@@ -239,6 +297,7 @@ export class LiveSpeechPlayer {
     this.targetSeconds = Math.min(this.targetSeconds * 2, maxBufferMs / 1000);
     this.started = false;
     this.nextTime = 0;
+    this.clearPlaybackSpeechRms();
   }
 
   /** 从「现在」之后一点开始，把缓冲里的块背靠背排出去。 */
@@ -300,7 +359,48 @@ export class LiveSpeechPlayer {
       }
       return false;
     }
+    this.schedulePlaybackSpeechRms(context, samples, when, buffer.duration);
     return true;
+  }
+
+  /**
+   * 让嘴型跟随真正开始播放的 PCM。schedule() 可能提前数百毫秒收到块，
+   * 因此不能在收到块时更新 RMS，否则缓冲期会出现「嘴先动、声音后到」。
+   */
+  private schedulePlaybackSpeechRms(
+    context: AudioContext,
+    samples: Float32Array,
+    when: number,
+    duration: number,
+  ) {
+    const epoch = this.speechRmsEpoch;
+    const token = ++this.speechRmsToken;
+    const level = readSpeechRms(samples);
+    let startTimer = 0;
+    const start = () => {
+      this.speechRmsTimers.delete(startTimer);
+      if (epoch !== this.speechRmsEpoch) return;
+      setLiveSpeechRms(level);
+      const endTimer = window.setTimeout(() => {
+        this.speechRmsTimers.delete(endTimer);
+        if (epoch === this.speechRmsEpoch && token === this.speechRmsToken)
+          setLiveSpeechRms(0);
+      }, Math.max(0, duration * 1000));
+      this.speechRmsTimers.add(endTimer);
+    };
+    startTimer = window.setTimeout(
+      start,
+      Math.max(0, (when - context.currentTime) * 1000),
+    );
+    this.speechRmsTimers.add(startTimer);
+  }
+
+  private clearPlaybackSpeechRms() {
+    this.speechRmsEpoch += 1;
+    this.speechRmsToken += 1;
+    for (const timer of this.speechRmsTimers) window.clearTimeout(timer);
+    this.speechRmsTimers.clear();
+    setLiveSpeechRms(0);
   }
 
   /** 记录这一块的到达时刻和时长：块间隔用来定静默窗口，总量用来估合成速率。 */
@@ -339,6 +439,7 @@ export class LiveSpeechPlayer {
   }
 
   private flushOnIdle() {
+    resetLiveSpeechRms();
     if (this.started || this.pendingSeconds <= 0) return;
     const context = this.ensure();
     // 上下文被挂起（切后台、自动播放策略）时先留着：下一块音频到了会再排一次。

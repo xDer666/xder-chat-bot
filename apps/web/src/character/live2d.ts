@@ -8,7 +8,7 @@
  *   这三个文件是专有 / 第三方运行时代码，不进仓库，由使用者的数据目录提供。
  *
  * 运行时脚本是全局注入的，成功加载一次后整个页面共用；加载失败时清掉缓存，
- * 让下一次挂载（例如宽窄布局切换）可以重试。
+ * 让下一次挂载时可以重试。
  */
 import {
   DEFAULT_RUNTIME_SCRIPTS,
@@ -37,7 +37,7 @@ let localRuntimeBroken = false;
 
 /**
  * 取（或复用）Live2D 运行时：本地脚本优先，本地拿不到就回退 CDN。
- * 失败时抛出，调用方负责回退原创立绘。
+ * 失败时抛出，聊天页保留场景背景。
  */
 export function ensureStageRuntime(): Promise<Live2DRuntime> {
   if (!runtimeTask) {
@@ -71,8 +71,6 @@ export interface CharacterCredit {
   name: string;
   /** 完整作者署名，例如「原画及拆分：神宫凉子 · Live2D 建模：霓虹猫_NeonNeko」。 */
   author: string;
-  /** 作者名压缩成的短署名，用于舞台角落那一行。 */
-  shortCredit: string;
   source: string;
   sourceUrl: string | undefined;
   licenseText: string;
@@ -111,7 +109,6 @@ export async function fetchCharacterCredit(): Promise<CharacterCredit | null> {
       id: descriptor.id,
       name: descriptor.name,
       author: descriptor.attribution.author,
-      shortCredit: compactCredit(descriptor.attribution.author),
       source: descriptor.attribution.source,
       sourceUrl: descriptor.attribution.url,
       licenseText: formatLicense(descriptor.license),
@@ -121,4 +118,69 @@ export async function fetchCharacterCredit(): Promise<CharacterCredit | null> {
   } catch {
     return null;
   }
+}
+
+/* ---------------- 模型库：列出 / 上传 / 切换 / 打开目录 ---------------- */
+
+export interface Live2DModelEntry {
+  id: string;
+  name: string;
+  manifest?: string;
+  current: boolean;
+  files: number;
+  bytes: number;
+}
+
+export interface Live2DModelList {
+  /** 服务端的模型目录，用于界面直接告诉使用者文件放在哪里。 */
+  directory: string;
+  current: string;
+  models: Live2DModelEntry[];
+}
+
+async function readModelList(response: Response): Promise<Live2DModelList> {
+  const payload = (await response.json().catch(() => null)) as
+    | { error?: string }
+    | null;
+  if (!response.ok) {
+    throw new Error(payload?.error || `请求失败（${response.status}）`);
+  }
+  return payload as Live2DModelList;
+}
+
+/** 列出本机已安装的模型。 */
+export function fetchLive2DModels(signal?: AbortSignal) {
+  return fetch(`${LIVE2D_API}/models`, { cache: "no-store", signal }).then(readModelList);
+}
+
+/**
+ * 上传模型。整包 zip 能保留子目录（贴图、动作通常在子文件夹里），
+ * 所以这是推荐路径；零散文件走平铺，适合只有一层文件的模型。
+ */
+export function uploadLive2DModel(files: readonly File[], name?: string) {
+  const body = new FormData();
+  for (const file of files) body.append("files", file, file.name);
+  if (name?.trim()) body.append("name", name.trim());
+  return fetch(`${LIVE2D_API}/models`, { method: "POST", body }).then(readModelList);
+}
+
+/** 切换当前立绘。传空串表示回到「按目录自动选择」。 */
+export function selectLive2DModel(id: string) {
+  return fetch(`${LIVE2D_API}/models/current`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id }),
+  }).then(readModelList);
+}
+
+/** 在运行服务的这台机器上打开模型目录，返回打开的真实路径。 */
+export async function openLive2DFolder(): Promise<string> {
+  const response = await fetch(`${LIVE2D_API}/open-folder`, { method: "POST" });
+  const payload = (await response.json().catch(() => null)) as
+    | { directory?: string; error?: string }
+    | null;
+  if (!response.ok) {
+    throw new Error(payload?.error || `打开模型目录失败（${response.status}）`);
+  }
+  return payload?.directory ?? "";
 }

@@ -290,10 +290,33 @@ func (s *Server) serveLive2DDescriptor(writer *responseRecorder) {
 	respondJSON(writer, http.StatusOK, descriptor)
 }
 
+
+// live2DChosenModel 读 <live2d>/current.json 里用户选中的模型 id；没有或读不出时返回空串。
+func live2DChosenModel(directory string) string {
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(directory), live2dCurrentFileName))
+	if err != nil {
+		return ""
+	}
+	var payload struct {
+		Model string `json:"model"`
+	}
+	if json.Unmarshal(raw, &payload) != nil {
+		return ""
+	}
+	return strings.TrimSpace(payload.Model)
+}
+
 // live2DDescriptorName picks the descriptor the page loads: XDER_LIVE2D_MODEL
 // wins, then default.descriptor.json, then the first file in name order. The
 // order is fixed so adding a second model never silently swaps the avatar.
 func live2DDescriptorName(directory string) (string, error) {
+	// 用户在插件设置里选过的模型优先于环境变量：换模型不该需要重启进程。
+	if chosen := live2DChosenModel(directory); chosen != "" {
+		name := chosen + live2dDescriptorTail
+		if info, err := os.Stat(filepath.Join(directory, name)); err == nil && !info.IsDir() {
+			return name, nil
+		}
+	}
 	if wanted := strings.TrimSpace(os.Getenv(live2dDefaultModelVar)); wanted != "" {
 		name := wanted
 		if !strings.HasSuffix(strings.ToLower(name), live2dDescriptorTail) {

@@ -3,6 +3,48 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--chat-space-2);
+}
+
+.modelList {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.modelRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--chat-space-3);
+  min-width: 0;
+  padding-block: var(--chat-space-2);
+}
+
+.modelRow + .modelRow {
+  border-top: 1px solid var(--chat-hairline);
+}
+
+.modelRow > div {
+  display: grid;
+  gap: var(--chat-space-1);
+  min-width: 0;
+}
+
+.modelRow[data-current] strong {
+  color: var(--hub-accent);
+}
+
+.meta {
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-xs);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+
 .summaryList {
   gap: var(--chat-space-2);
 }

@@ -21,13 +21,13 @@ export type SlotEnvironment = {
   characterId: string;
   /** 已解析的主题，永远是具体值，不会是 auto。 */
   theme: "light" | "dark";
-  /** 宽屏双列 `split` / 窄屏单列 `stacked`。 */
-  layout: "split" | "stacked";
+  /** 有舞台时底部显示对白，否则使用普通消息列表。 */
+  layout: "immersive" | "stacked";
 };
 
 /**
- * 立绘类槽位的 props：`chat.stage`（宽屏左栏）与 `chat.background`（窄屏水印）
- * 拿到的是同一份，靠 `mode` 区分呈现方式。
+ * `chat.stage` 是角色舞台，`chat.background` 是舞台后的场景层。
+ * 两层同时存在，靠 `mode` 区分，不按窗口宽度切换。
  *
  * 尺寸、构图、出血这些呈现细节由插件自己决定，宿主不再传。
  */

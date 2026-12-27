@@ -4,18 +4,13 @@ import { m, useReducedMotion } from "motion/react";
 import {
   Fragment,
   memo,
-  useCallback,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
-  type CSSProperties,
   type ReactNode,
-  type TouchEvent,
 } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ratioToPercent } from "./character/layout";
 import { Icon } from "./Icon";
 import type { ChatPresentation } from "./plugins/types";
 import { companionName, WhaleCompanion } from "./WhaleCompanion";
@@ -28,22 +23,8 @@ const clockFormat = new Intl.DateTimeFormat("zh-CN", {
 });
 const timestampGapMs = 5 * 60_000;
 const messageEase: [number, number, number, number] = [0.22, 1, 0.36, 1];
-/** 距底部多少像素内算「在底部」：回到这个范围才启动顶部渐隐的恢复计时。 */
-const AT_BOTTOM_PX = 24;
 /** 距底部多少像素内算「跟着最新消息」：沿用原有阈值，控制跟随滚动与「回到最新消息」。 */
 const FOLLOW_BOTTOM_PX = 72;
-
-/**
- * 顶部渐隐的恢复延迟（毫秒）：窄屏滚回底部后，稳定这么久才重新出现顶部渐隐。
- * 这段等待里的任何滚动都会取消本次恢复（见 handleScroll）。
- */
-const FADE_RESTORE_DELAY_MS = 1500;
-/** 顶部渐隐高度占消息区高度的比例：0.12 = 顶部 12% 逐渐透明。 */
-const TOP_FADE_RATIO = 0.12;
-/** 渐隐落点写成 CSS 变量交给样式表：比例只在这个文件里定义一次。 */
-const fadeExtentStyle = {
-  "--chat-top-fade-extent": ratioToPercent(TOP_FADE_RATIO),
-} as CSSProperties;
 
 function startOfDay(date: Date) {
   return new Date(
@@ -178,23 +159,17 @@ interface ChatPaneProps {
   loading: boolean;
   error: string | null;
   onRetry: () => void;
-  /**
-   * 窄屏形态下铺在消息背后的角色立绘（App 传入 `chat.background` 槽位内容，
-   * 由立绘插件自己渲染；宿主只负责这一层的位置和顶部渐隐）。
-   * 传了就启用「背景水印 + 顶部渐隐」这套逻辑；不传则保持原来的纯消息列表。
-   */
-  backdrop?: ReactNode;
-  /** 聊天区左滑进入小世界；不传就保持纯聊天。 */
-  onOpenWorld?: () => void;
+  view?: "list" | "dialogue" | "history";
 }
 
 function Welcome() {
+  const reduceMotion = useReducedMotion();
   return (
     <m.article
       className={styles.message}
       data-side="assistant"
       aria-label="开场白"
-      initial={{ y: 4 }}
+      initial={reduceMotion ? false : { y: 4 }}
       animate={{ y: 0 }}
       transition={{ duration: 0.18, ease: messageEase }}
     >
@@ -208,59 +183,12 @@ function Welcome() {
   );
 }
 
-// Remounted by session id so scroll position never carries between conversations.
-export function ChatPane({
-  messages,
-  presentation,
-  loading,
-  error,
-  onRetry,
-  backdrop,
-  onOpenWorld,
-}: ChatPaneProps) {
-  const scrollport = useRef<HTMLDivElement>(null);
-  // 左滑进入小世界：要求明显的横向手势且够快，避免和竖向滚动或长按选择打架。
-  const swipeStart = useRef<{ x: number; y: number; at: number } | null>(null);
-  const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
-    const touch = event.touches[0];
-    if (!onOpenWorld || !touch) return;
-    swipeStart.current = { x: touch.clientX, y: touch.clientY, at: Date.now() };
-  };
-  const handleTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
-    const start = swipeStart.current;
-    swipeStart.current = null;
-    const touch = event.changedTouches[0];
-    if (!onOpenWorld || !start || !touch) return;
-    const dx = touch.clientX - start.x;
-    const dy = touch.clientY - start.y;
-    if (dx <= -72 && Math.abs(dx) > Math.abs(dy) * 1.4 && Date.now() - start.at < 700) {
-      onOpenWorld();
-    }
-  };
-  const transcript = useRef<HTMLDivElement>(null);
-  const followLatest = useRef(true);
-  const [awayFromLatest, setAwayFromLatest] = useState(false);
-  /*
-   * 顶部渐隐状态机（只在窄屏背景态、即传了 backdrop 时生效）：
-   * 1. 静止在底部 → 渐隐生效；
-   * 2. 一旦离开底部 → 立即取消渐隐（CSS 的 off 侧不设过渡，所以是瞬时的）；
-   * 3. 回到底部（距底 ≤ AT_BOTTOM_PX）→ 等 FADE_RESTORE_DELAY_MS 后才恢复；
-   * 4. 这段等待里任何一次滚动都取消本次恢复，再按当前位置重新判断。
-   */
-  const hasBackdrop = backdrop !== undefined && backdrop !== null;
-  const [canFade, setCanFade] = useState(false);
-  const [topFade, setTopFade] = useState(true);
-  const fadeRestoreTimer = useRef<number | null>(null);
-  const cancelFadeRestore = useCallback(() => {
-    if (fadeRestoreTimer.current === null) return;
-    window.clearTimeout(fadeRestoreTimer.current);
-    fadeRestoreTimer.current = null;
-  }, []);
-  // 卸载（切换会话时按 key 重挂）或改走宽屏形态时，清掉待恢复的计时器。
-  useEffect(() => cancelFadeRestore, [cancelFadeRestore]);
-  const lastUserId = messages.findLast(({ role }) => role === "user")?.id;
+function buildTimeline(
+  messages: readonly Message[],
+  presentation?: ChatPresentation,
+) {
   const extras = presentation?.timeline ?? [];
-  const timeline = [
+  return [
     ...messages.map((message, order) => ({
       kind: "message" as const,
       id: message.id,
@@ -286,16 +214,58 @@ export function ChatPane({
       return leftTime - rightTime;
     return left.order - right.order;
   });
-  const itemCount = timeline.length;
+}
+
+/** 连续分条仍是同一次发言；遇到用户、通话或较早的消息就截断。 */
+function currentDialogue(timeline: ReturnType<typeof buildTimeline>) {
+  const latest = timeline.at(-1);
+  if (latest?.kind !== "message" || latest.message.role !== "assistant") {
+    return timeline.slice(-1);
+  }
+  const end = Date.parse(latest.createdAt);
+  const boundary = timeline.findLastIndex(
+    (item) =>
+      item.kind !== "message" ||
+      item.message.role !== "assistant" ||
+      end - Date.parse(item.createdAt) >= timestampGapMs,
+  );
+  return timeline.slice(boundary + 1);
+}
+
+// Remounted by session id so scroll position never carries between conversations.
+export function ChatPane({
+  messages,
+  presentation,
+  loading,
+  error,
+  onRetry,
+  view = "list",
+}: ChatPaneProps) {
+  const scrollport = useRef<HTMLDivElement>(null);
+  const transcript = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
+  const dialogue = view === "dialogue";
+  const timeline = buildTimeline(messages, presentation);
+  const visible = dialogue ? currentDialogue(timeline) : timeline;
+  const latest = timeline.at(-1);
+  const lastUserId = messages.findLast(({ role }) => role === "user")?.id;
+  const dialogueId = dialogue ? visible[0]?.id : undefined;
+  const itemCount = visible.length;
+
   function scrollToLatest() {
     const pane = scrollport.current;
     if (pane) pane.scrollTop = pane.scrollHeight;
   }
   useLayoutEffect(() => {
-    followLatest.current = true;
+    const pane = scrollport.current;
+    if (!pane) return;
+    // 切换视图时重置阅读位置。整段到达的长对白从开头读，流式增量仍跟随到底部。
+    const fromStart = view === "dialogue" && pane.scrollHeight > pane.clientHeight;
+    followLatest.current = !fromStart;
     setAwayFromLatest(false);
-    scrollToLatest();
-  }, [lastUserId]);
+    pane.scrollTop = fromStart ? 0 : pane.scrollHeight;
+  }, [dialogueId, lastUserId, view]);
   useLayoutEffect(() => {
     if (followLatest.current) scrollToLatest();
   }, [messages, presentation]);
@@ -304,70 +274,34 @@ export function ChatPane({
     if (!pane || !transcript.current) return;
     const observer = new ResizeObserver(() => {
       if (followLatest.current) scrollToLatest();
-      // 开场白和短对话没有滑出视口的旧消息，不应淡化最前面的文字。
-      setCanFade(pane.scrollHeight - pane.clientHeight > AT_BOTTOM_PX);
     });
     observer.observe(pane);
     observer.observe(transcript.current);
     return () => observer.disconnect();
   }, []);
-  // 形态切换（例如宽屏被拖成窄屏）时按当前滚动位置同步一次，
-  // 别把宽屏留下的旧状态带进背景态。放在上面几个 effect 之后：
-  // 挂载时先滚到最新消息，这里读到的才是真实位置。
-  useLayoutEffect(() => {
-    if (!hasBackdrop) return;
-    const pane = scrollport.current;
-    if (!pane) return;
-    cancelFadeRestore();
-    setTopFade(
-      pane.scrollHeight - pane.scrollTop - pane.clientHeight <= AT_BOTTOM_PX,
-    );
-  }, [hasBackdrop, cancelFadeRestore]);
 
   function handleScroll(pane: HTMLDivElement) {
     const distanceToBottom =
       pane.scrollHeight - pane.scrollTop - pane.clientHeight;
-    const nearBottom = distanceToBottom < FOLLOW_BOTTOM_PX;
+    const nearBottom = distanceToBottom < (dialogue ? 8 : FOLLOW_BOTTOM_PX);
     followLatest.current = nearBottom;
     setAwayFromLatest(!nearBottom);
-    if (!hasBackdrop) return;
-    // 任何一次滚动都先撤销待恢复的计时，再看要不要重新开始等。
-    cancelFadeRestore();
-    if (distanceToBottom > AT_BOTTOM_PX) {
-      // 离开底部：立刻取消顶部渐隐，内容恢复完全不透明。
-      setTopFade(false);
-      return;
-    }
-    if (topFade) return;
-    fadeRestoreTimer.current = window.setTimeout(() => {
-      fadeRestoreTimer.current = null;
-      setTopFade(true);
-    }, FADE_RESTORE_DELAY_MS);
   }
 
   return (
     <section
       className={styles.pane}
+      id="conversation-messages"
       aria-label="对话消息"
       aria-busy={loading}
-      style={hasBackdrop ? fadeExtentStyle : undefined}
+      data-view={view}
+      data-speaker={dialogue && latest?.kind === "message" ? latest.message.role : undefined}
     >
-      {hasBackdrop && (
-        // 装饰层：铺在消息背后，不接收指针事件、也不进无障碍树。
-        <div className={styles.backdrop} aria-hidden="true">
-          {backdrop}
-        </div>
-      )}
       <div
         className={styles.scrollport}
         ref={scrollport}
-        data-backdrop={hasBackdrop ? "" : undefined}
-        data-top-fade={
-          hasBackdrop && canFade ? (topFade ? "on" : "off") : undefined
-        }
+        aria-live={dialogue ? "polite" : undefined}
         onScroll={(event) => handleScroll(event.currentTarget)}
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
         tabIndex={itemCount ? 0 : undefined}
       >
         <div
@@ -375,10 +309,11 @@ export function ChatPane({
           ref={transcript}
         >
           {itemCount > 0 ? (
-            timeline.map((item, index) => {
-              const previous = timeline[index - 1];
+            visible.map((item, index) => {
+              const previous = visible[index - 1];
               const time = Date.parse(item.createdAt);
               const showTime =
+                !dialogue &&
                 Number.isFinite(time) &&
                 (!previous ||
                   time - Date.parse(previous.createdAt) >= timestampGapMs);
@@ -425,7 +360,7 @@ export function ChatPane({
         </div>
       </div>
       {presentation?.overlay}
-      {awayFromLatest && itemCount > 0 && (
+      {!dialogue && awayFromLatest && itemCount > 0 && (
         <Button
           className={styles.jump}
           variant="default"

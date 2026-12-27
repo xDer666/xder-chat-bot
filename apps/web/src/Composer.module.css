@@ -6,6 +6,83 @@
   background: var(--chat-chrome);
 }
 
+[data-layout="immersive"] .footer {
+  padding-block-start: var(--scene-gap);
+  padding-block-end: max(var(--scene-bottom), env(safe-area-inset-bottom));
+  border-top: 0;
+  background: transparent;
+
+  position: relative;
+  isolation: isolate;
+}
+
+
+[data-layout="immersive"] .footer::before {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    color-mix(in srgb, var(--chat-bg) 8%, transparent) 46%,
+    color-mix(in srgb, var(--chat-bg) 30%, transparent) 100%
+  );
+  content: "";
+  z-index: -1;
+}
+
+/* 胶囊只包输入控件，长稿、错误提示和功能抽屉各自占位。 */
+[data-layout="immersive"] :is(.composer, .voiceArea) {
+  gap: var(--chat-space-1);
+  padding: var(--chat-space-1);
+  border: 1px solid transparent;
+  border-color: color-mix(in srgb, var(--chat-line) 52%, transparent);
+  border-radius: calc(var(--chat-target) / 2 + var(--chat-space-1) + 1px);
+  background-color: color-mix(in srgb, var(--chat-scene-glass) 58%, transparent);
+  background-image: var(--chat-scene-sheen);
+  box-shadow: var(--chat-scene-shadow), var(--chat-shadow-float);
+  -webkit-backdrop-filter: blur(20px) var(--chat-scene-filter);
+  backdrop-filter: blur(20px) var(--chat-scene-filter);
+  transition: background-color var(--chat-motion), box-shadow var(--chat-motion);
+}
+
+[data-layout="immersive"] .composer:has(.input:focus) {
+  background-color: color-mix(in srgb, var(--chat-scene-glass) 58%, transparent);
+  box-shadow:
+    var(--chat-scene-shadow),
+    0 0 0 3px color-mix(in srgb, var(--chat-scene-focus) 15%, transparent),
+    0 0 18px color-mix(in srgb, var(--chat-scene-focus) 12%, transparent);
+  outline: 1px solid var(--chat-scene-focus);
+  outline-offset: 1px;
+}
+
+[data-layout="immersive"] .composer:has(.input[aria-invalid="true"]) {
+  border-color: var(--chat-error);
+}
+
+[data-layout="immersive"] .composer .input {
+  padding-inline: var(--chat-space-4);
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+[data-layout="immersive"] .composer[data-voice-toggle] .input {
+  padding-inline: var(--chat-space-1);
+}
+
+[data-layout="immersive"] :is(.voiceToggle, .plusButton):not([data-open]) {
+  border-color: transparent;
+}
+
+[data-layout="immersive"] :is(.drawerGrid, .hint[data-visible]) {
+  border: 0;
+  border-radius: var(--chat-radius-lg);
+  background: var(--chat-glass-bg);
+  padding: var(--chat-space-2) var(--chat-space-3);
+}
+
 .shell {
   min-width: 0;
 }

@@ -1,67 +1,57 @@
-.root .original {
+/* 场景层独立于画布，模型不可用时也保留室内环境光。 */
+.bedroom {
+  overflow: hidden;
+  background: var(--chat-portrait-bg);
+}
+
+/* 横屏保留书桌和床，越窄越靠向右侧窗景。首帧与视频共用裁切和景深。 */
+.bedroomView {
+  --bedroom-focus: 77% 55%;
+  position: absolute;
+  inset: -4px;
+  background: url("./bedroom.webp") var(--bedroom-focus) / cover no-repeat;
+  filter: blur(clamp(0.7px, 0.1vw, 1.4px));
+}
+
+/* 只给场景调光，保持前景立绘的原色和清晰度。 */
+.bedroom::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(var(--chat-bedroom-top), transparent calc(var(--scene-top, 3.25rem) + 5rem)),
+    var(--chat-bedroom-light);
+}
+
+.bedroomVideo {
   display: block;
   width: 100%;
   height: 100%;
-  max-width: 100%;
-  max-height: 100%;
+  object-fit: cover;
+  object-position: var(--bedroom-focus);
   pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--chat-motion);
 }
 
-.root[data-mode="stage"] .original {
-  padding: 4% 3%;
-}
-
-.root[data-mode="background"] .original {
-  width: min(76%, 21rem);
-  height: auto;
-  aspect-ratio: 3 / 4;
+.bedroomVideo[data-ready] {
+  opacity: 1;
 }
 
 .root {
-  min-width: 0;
-  min-height: 0;
-  /* 立绘是纯装饰层：永不接收指针事件，不会挡住聊天区。 */
+  container-type: size;
+  overflow: hidden;
   pointer-events: none;
   user-select: none;
 }
 
-/* ---- stage：宽屏左栏的立绘舞台 ---- */
-.root[data-mode="stage"] {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  /* 出血多出来的部分被裁在画面下沿之外。 */
-  overflow: hidden;
-  /* 舞台底色沿用主题里的「立绘背景」渐变，不新增颜色。 */
-  background: var(--chat-portrait-bg);
-}
-
-.root[data-mode="stage"] .figure {
+/* 顶部给标题和安全区留白，角色延伸到输入栏后方，宽屏不渲染空白边缘。 */
+.canvasHost {
   position: absolute;
-  inset-block-start: 0;
+  inset-block: var(--scene-top, env(safe-area-inset-top)) 0;
   inset-inline: 0;
-  width: 100%;
-  /* 1 + 出血比例 = 本体比舞台高出的部分，多出的一段在画面下沿之外。 */
-  height: calc(100% * (1 + var(--character-bleed, 0)));
-  /* 全身构图：底部对齐、水平居中，整体可见不裁切左右。 */
-  object-fit: contain;
-  object-position: center bottom;
-}
-
-/* ---- Live2D 画布宿主 ---- */
-/*
- * 几何与 .figure 一致（舞台态同样允许底部出血），内部 canvas 由
- * packages/live2d-stage 铺满这个盒子；模型自己按盒子尺寸等比缩放居中。
- * 模型就绪前这块只是个空盒子：绝对定位 + visibility: hidden，
- * 既不显示也不抢原创立绘的布局位置。
- */
-.root .canvasHost {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline: 0;
-  width: 100%;
-  height: calc(100% * (1 + var(--character-bleed, 0)));
-  overflow: hidden;
+  width: min(100%, 140cqh);
+  margin-inline: auto;
   visibility: hidden;
 }
 
@@ -69,65 +59,17 @@
   visibility: visible;
 }
 
-/* ---- background：窄屏消息区背后的水印 ---- */
-.root[data-mode="background"] {
-  --character-watermark-opacity: 0.18;
+.credit {
   position: absolute;
-  inset: 0;
-  display: grid;
-  /* 居中偏上：底部留白把形体整体抬高一点。 */
-  align-content: center;
-  justify-items: center;
-  padding-block-end: 12%;
-  overflow: hidden;
-  opacity: var(--character-watermark-opacity);
-  /* 边缘羽化，避免一整块方图压在消息背后。 */
-  -webkit-mask-image: radial-gradient(closest-side, #000 55%, #0000 100%);
-  mask-image: radial-gradient(closest-side, #000 55%, #0000 100%);
-}
-
-.root[data-mode="background"] .figure {
-  width: min(78%, 22rem);
-  aspect-ratio: 1;
-  object-fit: contain;
-}
-
-/*
- * 水印位：和原创立绘同一个方框（78% / 22rem，方形），居中偏上。
- * 用绝对定位是为了不参与父级网格的行计算——加载中画布宿主和头像会同时在 DOM 里，
- * 两个网格行会把水印顶偏。
- */
-.root[data-mode="background"] .canvasHost {
-  inset-block-start: 44%;
-  inset-inline-start: 50%;
-  inset-inline-end: auto;
-  width: min(78%, 22rem);
-  height: auto;
-  aspect-ratio: 1;
-  translate: -50% -50%;
-}
-
-/*
- * 舞台右下角的短署名（模型作者要求显示，例如「© 神宫凉子 / 霓虹猫_NeonNeko」）。
- * 只放舞台态：窄屏时这一层是消息背后的水印，压字会盖住聊天内容。
- * 它是装饰文字：不可聚焦、不接收指针事件；完整署名在「插件管理 → 基础对话 →
- * 关于角色形象」里可读。
- */
-.root[data-mode="stage"] .credit {
-  position: absolute;
-  inset-block-end: 0.5rem;
-  inset-inline-end: 0.75rem;
-  max-width: calc(100% - 1.5rem);
+  inset-block-start: calc(var(--scene-top, env(safe-area-inset-top)) + var(--chat-space-1));
+  inset-inline-end: max(var(--chat-space-4), env(safe-area-inset-right));
+  max-width: calc(100% - var(--chat-space-8));
   margin: 0;
   overflow: hidden;
-  color: var(--chat-muted);
-  font-size: 0.625rem;
-  line-height: 1.4;
-  letter-spacing: 0.01em;
-  text-align: end;
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-xs);
+  line-height: 1.5;
   text-overflow: ellipsis;
   white-space: nowrap;
-  opacity: 0.68;
-  pointer-events: none;
-  user-select: none;
+  text-shadow: 0 0 4px var(--chat-glass-bg);
 }

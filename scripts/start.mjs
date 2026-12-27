@@ -1,10 +1,7 @@
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-/*
- * 生产式启动（npm start）：一个小世界 + 一层 https 反代 + Go 后端。
- * 世界或代理起不来只让「小世界」入口不可用，聊天本身照常。
- */
+/* 生产式启动（npm start）：Go 后端 + 静态前端。 */
 const here = fileURLToPath(new URL(".", import.meta.url));
 const children = new Set();
 let stopping = false;
@@ -34,8 +31,6 @@ process.once("SIGINT", () => stop(0));
 process.once("SIGTERM", () => stop(0));
 if (process.platform === "win32") process.once("SIGBREAK", () => stop(0));
 
-start("小世界", "world-server.mjs");
-start("小世界代理", "world-proxy.mjs");
 const backend = start("Go 后端", "run-xder-go.mjs");
 backend.removeAllListeners("exit");
 backend.once("exit", (code) => stop(code ?? 1));

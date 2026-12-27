@@ -114,6 +114,16 @@
     color var(--chat-motion);
 }
 
+/* 沉浸模式只保留外层胶囊；录音和悬停反馈仍由各自状态控制。 */
+:where([data-layout="immersive"]) .round {
+  border-color: transparent;
+}
+
+:where([data-layout="immersive"]) .talk {
+  border-radius: var(--chat-radius-pill);
+  background: transparent;
+}
+
 .talk:hover:not(:disabled) {
   /* Touch browsers keep :hover after the send tap. Keep this neutral so a
      finished recording never looks active/green while the button is hovered. */

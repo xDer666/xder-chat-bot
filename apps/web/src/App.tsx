@@ -2,7 +2,7 @@ import { ActionIcon, Drawer, useComputedColorScheme } from "@mantine/core";
 import { useMediaQuery, useReducedMotion } from "@mantine/hooks";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Link,
   Navigate,
@@ -15,18 +15,11 @@ import {
 import { ChatPane } from "./ChatPane";
 import { ChatMenu } from "./ChatMenu";
 import {
-  BREAKPOINT_PX,
-  CHAT_COLUMN_MAX_PX,
-  CHAT_COLUMN_MIN_PX,
-  CHAT_COLUMN_RATIO,
-  ratioToPercent,
-  SPLIT_DIVIDER_PX,
-  STAGE_MIN_WIDTH_PX,
-} from "./character/layout";
+  CharacterStageVisualProvider,
+  type CharacterStageVisualState,
+} from "./plugins/live2d/stageContext";
 import { companionHref, sessionHref } from "./companionRoutes";
 
-// 小世界是独立服务，只有用户真的左滑/点菜单时才下载这一层代码。
-const LittleWorldLayer = lazy(() => import("./world/LittleWorld"));
 import { Composer } from "./Composer";
 import { History } from "./History";
 import { Home } from "./Home";
@@ -48,28 +41,16 @@ import {
   useVoiceRuntime,
 } from "./plugins/voice";
 import { readVoiceMicOptions } from "./plugins/voice/voiceCapture";
+import {
+  useLiveSpeechRms,
+  useLiveSpokenReplyId,
+} from "./plugins/voice/voiceLivePlayback";
 import { companionName } from "./WhaleCompanion";
 import { useChat } from "./useChat";
 import styles from "./App.module.css";
 
 const emptyCalls = [] as const;
 setActiveCharacterId(DEFAULT_CHARACTER_ID);
-
-/*
- * 双形态布局的尺寸只在 character/layout.ts 定义一次，这里写成 CSS 变量交给样式表；
- * 轨道怎么用见 App.module.css 里的 .workspace[data-layout="split"]。
- */
-const layoutStyle = {
-  "--chat-column-min": `${CHAT_COLUMN_MIN_PX}px`,
-  "--chat-column-max": `${CHAT_COLUMN_MAX_PX}px`,
-  "--chat-column-ratio": ratioToPercent(CHAT_COLUMN_RATIO),
-  "--stage-min-width": `${STAGE_MIN_WIDTH_PX}px`,
-} as CSSProperties;
-const splitBreakpointQuery = `(min-width: ${BREAKPOINT_PX}px)`;
-/** 聊天列硬下限 + 立绘最小宽度 + 分隔线：视口窄于它就降级成单栏背景态。 */
-const splitRoomQuery = `(min-width: ${
-  CHAT_COLUMN_MIN_PX + STAGE_MIN_WIDTH_PX + SPLIT_DIVIDER_PX
-}px)`;
 
 export function App() {
   const [pluginsOpen, setPluginsOpen] = useState(false);
@@ -119,10 +100,7 @@ export function App() {
     ],
     [plugins],
   );
-  /*
-   * 清单还没到之前先按声明表放行：官方内置插件始终是启用的，若等异步结果再决定，
-   * 宽屏下立绘这一栏会先塌掉再突然撑开，版面会跳。
-   */
+  // 清单返回前也注册内置槽位，避免首帧在普通列表与沉浸对话之间跳动。
   const enabledPluginIds = useMemo(
     () =>
       plugins
@@ -205,29 +183,44 @@ function CompanionChat({
     voiceEnabled && allowVoiceMessages,
   );
   const chat = useChat(sessionId, spokenReply, { proactiveActive });
+  const liveSpeechRms = useLiveSpeechRms();
+  const liveSpokenReplyId = useLiveSpokenReplyId();
+  const stageVisual = useMemo<CharacterStageVisualState>(() => {
+    const talking =
+      chat.phase === "delivering" ||
+      liveSpokenReplyId !== null ||
+      liveSpeechRms > 0.01;
+    let state: CharacterStageVisualState["state"];
+    if (chat.phase === "stopping") state = "interrupted";
+    else if (talking) state = "speaking";
+    else if (chat.phase === "creating" || chat.phase === "submitting") state = "listening";
+    else if (chat.phase === "streaming") state = "thinking";
+    else state = "idle";
+    return {
+      state,
+      talking,
+      lipSync: liveSpeechRms,
+    };
+  }, [chat.phase, liveSpeechRms, liveSpokenReplyId]);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [worldOpen, setWorldOpen] = useState(false);
-  const isDesktop = useMediaQuery("(min-width: 48rem)");
-  /*
-   * 宽屏双栏形态：视口 ≥ BREAKPOINT_PX 且算下来放得下（聊天列 400 + 立绘 440 + 分隔线）
-   * 才是「左立绘 + 右聊天」，否则单栏、立绘降级成消息区背景水印。
-   * getInitialValueInEffect: false → 首帧就按真实视口渲染，宽屏不会先闪一下单栏。
-   */
-  const wideViewport = useMediaQuery(splitBreakpointQuery, undefined, {
-    getInitialValueInEffect: false,
-  });
-  const roomForSplit = useMediaQuery(splitRoomQuery, undefined, {
-    getInitialValueInEffect: false,
-  });
-  /*
-   * 槽位里有内容才留位置：没有立绘插件就不该空出半屏，没有背景内容就不该铺水印。
-   * 这个判断走的是声明表而不是渲染结果，所以首帧就是对的，不会先空一帧再收窄。
-   */
-  const hasStage = slotContributions.some((item) => item.slot === "chat.stage");
-  const hasBackground = slotContributions.some(
-    (item) => item.slot === "chat.background",
+  const isDesktop = useMediaQuery("(min-width: 48rem) and (pointer: fine)");
+  const isConversation = Boolean(newChat || match);
+  // 有启用的舞台才使用沉浸对白。屏幕尺寸只影响排版，不切换或重建舞台。
+  const immersive = slotContributions.some(
+    ({ slot, plugin }) =>
+      slot === "chat.stage" && enabledPluginIds.includes(plugin),
   );
-  const splitLayout = wideViewport && roomForSplit && hasStage;
+  const layout = immersive ? "immersive" : "stacked";
+  const [sceneView, setSceneView] = useState<"dialogue" | "history" | "portrait">(
+    "dialogue",
+  );
+  const transcriptToggle = useRef<HTMLButtonElement>(null);
+  const expanded = immersive && sceneView === "history";
+  const portraitOnly = immersive && sceneView === "portrait";
+  const toggleLabel = expanded ? "收起对话" : "展开对话";
+  useEffect(() => {
+    setSceneView("dialogue");
+  }, [sessionId, immersive]);
   const reduceMotion = useReducedMotion();
   // 槽位拿到的主题必须是已解析的具体值：插件不该自己判断 auto。
   const colorScheme = useComputedColorScheme("light", {
@@ -261,11 +254,11 @@ function CompanionChat({
     calls,
     playback,
   });
-  // Some mobile keyboards shrink only the visual viewport, not the layout viewport.
+  // 触屏横屏也会弹出软键盘；入口重定向后才有可绑定的聊天容器。
   useEffect(() => {
     const viewport = window.visualViewport;
     const container = workspace.current;
-    if (!viewport || !container || isDesktop) return;
+    if (!isConversation || !viewport || !container || isDesktop) return;
     const resize = () => {
       if (viewport.scale === 1)
         container.style.setProperty("--visual-height", `${viewport.height}px`);
@@ -277,9 +270,9 @@ function CompanionChat({
       viewport.removeEventListener("resize", resize);
       container.style.removeProperty("--visual-height");
     };
-  }, [isDesktop]);
+  }, [isConversation, isDesktop]);
 
-  if (!entry && !newChat && !match) return <Navigate to="/" replace />;
+  if (!entry && !isConversation) return <Navigate to="/" replace />;
 
   // The card resumes the latest chat. The explicit empty-chat route never auto-resumes.
   const recent = chat.sessions.data?.[0];
@@ -320,15 +313,14 @@ function CompanionChat({
     <PluginSlotsProvider
       characterId={DEFAULT_CHARACTER_ID}
       theme={colorScheme === "dark" ? "dark" : "light"}
-      layout={splitLayout ? "split" : "stacked"}
+      layout={layout}
       enabled={enabledPluginIds}
       contributions={slotContributions}
     >
       <m.div
         className={styles.workspace}
         ref={workspace}
-        data-layout={splitLayout ? "split" : "stacked"}
-        style={layoutStyle}
+        data-layout={layout}
         initial={reduceMotion ? false : { opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: reduceMotion ? 0 : 0.2, ease: "easeOut" }}
@@ -349,108 +341,148 @@ function CompanionChat({
         >
           {history}
         </Drawer>
-        {splitLayout && (
-          /* 左半屏：插件注入的立绘舞台（槽位 chat.stage）。宿主只留位置，内容归插件。 */
-          <div className={styles.stageColumn}>
-            <PluginSlot name="chat.stage" />
+        <main
+          className={styles.main}
+          onKeyDown={(event) => {
+            // 忽略菜单、通话详情等 Portal 冒泡的按键，不干扰输入法或抽屉。
+            if (
+              (!expanded && !portraitOnly) ||
+              event.key !== "Escape" ||
+              event.nativeEvent.isComposing ||
+              event.defaultPrevented ||
+              !(event.target instanceof Node) ||
+              !event.currentTarget.contains(event.target)
+            ) return;
+            event.stopPropagation();
+            setSceneView("dialogue");
+            if (expanded) transcriptToggle.current?.focus({ preventScroll: true });
+          }}
+        >
+          <div className={styles.scenery} aria-hidden="true" inert>
+            <PluginSlot name="chat.background" />
           </div>
-        )}
-        <main className={styles.main}>
-          <header className={styles.topbar}>
-            <ActionIcon
-              component={Link}
-              to="/"
-              size={40}
-              variant="subtle"
-              className={styles.navButton}
-              aria-label="返回 Home"
-            >
-              <Icon name="back" width="26" height="26" strokeWidth="2" />
-            </ActionIcon>
-            <div className={styles.heading}>
-              <h1 aria-live="polite">
-                {waitingForReply ? (
-                  <>
-                    对方正在输入
-                    <span className={styles.typingDots} aria-hidden="true">
-                      <span>.</span>
-                      <span>.</span>
-                      <span>.</span>
-                    </span>
-                  </>
-                ) : (
-                  companionName
-                )}
-              </h1>
+          {immersive && (
+            <div className={styles.stage} aria-hidden="true" inert>
+              <CharacterStageVisualProvider value={stageVisual}>
+                <PluginSlot name="chat.stage" />
+              </CharacterStageVisualProvider>
             </div>
-            <div className={styles.topActions}>
-              <ChatMenu
-                onOpenHistory={() => setHistoryOpen(true)}
-                extensionItems={[
-                  ...chrome.menuItems,
-                  {
-                    id: "little-world",
-                    label: "小世界",
-                    icon: "home",
-                    onSelect: () => setWorldOpen(true),
-                  },
-                ]}
-                onOpenPlugins={onOpenPlugins}
-              />
-            </div>
-          </header>
-          {/* 窄屏形态：立绘插件降级到 chat.background 槽位，铺层与顶部渐隐由 ChatPane 负责。 */}
-          <ChatPane
-            key={sessionId ?? "new"}
-            messages={chat.messages}
-            presentation={presentation}
-            loading={
-              entry
-                ? chat.sessions.isPending
-                : sessionId !== null && chat.detail.isPending
-            }
-            error={
-              (entry ? chat.sessions.error : chat.detail.error)?.message ?? null
-            }
-            onRetry={() => {
-              if (entry) void chat.sessions.refetch();
-              else void chat.detail.refetch();
-            }}
-            onOpenWorld={() => setWorldOpen(true)}
-            backdrop={
-              splitLayout || !hasBackground ? undefined : (
-                <PluginSlot name="chat.background" />
-              )
-            }
-          />
-          <Composer
-            inputRef={textArea}
-            draft={chat.draft}
-            phase={chat.phase}
-            blocked={
-              !!entry ||
-              chat.awaitingSnapshot ||
-              (sessionId !== null && !chat.detail.data) ||
-              chrome.blocksCoreInput
-            }
-            notice={chat.notice}
-            extension={chrome.composer}
-            onDraft={chat.setDraft}
-            onSend={() => {
-              if (isDesktop) focusInput();
-              void chat.send(chat.draft);
-            }}
-            onStop={() => {
-              if (isDesktop) focusInput();
-              void chat.stop();
-            }}
-            onDismiss={chat.clearNotice}
-          />
-          {worldOpen && (
-            <Suspense fallback={null}>
-              <LittleWorldLayer onClose={() => setWorldOpen(false)} />
-            </Suspense>
           )}
+          {immersive && !expanded && (
+            <button
+              type="button"
+              data-scene-surface
+              className={styles.sceneToggle}
+              aria-label={portraitOnly ? "显示聊天界面" : "隐藏聊天界面"}
+              disabled={!portraitOnly && (chatBusy || chrome.busy || historyOpen)}
+              onClick={(event) => {
+                event.currentTarget.focus({ preventScroll: true });
+                setSceneView(portraitOnly ? "dialogue" : "portrait");
+              }}
+            />
+          )}
+          {/* 隐藏时保留输入草稿、滚动位置与舞台尺寸，整层退出焦点和点击顺序。 */}
+          <m.div
+            className={styles.controls}
+            inert={portraitOnly}
+            aria-hidden={portraitOnly || undefined}
+            initial={false}
+            animate={{ opacity: portraitOnly ? 0 : 1 }}
+            transition={{ duration: reduceMotion ? 0 : 0.18, ease: "easeOut" }}
+          >
+            <header className={styles.topbar}>
+              <ActionIcon
+                component={Link}
+                to="/"
+                size={40}
+                variant="subtle"
+                className={styles.navButton}
+                aria-label="返回 Home"
+              >
+                <Icon name="back" width="26" height="26" strokeWidth="2" />
+              </ActionIcon>
+              <div className={styles.heading}>
+                <h1 aria-live="polite">
+                  {waitingForReply ? (
+                    <>
+                      对方正在输入
+                      <span className={styles.typingDots} aria-hidden="true">
+                        <span>.</span>
+                        <span>.</span>
+                        <span>.</span>
+                      </span>
+                    </>
+                  ) : (
+                    companionName
+                  )}
+                </h1>
+              </div>
+              <div className={styles.topActions}>
+                {immersive && (
+                  <ActionIcon
+                    ref={transcriptToggle}
+                    type="button"
+                    size="var(--chat-target)"
+                    variant="subtle"
+                    className={styles.navButton}
+                    aria-label={toggleLabel}
+                    title={toggleLabel}
+                    aria-controls="conversation-messages"
+                    aria-expanded={expanded}
+                    onClick={() => setSceneView(expanded ? "dialogue" : "history")}
+                  >
+                    <Icon name={expanded ? "close" : "history"} />
+                  </ActionIcon>
+                )}
+                <ChatMenu
+                  onOpenHistory={() => setHistoryOpen(true)}
+                  extensionItems={chrome.menuItems}
+                  onOpenPlugins={onOpenPlugins}
+                />
+              </div>
+            </header>
+            <ChatPane
+              key={sessionId ?? "new"}
+              view={!immersive ? "list" : expanded ? "history" : "dialogue"}
+              messages={chat.messages}
+              presentation={presentation}
+              loading={
+                entry
+                  ? chat.sessions.isPending
+                  : sessionId !== null && chat.detail.isPending
+              }
+              error={
+                (entry ? chat.sessions.error : chat.detail.error)?.message ?? null
+              }
+              onRetry={() => {
+                if (entry) void chat.sessions.refetch();
+                else void chat.detail.refetch();
+              }}
+            />
+            <Composer
+              inputRef={textArea}
+              draft={chat.draft}
+              phase={chat.phase}
+              blocked={
+                !!entry ||
+                chat.awaitingSnapshot ||
+                (sessionId !== null && !chat.detail.data) ||
+                chrome.blocksCoreInput
+              }
+              notice={chat.notice}
+              extension={chrome.composer}
+              onDraft={chat.setDraft}
+              onSend={() => {
+                if (isDesktop) focusInput();
+                void chat.send(chat.draft);
+              }}
+              onStop={() => {
+                if (isDesktop) focusInput();
+                void chat.stop();
+              }}
+              onDismiss={chat.clearNotice}
+            />
+          </m.div>
         </main>
         {chrome.overlay}
       </m.div>

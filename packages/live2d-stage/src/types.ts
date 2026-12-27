@@ -142,6 +142,15 @@ export interface Live2DInternalModelLike {
   readonly height?: number;
   readonly motionManager?: Live2DMotionManagerLike;
   readonly expressionManager?: Live2DExpressionManagerLike;
+  /** Cubism 4 的可选视线能力；普通舞台不依赖这些接口。 */
+  readonly focusController?: { focus(x: number, y: number, instant?: boolean): void };
+  readonly coreModel?: {
+    getParameterCount(): number;
+    getParameterIndex(id: string): number;
+    addParameterValueByIndex(index: number, value: number): void;
+  };
+  on?(event: "beforeModelUpdate", listener: () => void): void;
+  off?(event: "beforeModelUpdate", listener: () => void): void;
   destroy?(): void;
 }
 

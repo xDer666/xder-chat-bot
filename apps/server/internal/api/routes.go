@@ -125,6 +125,11 @@ func (s *Server) routeAPI(writer *responseRecorder, request *http.Request, reque
 	// reading the payload, so malformed JSON, unsupported media types or an
 	// oversized body cannot turn a nonexistent route into 400/413/415.
 	rest := strings.TrimPrefix(request.URL.Path, domain.APIPrefix)
+	// Live2D 模型库的写接口自己解析 multipart，必须在通用请求体预处理与已知路由
+	// 白名单之前处理：通用预处理只接受 JSON / 纯文本 / 音频，multipart 会被挡成 415。
+	if strings.HasPrefix(rest, live2dAPIPrefix+"/") && s.serveLive2DManage(writer, request) {
+		return nil
+	}
 	if strings.HasPrefix(rest, "/voice/") || strings.HasPrefix(rest, "/messages/") || strings.HasPrefix(rest, "/proactive/") {
 		characterID, err := s.requestCharacter(request)
 		if err != nil {

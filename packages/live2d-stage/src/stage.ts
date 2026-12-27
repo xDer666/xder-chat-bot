@@ -1,4 +1,6 @@
 import { CharacterModelError, isCharacterModelError } from "./errors.js";
+import { attachGaze, type GazeDriver } from "./gaze.js";
+import { attachCharacterLife, type CharacterLifeDriver, type CharacterState } from "./life.js";
 import { destroyModelOnce } from "./safeDestroy.js";
 import type { Live2DModelLike, Live2DRuntime } from "./types.js";
 
@@ -23,6 +25,8 @@ export interface Live2DStageOptions {
   expressions?: readonly StageExpressionRef[];
   /** 首选待机组名（来自 loadCharacterModel().idleGroup）。 */
   idleGroup?: string | undefined;
+  /** 默认完整居中；portrait 靠上取景，允许裁切下身和两侧。 */
+  framing?: "contain" | "portrait";
   /** 帧率上限，默认 60；0 表示不限制。 */
   maxFps?: number;
   /** 是否遵循系统 prefers-reduced-motion，默认 true。 */
@@ -51,6 +55,7 @@ export interface Live2DStageStats {
   readonly idleMode: IdleMode;
   readonly idleGroup: string | undefined;
   readonly expression: string | null;
+  readonly characterState: CharacterState;
   readonly width: number;
   readonly height: number;
   readonly lastError: string | null;
@@ -63,6 +68,17 @@ interface StageLike {
 const DEFAULT_MAX_FPS = 60;
 const DEFAULT_AMPLITUDE = 0.006;
 
+function clampFocus(value: number): number {
+  return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0.5;
+}
+
+function portraitScale(width: number, height: number, modelWidth: number, modelHeight: number) {
+  // 纵长的全身模型拉近至约 1.6 屏，接近方形的半身模型只略微放大。
+  const heightRatio = Math.min(1.6, Math.max(1.06, modelHeight / modelWidth));
+  // 窄屏至少留下模型宽度的一半，避免只看到极窄的一条。
+  return Math.min((height * heightRatio) / modelHeight, (width * 2) / modelWidth);
+}
+
 /**
  * 与框架无关的 Live2D 舞台：负责 canvas、渲染循环、待机、表情、视线焦点和彻底清理。
  *
@@ -72,6 +88,7 @@ export class Live2DStage {
   readonly #runtime: Live2DRuntime;
   readonly #model: Live2DModelLike;
   readonly #expressions: readonly StageExpressionRef[];
+  readonly #framing: "contain" | "portrait";
   readonly #maxFps: number;
   readonly #respectReducedMotion: boolean;
   readonly #amplitude: number;
@@ -102,6 +119,9 @@ export class Live2DStage {
   #baseY = 0;
   #focusX = 0.5;
   #focusY = 0.5;
+  // 未启用时不挂监听；null 表示当前模型不支持，不再反复尝试。
+  #gaze: GazeDriver | undefined | null;
+  #life: CharacterLifeDriver | null;
   #idleMode: IdleMode = "off";
   #idleGroup: string | undefined;
   #expression: string | null = null;
@@ -114,6 +134,7 @@ export class Live2DStage {
     this.#model = options.model;
     this.#expressions = options.expressions ?? [];
     this.#idleGroup = options.idleGroup;
+    this.#framing = options.framing ?? "contain";
     this.#maxFps = options.maxFps ?? DEFAULT_MAX_FPS;
     this.#respectReducedMotion = options.respectReducedMotion ?? true;
     this.#amplitude = options.idleAmplitude ?? DEFAULT_AMPLITUDE;
@@ -123,6 +144,7 @@ export class Live2DStage {
     this.#destroyModelOnDispose = options.destroyModelOnDispose ?? true;
     this.#onError = options.onError;
     this.#onLog = options.onLog;
+    this.#life = attachCharacterLife(this.#model.internalModel, (error) => this.#reportError(error));
   }
 
   get model(): Live2DModelLike {
@@ -142,10 +164,28 @@ export class Live2DStage {
       idleMode: this.#idleMode,
       idleGroup: this.#idleGroup,
       expression: this.#expression,
+      characterState: this.#characterState,
       width: this.#width,
       height: this.#height,
       lastError: this.#lastError,
     };
+  }
+
+  #characterState: CharacterState = "idle";
+
+  /** 更新角色生命感状态；驱动器会在数百毫秒内平滑过渡。 */
+  setCharacterState(state: CharacterState): void {
+    this.#assertUsable();
+    this.#characterState = state;
+    this.#life?.setState(state);
+    if (this.#reduced) this.#renderFrame(true);
+  }
+
+  /** 提供 0..1 的音量强度；无音频时 talking=true 会使用内置说话回退动画。 */
+  setLipSync(level: number, talking = level > 0.01): void {
+    this.#assertUsable();
+    this.#life?.setLipSync(level, talking);
+    if (this.#reduced) this.#renderFrame(true);
   }
 
   /** 挂载到容器：创建 pixi 应用、插入 canvas、按容器尺寸适配模型并开始循环。 */
@@ -218,7 +258,8 @@ export class Live2DStage {
         this.#reduced = mediaQuery.matches;
         if (this.#reduced) {
           this.#stopLoop();
-          this.#renderFrame();
+          if (this.#gaze) this.resetGaze(true);
+          else this.#renderFrame();
         } else {
           this.#startLoop();
         }
@@ -329,8 +370,9 @@ export class Live2DStage {
   /** 让模型看向归一化坐标 (0..1)；默认居中长期看镜头。 */
   focus(x: number, y: number): void {
     this.#assertUsable();
-    const clampedX = Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 0.5;
-    const clampedY = Number.isFinite(y) ? Math.min(1, Math.max(0, y)) : 0.5;
+    this.#detachGaze();
+    const clampedX = clampFocus(x);
+    const clampedY = clampFocus(y);
     this.#focusX = clampedX;
     this.#focusY = clampedY;
     try {
@@ -341,6 +383,31 @@ export class Live2DStage {
     if (this.#reduced) this.#renderFrame();
   }
 
+  /** 相对眼位的归一化目标：向右、向下为正，(0.5, 0.5) 正视。 */
+  setGaze(x: number, y: number): void {
+    if (!this.#mounted || this.#reduced) return;
+    if (this.#gaze === undefined) {
+      try {
+        this.#gaze = attachGaze(this.#model.internalModel, (error) => this.#disableGaze(error));
+        if (this.#gaze) this.#focusX = this.#focusY = 0.5;
+      } catch (error) {
+        this.#disableGaze(error);
+      }
+    }
+    this.#gaze?.aim(clampFocus(x) * 2 - 1, 1 - clampFocus(y) * 2);
+  }
+
+  /** 默认缓慢回正；立即模式也会在停止渲染循环时清除最后一帧的视线偏移。 */
+  resetGaze(immediate = false): void {
+    if (!this.#gaze) return;
+    if (!immediate) {
+      this.#gaze.aim(0, 0);
+      return;
+    }
+    this.#detachGaze();
+    this.#renderFrame(true);
+  }
+
   /** 彻底清理：rAF、事件、观察器、动作、纹理、渲染器、canvas 全部释放。可重复调用。 */
   dispose(): void {
     if (this.#disposed) return;
@@ -348,6 +415,9 @@ export class Live2DStage {
     this.#mounted = false;
 
     this.#stopLoop();
+    this.#detachGaze();
+    this.#life?.dispose();
+    this.#life = null;
 
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = null;
@@ -414,6 +484,18 @@ export class Live2DStage {
 
   /* ------------------------------ 内部实现 ------------------------------ */
 
+  #detachGaze(): void {
+    if (!this.#gaze) return;
+    this.#gaze.dispose();
+    this.#gaze = undefined;
+  }
+
+  #disableGaze(error: unknown): void {
+    this.#detachGaze();
+    this.#gaze = null;
+    this.#reportError(error);
+  }
+
   #assertUsable(): void {
     if (this.#disposed) {
       throw new CharacterModelError("E_STAGE_DISPOSED", "舞台已销毁，不能继续使用。");
@@ -465,11 +547,17 @@ export class Live2DStage {
     const internal = model.internalModel;
     const naturalWidth = (internal?.width ?? model.width) || 1;
     const naturalHeight = (internal?.height ?? model.height) || 1;
-    const scale = Math.min(width / naturalWidth, height / naturalHeight) * 0.92;
+    const portrait = this.#framing === "portrait";
+    const scale = portrait
+      ? portraitScale(width, height, naturalWidth, naturalHeight)
+      : Math.min(width / naturalWidth, height / naturalHeight) * 0.92;
 
     model.scale.set(scale, scale);
     this.#baseX = width / 2;
-    this.#baseY = height / 2;
+    // 近景优先裁掉下身，给发梢和待机摆动留出画布高度的 2%。
+    this.#baseY = portrait
+      ? Math.max(height / 2, (naturalHeight * scale) / 2 + height * 0.02)
+      : height / 2;
     model.position.set(this.#baseX, this.#baseY);
     model.rotation = 0;
     model.alpha = 1;
@@ -520,6 +608,8 @@ export class Live2DStage {
     this.#fps = this.#fps === 0 ? instantFps : this.#fps * 0.9 + instantFps * 0.1;
 
     try {
+      if (this.#gaze && !this.#gaze.step(delta)) this.#detachGaze();
+      this.#life?.step(delta);
       // autoUpdate 已关闭，这里手动推进动作与物理
       this.#model.update(delta);
       this.#applyProceduralIdle();
@@ -544,12 +634,14 @@ export class Live2DStage {
     model.rotation = Math.sin(t / 2100) * 0.012;
   }
 
-  /** 只渲染一帧（不推进动作），用于降低动效、挂载首帧和焦点更新。 */
-  #renderFrame(): void {
+  /** 只渲染一帧，用于降低动效、挂载首帧和焦点更新。 */
+  #renderFrame(refreshPose = false): void {
     const app = this.#app;
     if (!app || this.#disposed) return;
     try {
-      this.#model.update(0);
+      // mulmotion 的 update(0) 只重绘旧顶点；立即回正时推进 1 微秒以重新计算姿态。
+      this.#life?.step(1000 / DEFAULT_MAX_FPS);
+      this.#model.update(refreshPose ? 0.001 : 0);
       this.#applyProceduralIdle();
       app.renderer.render(app.stage);
       this.#frames += 1;

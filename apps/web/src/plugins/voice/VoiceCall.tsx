@@ -252,6 +252,8 @@ export function VoiceCall({
   const cloneInputRef = useRef<HTMLInputElement | null>(null);
 
   const streamRef = useRef<MediaStream | null>(null);
+  /** 通话专用 AEC 是否真的被浏览器启用；关闭时不把回采当成用户插话。 */
+  const echoCancellationActiveRef = useRef(false);
   const captureContextRef = useRef<AudioContext | null>(null);
   const captureSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const captureNodeRef = useRef<AudioWorkletNode | null>(null);
@@ -679,6 +681,7 @@ export function VoiceCall({
     const context = captureContextRef.current;
     captureContextRef.current = null;
     if (context) void context.close().catch(() => undefined);
+    echoCancellationActiveRef.current = false;
     vadRef.current?.reset();
     vadRef.current = null;
     timelineRef.current = null;
@@ -1369,15 +1372,24 @@ export function VoiceCall({
     setPhase("listening");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        // 通话同样不做浏览器侧的降噪 / 回声消除：APM 会把 10 ms 帧整帧置零，
-        // 语音听起来一卡一卡，识别也被切碎。需要时在 voice 插件面板里打开。
-        audio: buildCaptureConstraints(micOptionsRef.current),
+        // 通话必须开启浏览器 APM：AI 正在外放时，AEC 负责从麦克风参考信号里
+        // 消掉扬声器回采；降噪和 AGC 负责让远端语音不被底噪/电平波动触发 VAD。
+        // 普通录音仍沿用插件面板的选项，这里只对全双工通话强制开启。
+        audio: {
+          ...buildCaptureConstraints(micOptionsRef.current),
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
       });
       if (!activeRef.current) {
         for (const track of stream.getTracks()) track.stop();
         return;
       }
       streamRef.current = stream;
+      const trackSettings = stream.getAudioTracks()[0]?.getSettings();
+      echoCancellationActiveRef.current =
+        trackSettings?.echoCancellation === true;
       const context = new AudioContext({ sampleRate: 16000 });
       captureContextRef.current = context;
       await context.audioWorklet.addModule("/voice-capture-worklet.js");
@@ -1411,7 +1423,13 @@ export function VoiceCall({
           },
           onSpeechConfirmed: () => {
             const current = phaseRef.current;
-            if (current === "thinking" || current === "speaking")
+            // thinking 阶段还没有 TTS 回采，可以照常允许用户打断上一轮请求。
+            // speaking 阶段只有在浏览器确认启用了 AEC 时才自动打断；否则外放的
+            // AI 声音会被麦克风再次送进 VAD，导致 AI 自己把自己的回复掐掉。
+            if (
+              current === "thinking" ||
+              (current === "speaking" && echoCancellationActiveRef.current)
+            )
               interruptPlayback();
           },
         },

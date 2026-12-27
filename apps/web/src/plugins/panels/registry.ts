@@ -88,7 +88,7 @@ export const PLUGIN_PANELS: Record<string, ComponentType<PluginPanelProps>> = {
     exportName: "CoreChatPanel",
     load: () => import("./CoreChatPanel"),
   }),
-  // 插件自行选择原创立绘或用户本机的 Live2D 描述与许可。
+  // 模型库、当前 Live2D 模型的描述与许可。
   live2d: lazyPanel({
     name: "角色立绘",
     exportName: "PortraitSettings",

@@ -10,7 +10,7 @@ async function visibleBox(locator: Locator) {
   return box;
 }
 
-test("shows an opening bubble, then places messages on opposite sides", async ({
+test("shows the current dialogue over the stage and expands the full conversation", async ({
   page,
 }) => {
   await page.goto(newChatPath);
@@ -20,7 +20,13 @@ test("shows an opening bubble, then places messages on opposite sides", async ({
   await expect(
     opening.getByText("你好，我是大肥鱼", { exact: true }),
   ).toBeVisible();
-  await expect(opening.getByTestId("whale-companion")).toBeVisible();
+  await expect(opening.getByTestId("whale-companion")).toBeHidden();
+  const stage = page.locator('[data-mode="stage"][data-live2d]');
+  await expect(stage).toHaveCount(1);
+  const [stageBox, dialogueBox] = await Promise.all([visibleBox(stage), visibleBox(chat)]);
+  expect(stageBox.width).toBeGreaterThanOrEqual(dialogueBox.width);
+  expect(stageBox.y).toBeLessThan(dialogueBox.y);
+  expect(Math.abs(stageBox.y + stageBox.height - dialogueBox.y - dialogueBox.height)).toBeLessThan(2);
   const header = page.locator("header").filter({
     has: page.getByRole("heading", { name: /^大肥鱼/ }),
   });
@@ -32,7 +38,9 @@ test("shows an opening bubble, then places messages on opposite sides", async ({
   ).toBeVisible();
   await expect(chat.getByTestId("user-message")).toHaveCount(0);
   await expect(chat.getByTestId("assistant-message")).toHaveCount(0);
-  await expect(chat.getByRole("button")).toHaveCount(0);
+  const expand = page.getByRole("button", { name: "展开对话" });
+  await expect(expand).toHaveAttribute("aria-expanded", "false");
+  await expect(chat).toHaveAttribute("data-view", "dialogue");
 
   const composer = page.getByRole("form", { name: "消息编辑器" });
   const input = composer.getByRole("textbox", { name: inputName });
@@ -60,7 +68,6 @@ test("shows an opening bubble, then places messages on opposite sides", async ({
     name: "助手消息",
     exact: true,
   });
-  await expect(user).toBeVisible();
   await expect(opening).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "对方正在输入", exact: true }),
@@ -71,6 +78,10 @@ test("shows an opening bubble, then places messages on opposite sides", async ({
   await expect(assistant).toHaveAttribute("data-status", "streaming");
   await expect(assistant).toHaveAttribute("data-status", "complete");
   await expect(page.getByRole("heading", { name: /^大肥鱼/ })).toBeVisible();
+  await expect(user).toHaveCount(0);
+  await expect(assistant).toBeVisible();
+  await expand.click();
+  await expect(chat).toHaveAttribute("data-view", "history");
   await expect(assistant.getByTestId("whale-companion")).toBeVisible();
 
   await expect(user).toContainText("你好");
@@ -90,6 +101,36 @@ test("shows an opening bubble, then places messages on opposite sides", async ({
     assistantBox.x + assistantBox.width / 2,
     "Assistant reply is on the left",
   ).toBeLessThan(midpoint);
+  await page.getByRole("button", { name: "收起对话" }).click();
+  await expect(expand).toHaveAttribute("aria-expanded", "false");
+  await expect(user).toHaveCount(0);
+  await expect(assistant).toContainText("你好");
+  await expect(input).toBeEditable();
+});
+
+test("scene tap hides the controls, not the draft or the stage", async ({ page }) => {
+  await page.goto(newChatPath);
+  const pane = page.getByRole("region", { name: "对话消息" });
+  const input = page.getByRole("textbox", { name: inputName });
+  const hide = page.getByRole("button", { name: "隐藏聊天界面" });
+  const show = page.getByRole("button", { name: "显示聊天界面" });
+  const stage = page.locator('[data-mode="stage"][data-live2d]');
+  await expect(stage).toHaveCount(1);
+  await expect(pane).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await input.fill("还没有发送的草稿");
+  await pane.getByRole("article", { name: "开场白" }).click();
+  await expect(hide).toBeEnabled();
+  await hide.click();
+  await expect(show).toBeVisible();
+  await expect(page.locator("main [inert] form")).toHaveCount(1);
+  await expect(stage).toBeVisible();
+  await show.click();
+  await expect(input).toHaveValue("还没有发送的草稿");
+  await hide.click();
+  await page.keyboard.press("Escape");
+  await expect(hide).toBeEnabled();
+  await expect(input).toBeEditable();
+  await expect(input).toHaveValue("还没有发送的草稿");
 });
 
 test("follows the OS theme by default and remembers an explicit choice", async ({
@@ -173,7 +214,7 @@ test("sends once, displays the reply and reloads saved history", async ({
   await expect(answer).toHaveCount(1);
   await expect(answer).toContainText("跨设备验收");
   await expect(answer).toContainText("LongUnbrokenToken");
-  await expect(page.getByTestId("user-message")).toHaveCount(1);
+  await expect(page.getByTestId("user-message")).toHaveCount(0);
   expect(sends).toBe(1);
   const scrollport = page
     .getByRole("region", { name: "对话消息" })
@@ -188,7 +229,12 @@ test("sends once, displays the reply and reloads saved history", async ({
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(page.viewportSize()!.width);
+  const expand = page.getByRole("button", { name: "展开对话" });
+  await expand.click();
+  await expect(page.getByTestId("user-message")).toHaveCount(1);
   await page.reload();
+  await expect(answer).toContainText("跨设备验收");
+  await expand.click();
   await expect(page.getByTestId("user-message")).toContainText(text);
   await expect(answer).toHaveAttribute("data-status", "complete");
   expect(errors).toEqual([]);
@@ -204,6 +250,7 @@ test("stops an active response and shows an explicit failure on interrupted outp
   const stop = page.getByRole("button", { name: "停止生成" });
   const answer = page.getByTestId("assistant-message").last();
   await expect(stop).toBeEnabled();
+  await expect(page.getByRole("button", { name: "隐藏聊天界面" })).toBeDisabled();
   await expect(
     page.getByRole("heading", { name: "对方正在输入", exact: true }),
   ).toBeVisible();
@@ -318,6 +365,8 @@ test("call controls stay reachable when ringing and after a long rejection", asy
   await expect(page).toHaveURL(session);
   await expect(page.getByRole("textbox", { name: inputName })).toBeEditable();
   await expect(page.getByText("对方已拒绝", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("voice-call-record")).toHaveCount(1);
+  await page.getByRole("button", { name: "展开对话" }).click();
   await expect(page.getByTestId("voice-call-record")).toHaveCount(2);
   expect(requests).toBe(2);
 });

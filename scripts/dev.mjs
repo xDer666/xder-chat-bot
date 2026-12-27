@@ -269,48 +269,6 @@ function spawnManaged(command, args, options) {
   return child;
 }
 
-/**
- * 小世界是独立项目（E:/Codes/dafeiyu-room，默认 5200）。这里只起我们的 https 反代，
- * 让聊天页能把 http 的世界服务安全嵌进来；代理起不来只影响那一个入口，
- * 不该拖垮整个开发服务。
- */
-function startWorldProxy(env) {
-  const child = spawnManaged(process.execPath, [filePath("./world-proxy.mjs")], {
-    cwd: filePath(".."),
-    env,
-    stdio: "inherit",
-  });
-  child.once("error", (error) => {
-    children.delete(child);
-    console.warn(`[dev] 小世界代理未启动：${error.message}`);
-  });
-  child.once("exit", (code, signal) => {
-    children.delete(child);
-    if (stopping) return;
-    console.warn(`[dev] 小世界代理已退出（${signal ?? `exit ${code ?? 1}`}），聊天里的「小世界」会显示未启动`);
-  });
-  return child;
-}
-
-/** 内置小世界（apps/world）本身；起不来只影响「小世界」入口。 */
-function startWorldServer(env) {
-  const child = spawnManaged(process.execPath, [filePath("./world-server.mjs")], {
-    cwd: filePath(".."),
-    env,
-    stdio: "inherit",
-  });
-  child.once("error", (error) => {
-    children.delete(child);
-    console.warn(`[dev] 小世界服务未启动：${error.message}`);
-  });
-  child.once("exit", (code, signal) => {
-    children.delete(child);
-    if (stopping) return;
-    console.warn(`[dev] 小世界服务已退出（${signal ?? `exit ${code ?? 1}`}）`);
-  });
-  return child;
-}
-
 async function stop(code) {
   if (stopping) return;
   stopping = true;
@@ -615,7 +573,5 @@ if (certs) {
 
 startBackend(initialOutputDirectory);
 startVite(viteEnv);
-startWorldServer(viteEnv);
-startWorldProxy(viteEnv);
 startMemoryIfEnabled();
 sourceTimer = setInterval(pollSources, POLL_INTERVAL_MS);

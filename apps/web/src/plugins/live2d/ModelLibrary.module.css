@@ -1,0 +1,85 @@
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--chat-space-2);
+}
+
+.modelList {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.modelRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--chat-space-2) var(--chat-space-3);
+  min-width: 0;
+  padding-block: var(--chat-space-2);
+}
+
+.modelRow + .modelRow {
+  border-top: 1px solid var(--chat-hairline);
+}
+
+.modelInfo {
+  display: grid;
+  gap: var(--chat-space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.modelRow[data-current] strong {
+  color: var(--hub-accent);
+}
+
+.meta {
+  color: var(--chat-secondary);
+  font-size: var(--chat-font-xs);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.modelCredit {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.credit {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--chat-space-1) var(--chat-space-3);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--chat-font-sm);
+}
+
+.credit dt {
+  color: var(--chat-secondary);
+}
+
+.credit dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.credit a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--chat-target);
+  color: var(--chat-text);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+@media (max-width: 47rem), (max-height: 32rem) and (pointer: coarse) {
+  .credit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .credit dt:not(:first-child) {
+    margin-top: var(--chat-space-1);
+  }
+}

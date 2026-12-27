@@ -8,34 +8,31 @@
   background: var(--chat-bg);
 }
 
-/*
- * 宽屏双形态：左半屏立绘舞台 + 右半屏聊天面板。
- * 轨道尺寸由 App.tsx 从 character/layout.ts 注入：聊天列 clamp(400px, 42%, 560px)
- * 是定宽轨道，立绘抢不走这 400px 下限；舞台最小 440px。
- * 放不下时 App 不会切到 split，所以这里不会横向溢出。
- */
-.workspace[data-layout="split"] {
-  grid-template-columns:
-    minmax(var(--stage-min-width, 440px), 1fr)
-    clamp(
-      var(--chat-column-min, 400px),
-      var(--chat-column-ratio, 42%),
-      var(--chat-column-max, 560px)
-    );
+/* 场景和角色都铺满可视区；草稿换行或展开抽屉不改变镜头。 */
+.scenery,
+.stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -2;
 }
 
-/* 立绘舞台列：裁掉出血部分，并在右侧画一条分隔线。 */
-.stageColumn {
-  position: relative;
-  display: grid;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  border-inline-end: 1px solid var(--chat-hairline);
+.stage {
+  z-index: -1;
+}
+
+/* 同一槽位里的装饰按注册顺序叠放，不共享布局高度。 */
+.scenery > *,
+.stage > * {
+  position: absolute;
+  inset: 0;
 }
 
 .main {
-  /* 顶栏、消息和输入区共享同一条阅读列；立绘旁的窄栏按实际可用宽度收缩。 */
+  position: relative;
+  isolation: isolate;
+  /* 顶栏、对白和输入区共用一条阅读列，背景和角色不受列宽限制。 */
   --chat-rail-width: min(var(--chat-content-width), 48rem);
   --chat-rail-gutter: var(--chat-space-4);
   --chat-rail-inset: max(var(--chat-rail-gutter), (100% - var(--chat-rail-width)) / 2);
@@ -47,6 +44,46 @@
   min-width: 0;
   min-height: 0;
   background: var(--chat-bg);
+}
+
+/* UI 与角色共用三条网格轨道。空白处穿透到单独的切换按钮，
+   消息、输入、菜单等真实控件不会因事件冒泡触发隐藏。 */
+.controls {
+  position: relative;
+  grid-area: 1 / 1 / 4 / 2;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: subgrid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.controls:not([inert]) > * {
+  pointer-events: auto;
+}
+
+.sceneToggle {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sceneToggle:focus-visible {
+  outline: 2px solid var(--chat-accent);
+  outline-offset: -3px;
+}
+
+/* 第一次点击留白只关闭已展开的菜单或加号抽屉。 */
+.main:has(.controls:not([inert]) [aria-expanded="true"]) .sceneToggle {
+  visibility: hidden;
 }
 
 @media (max-width: 22rem) {
@@ -68,6 +105,111 @@
   border-bottom: 1px solid var(--chat-hairline);
   background: var(--chat-bg);
   color: var(--chat-text);
+}
+
+.workspace[data-layout="immersive"] {
+  --scene-top: calc(3.25rem + env(safe-area-inset-top));
+  /* 键盘弹出时可视高度可能小于布局高度，优先保住输入区与当前对白。 */
+  --scene-gap: clamp(0px, var(--visual-height, 100dvh) - 20rem, var(--chat-space-2));
+  --scene-bottom: clamp(0px, var(--visual-height, 100dvh) - 20rem, clamp(0.75rem, 2vw, 1.5rem));
+}
+
+.workspace[data-layout="immersive"] .main {
+  --chat-rail-width: min(var(--chat-content-width), 50rem);
+  --chat-rail-gutter: clamp(var(--chat-space-3), 3vw, var(--chat-space-6));
+  background: transparent;
+}
+
+.workspace[data-layout="immersive"] .main::before,
+.workspace[data-layout="immersive"] .main::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  content: "";
+  z-index: 0;
+}
+
+.workspace[data-layout="immersive"] .main::before {
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--chat-bg) 38%, transparent) 0%,
+      color-mix(in srgb, var(--chat-bg) 8%, transparent) 22%,
+      transparent 48%,
+      color-mix(in srgb, var(--chat-bg) 10%, transparent) 72%,
+      color-mix(in srgb, var(--chat-bg) 32%, transparent) 100%
+    ),
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--chat-bg) 18%, transparent) 0%,
+      transparent clamp(3rem, 9vw, 10rem),
+      transparent calc(100% - clamp(3rem, 9vw, 10rem)),
+      color-mix(in srgb, var(--chat-bg) 18%, transparent) 100%
+    );
+}
+
+.workspace[data-layout="immersive"] .main::after {
+  background: radial-gradient(
+    ellipse at center,
+    transparent 42%,
+    color-mix(in srgb, var(--chat-bg) 14%, transparent) 74%,
+    color-mix(in srgb, var(--chat-bg) 30%, transparent) 100%
+  );
+}
+
+.workspace[data-layout="immersive"] .controls {
+  z-index: 2;
+}
+
+.workspace[data-layout="immersive"] .sceneToggle {
+  z-index: 1;
+}
+
+.workspace[data-layout="immersive"] .topbar {
+  min-height: var(--scene-top);
+  grid-template-columns: calc(2 * var(--chat-target)) minmax(0, 1fr) calc(2 * var(--chat-target));
+  padding-inline: max(var(--chat-rail-gutter), env(safe-area-inset-left), env(safe-area-inset-right));
+  border-color: transparent;
+  background: transparent;
+
+  isolation: isolate;
+}
+
+.workspace[data-layout="immersive"] .topbar::before {
+  position: absolute;
+  inset-block-start: env(safe-area-inset-top);
+  inset-block-end: var(--chat-space-2);
+  inset-inline-start: max(var(--chat-rail-gutter), env(safe-area-inset-left));
+  inset-inline-end: max(var(--chat-rail-gutter), env(safe-area-inset-right));
+  border: 1px solid color-mix(in srgb, var(--chat-line) 58%, transparent);
+  border-radius: var(--chat-radius-lg);
+  background-color: color-mix(in srgb, var(--chat-scene-glass) 48%, transparent);
+  background-image: var(--chat-scene-sheen);
+  box-shadow: var(--chat-shadow-float), var(--chat-scene-shadow);
+  pointer-events: none;
+  content: "";
+  z-index: -1;
+  -webkit-backdrop-filter: blur(16px) var(--chat-scene-filter);
+  backdrop-filter: blur(16px) var(--chat-scene-filter);
+}
+
+.workspace[data-layout="immersive"] .topbar > * {
+  position: relative;
+  z-index: 1;
+}
+
+
+.workspace[data-layout="immersive"] .heading h1 {
+  font-size: var(--chat-font-md);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 5px var(--chat-glass-bg);
+}
+
+@media (max-height: 30rem) {
+  .workspace[data-layout="immersive"] {
+    --scene-top: calc(var(--chat-target) + env(safe-area-inset-top));
+  }
 }
 
 .navButton {

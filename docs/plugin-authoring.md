@@ -501,7 +501,7 @@ lines.on("line", (line) => {
 | 主题变量 | 浅色 / 深色两套配色，由外壳统一下发；槽位拿到的是已解析的 `light` / `dark` |
 | 命名槽位 | 外壳里预留的区域，由槽位注册表装配；插件没启用就没有内容，外壳也不塌 |
 
-「立绘」就是这个机制的产物，**不再是宿主源码里写死的组件**：聊天页在宽屏左栏留出 `chat.stage`、在窄屏消息区留出 `chat.background`，立绘的内容由官方插件 `live2d` 注册进去，同一份组件靠 `mode` 区分呈现方式。`live2d` 是 Core 插件（随程序常驻、不可停用），所以立绘这一栏始终有人声明；它只声明 `ui.slots`、没有 `ui.entry`，因此插件详情页没有「界面」页签（见 4.5）。
+「立绘」由官方 `live2d` 插件提供，宿主不写死模型组件。电脑和手机同时挂载 `chat.background`（场景）与 `chat.stage`（角色）：同一插件按 `mode` 分工，只有舞台层创建 Live2D 画布。宿主在舞台上叠放底部对白、完整对话与输入栏，切换窗口尺寸或展开记录不切换槽位。`live2d` 是 Core 插件（随程序常驻、不可停用），只声明 `ui.slots`、没有 `ui.entry`，因此插件详情页没有「界面」页签（见 4.5）。
 
 ### 7.2 槽位目录
 
@@ -509,8 +509,8 @@ lines.on("line", (line) => {
 
 | 槽位名 | 位置 | 状态 | 注入方式 |
 | --- | --- | --- | --- |
-| `chat.stage` | 聊天页宽屏左栏（主视觉区） | **已实现** | 原生 React 组件：官方插件在 `contributions.ts` 的 `PLUGIN_SLOT_CONTRIBUTIONS` 里静态声明，`load()` 动态 import 插件自己的组件；声明式包在清单 `ui.slots` 里声明同一槽位，由宿主挂沙箱 iframe |
-| `chat.background` | 窄屏时铺在消息背后的背景层（水印） | **已实现** | 同上；同一份立绘按 `mode: "background"` 呈现 |
+| `chat.stage` | 聊天页沉浸式角色舞台（所有尺寸） | **已实现** | 原生 React 组件：官方插件在 `contributions.ts` 的 `PLUGIN_SLOT_CONTRIBUTIONS` 里静态声明，`load()` 动态 import 插件自己的组件；声明式包在清单 `ui.slots` 里声明同一槽位，由宿主挂沙箱 iframe |
+| `chat.background` | 聊天页全屏场景，在舞台和消息之后 | **已实现** | 同上；以 `mode: "background"` 呈现。两层都声明的插件会同时收到两个挂载，建议仅在舞台加载模型 |
 | `plugin.detail.view` | 插件详情页「界面」页签的主体区域 | **已实现**（独立通道，不经过槽位注册表） | 沙箱 iframe：清单 `ui` 声明，`apps/web/src/plugins/PluginUiFrame.tsx` 里写死这个槽位名 |
 | （原生面板页签） | 插件详情页的第一个页签「设置」 | **已实现**（但不是命名槽位） | 原生 React 组件，由 `apps/web/src/plugins/panels/registry.ts` 的 `PLUGIN_PANELS` 按插件 id 注册，只对官方插件开放 |
 | `settings.sections` | 设置页的分区注入点 | **尚未实现** | — |
@@ -585,7 +585,7 @@ export const PLUGIN_SLOT_CONTRIBUTIONS: readonly SlotContribution[] = [
 ```tsx
 // 组件放在插件自己的目录里，不在宿主目录里堆业务代码
 export default function Stage({ mode }: CharacterSlotProps) {
-  // mode: "stage" 铺满宽屏左栏；"background" 铺满窄屏消息区
+  // mode: "stage" 显示角色；"background" 绘制场景，两层可同时挂载
   // characterId / theme / layout / slot 也在这份 props 里，用不到就别读（live2d 就是这么写的）
   return <div data-mode={mode} />;
 }
@@ -594,18 +594,16 @@ export default function Stage({ mode }: CharacterSlotProps) {
 宿主那一侧就是一行槽位（外面必须有 `PluginSlotsProvider`）：
 
 ```tsx
-// 宽屏左栏：外壳已经留好位置，槽位为空就什么都不渲染
-<PluginSlot name="chat.stage" />
-
-// 窄屏水印层：同一份立绘，mode 由槽位名决定
+// 背景层与舞台层分别放在自己的装饰容器中，指针穿透。
 <PluginSlot name="chat.background" />
+<PluginSlot name="chat.stage" />
 ```
 
 ```tsx
 <PluginSlotsProvider
   characterId={character.id}
   theme={resolved}                 // 已解析的 "light" | "dark"
-  layout={wide ? "split" : "stacked"}
+  layout={hasStage ? "immersive" : "stacked"}
   enabled={enabledPluginIds}       // 当前人物已启用的插件 id
 >
   …聊天页…

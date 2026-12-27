@@ -286,6 +286,14 @@ function VoiceBubble({
         </span>
         <span className={styles.voiceDuration}>{seconds}″</span>
       </div>
+      {message.content.trim() && (
+        <div className={styles.voiceTranscript} role="group" aria-label="文字转写">
+          <span className={styles.voiceTranscriptLabel} aria-hidden="true">
+            文字转写
+          </span>
+          <span className={styles.voiceTranscriptText}>{message.content}</span>
+        </div>
+      )}
       {state.status === "error" && (
         <span className={styles.voiceStatus} data-error>
           播放失败，点按重试
