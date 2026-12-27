@@ -35,6 +35,28 @@ async function rendererState(win: BrowserWindow): Promise<string> {
   }
 }
 
+/**
+ * 开发探测：按固定间隔读一个会随 HMR 变化的 CSS 变量，用来确认 Electron 窗口里
+ * 的 Vite HMR 通道（含自签证书下的 WebSocket）是否真的接通。
+ */
+export async function runHotReloadProbe(win: BrowserWindow, rounds = 22): Promise<void> {
+  const read = async () => {
+    try {
+      const value = await win.webContents.executeJavaScript(
+        'getComputedStyle(document.documentElement).getPropertyValue("--chat-accent").trim()',
+        true,
+      );
+      return String(value);
+    } catch (error) {
+      return `error:${error instanceof Error ? error.message : String(error)}`;
+    }
+  };
+  for (let index = 0; index < rounds; index += 1) {
+    console.log(`[probe] ${index} accent=${await read()}`);
+    await delay(700);
+  }
+}
+
 export async function runWindowSelfTest(win: BrowserWindow, hooks: SelfTestHooks): Promise<void> {
   const report = async (label: string) => {
     const bounds = win.getBounds();

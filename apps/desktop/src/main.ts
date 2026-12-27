@@ -8,7 +8,7 @@ import {
   type ServerHandle,
 } from "./server";
 import { createTray, type TrayHandle, type TrayState } from "./tray";
-import { runWindowSelfTest } from "./selftest";
+import { runHotReloadProbe, runWindowSelfTest } from "./selftest";
 import {
   COMPANION_MIN_SIZE,
   companionBounds,
@@ -363,6 +363,18 @@ async function start(): Promise<void> {
   mainWindow.show();
   installForegroundDragRegion();
   morphGraceUntil = Date.now() + 1500;
+
+  if (process.env.XDER_DESKTOP_PROBE === "1" && mainWindow) {
+    const win = mainWindow;
+    void runHotReloadProbe(win)
+      .catch((error: unknown) => {
+        console.error(`[probe] 失败：${describe(error)}`);
+      })
+      .finally(() => {
+        quitting = true;
+        app.quit();
+      });
+  }
 
   if (process.env.XDER_DESKTOP_SELFTEST === "1" && mainWindow) {
     const win = mainWindow;
