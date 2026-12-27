@@ -296,3 +296,21 @@
   min-width: 0;
   min-height: 0;
 }
+
+/* 桌面宿主的立绘形态：窗口本身透明，只留角色。
+   三项 scene 变量在这里归零，压过 immersive 的值，让角色铺满小窗。 */
+.workspace[data-desktop-mode="companion"] {
+  --scene-top: 0px;
+  --scene-gap: 0px;
+  --scene-bottom: 0px;
+  background: transparent;
+}
+
+.workspace[data-desktop-mode="companion"] .main {
+  background: transparent;
+}
+
+/* 场景底图（chat.background）在立绘形态下不参与，否则会透出室内背景。 */
+.workspace[data-desktop-mode="companion"] .scenery {
+  display: none;
+}

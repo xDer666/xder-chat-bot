@@ -234,6 +234,13 @@ textarea {
   }
 }
 
+/* 桌面宿主立绘形态：窗口本身是透明的，页面不能补不透明底色。
+   属性由 apps/web/src/App.tsx 在切到立绘形态时写到 <html> 上。 */
+html[data-desktop-mode="companion"],
+html[data-desktop-mode="companion"] body {
+  background-color: transparent;
+}
+
 /* Mantine 与业务组件共享同一表面、焦点和反馈色，门户也继承这里的定义。 */
 body {
   --mantine-color-body: var(--chat-surface);

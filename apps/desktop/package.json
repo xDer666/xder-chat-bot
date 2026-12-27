@@ -1,0 +1,15 @@
+{
+  "name": "@xder/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "XDerChatBot 桌面宿主（Electron 主进程，第一阶段：窗口状态机与托盘）",
+  "type": "commonjs",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.8.2"
+  }
+}

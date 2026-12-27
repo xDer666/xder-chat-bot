@@ -19,6 +19,11 @@ import {
   type CharacterStageVisualState,
 } from "./plugins/live2d/stageContext";
 import { companionHref, sessionHref } from "./companionRoutes";
+import {
+  readDesktopBridge,
+  useDesktopWindowMode,
+  type DesktopWindowMode,
+} from "./desktopBridge";
 
 import { Composer } from "./Composer";
 import { History } from "./History";
@@ -110,6 +115,19 @@ export function App() {
         : PLUGIN_SLOT_CONTRIBUTIONS.map((contribution) => contribution.plugin),
     [plugins],
   );
+  // 桌面宿主：非前台时切立绘形态。透明必须在任何路由下都生效（Home 页也要），
+  // 所以属性写在 App 顶层，而不是只在聊天页里。
+  const desktopMode = useDesktopWindowMode();
+  useEffect(() => {
+    if (desktopMode === "companion") {
+      document.documentElement.dataset.desktopMode = "companion";
+    } else {
+      delete document.documentElement.dataset.desktopMode;
+    }
+    return () => {
+      delete document.documentElement.dataset.desktopMode;
+    };
+  }, [desktopMode]);
   return (
     <>
       <Routes>
@@ -123,6 +141,7 @@ export function App() {
           element={
             <CompanionChat
               onOpenPlugins={() => openPlugins()}
+              desktopMode={desktopMode}
               voiceEnabled={voiceEnabled}
               allowVoiceMessages={allowVoiceMessages}
               allowVoiceCalls={allowVoiceCalls}
@@ -155,6 +174,7 @@ function LegacySession() {
 
 function CompanionChat({
   onOpenPlugins,
+  desktopMode,
   voiceEnabled,
   allowVoiceMessages,
   allowVoiceCalls,
@@ -164,6 +184,8 @@ function CompanionChat({
   proactiveActive,
 }: {
   onOpenPlugins: () => void;
+  /** 桌面宿主的窗口形态；浏览器里是 null。 */
+  desktopMode: DesktopWindowMode | null;
   voiceEnabled: boolean;
   allowVoiceMessages: boolean;
   allowVoiceCalls: boolean;
@@ -204,6 +226,8 @@ function CompanionChat({
   }, [chat.phase, liveSpeechRms, liveSpokenReplyId]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const isDesktop = useMediaQuery("(min-width: 48rem) and (pointer: fine)");
+  // 桌面宿主：前台是手机尺寸窗口；切到立绘形态时只保留角色。
+  const desktopCompanion = desktopMode === "companion";
   const isConversation = Boolean(newChat || match);
   // 有启用的舞台才使用沉浸对白。屏幕尺寸只影响排版，不切换或重建舞台。
   const immersive = slotContributions.some(
@@ -219,8 +243,15 @@ function CompanionChat({
   const portraitOnly = immersive && sceneView === "portrait";
   const toggleLabel = expanded ? "收起对话" : "展开对话";
   useEffect(() => {
-    setSceneView("dialogue");
-  }, [sessionId, immersive]);
+    setSceneView(desktopCompanion ? "portrait" : "dialogue");
+  }, [sessionId, immersive, desktopCompanion]);
+  // 只有本页有立绘可展示时才允许主进程做失焦自动变形（Home 页就不会缩成空窗）。
+  useEffect(() => {
+    const bridge = readDesktopBridge();
+    if (!bridge) return;
+    bridge.setCompanionCapable(true);
+    return () => bridge.setCompanionCapable(false);
+  }, []);
   const reduceMotion = useReducedMotion();
   // 槽位拿到的主题必须是已解析的具体值：插件不该自己判断 auto。
   const colorScheme = useComputedColorScheme("light", {
@@ -321,6 +352,7 @@ function CompanionChat({
         className={styles.workspace}
         ref={workspace}
         data-layout={layout}
+        data-desktop-mode={desktopMode ?? undefined}
         initial={reduceMotion ? false : { opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: reduceMotion ? 0 : 0.2, ease: "easeOut" }}
@@ -377,6 +409,11 @@ function CompanionChat({
               disabled={!portraitOnly && (chatBusy || chrome.busy || historyOpen)}
               onClick={(event) => {
                 event.currentTarget.focus({ preventScroll: true });
+                // 立绘形态下点击整窗的含义是「回到聊天」，不是切对话视图。
+                if (desktopCompanion) {
+                  void readDesktopBridge()?.openMain();
+                  return;
+                }
                 setSceneView(portraitOnly ? "dialogue" : "portrait");
               }}
             />
