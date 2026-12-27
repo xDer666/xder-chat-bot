@@ -1,5 +1,7 @@
+type StickerShape = { paint: string; path: string; accent?: string };
+
 /** 插件图标在列表和窗口标题中复用；固定色的小插画不承担状态指示。 */
-const shapes: Record<string, { paint: string; path: string; accent?: string }> = {
+const shapes = {
   "core-chat": {
     paint: "#98e3ee",
     path: "M5 22C5 12 12 6 24 6s19 6 19 16-8 17-19 17l-3-.3-8 5 .8-7C8 34 5 29 5 22Z",
@@ -35,10 +37,10 @@ const shapes: Record<string, { paint: string; path: string; accent?: string }> =
     path: "M8 13q0-5 5-5h6a5 5 0 1 1 10 0h6q5 0 5 5v6a5 5 0 1 1 0 10v6q0 5-5 5H13q-5 0-5-5Z",
     accent: "M13 19v-3q0-3 3-3h3",
   },
-};
+} satisfies Record<string, StickerShape>;
 
 export function PluginSticker({ id, size = 40 }: { id: string; size?: number }) {
-  const shape = Object.hasOwn(shapes, id) ? shapes[id] : shapes.other;
+  const shape: StickerShape = id in shapes ? shapes[id as keyof typeof shapes] : shapes.other;
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" focusable="false"
       stroke="#294965" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" fill="none">

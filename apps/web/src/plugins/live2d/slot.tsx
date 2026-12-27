@@ -25,7 +25,8 @@ export default function Live2dSlot({ mode, characterId }: CharacterSlotProps) {
     let index = 0;
     const timer = window.setInterval(() => {
       index = (index + 1) % sequence.length;
-      setMotion(sequence[index]);
+      const next = sequence[index];
+      if (next) setMotion(next);
     }, 4200);
     return () => window.clearInterval(timer);
   }, [mode, reduceMotion]);

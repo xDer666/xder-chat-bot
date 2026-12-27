@@ -42,7 +42,7 @@ export function PortraitSettings(props: PluginPanelProps) {
       </QPanelSection>
       {source === "local" ? (
         <Suspense fallback={<Skeleton height={96} radius="md" />}>
-          <LocalModelInfo {...props} />
+          <LocalModelInfo />
         </Suspense>
       ) : (
         <QPanelDetails summary="渲染实现 · 原创插画">
