@@ -2,7 +2,7 @@ import { ActionIcon, Drawer, useComputedColorScheme } from "@mantine/core";
 import { useMediaQuery, useReducedMotion } from "@mantine/hooks";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   Link,
   Navigate,
@@ -24,6 +24,9 @@ import {
   STAGE_MIN_WIDTH_PX,
 } from "./character/layout";
 import { companionHref, sessionHref } from "./companionRoutes";
+
+// 小世界是独立服务，只有用户真的左滑/点菜单时才下载这一层代码。
+const LittleWorldLayer = lazy(() => import("./world/LittleWorld"));
 import { Composer } from "./Composer";
 import { History } from "./History";
 import { Home } from "./Home";
@@ -203,6 +206,7 @@ function CompanionChat({
   );
   const chat = useChat(sessionId, spokenReply, { proactiveActive });
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [worldOpen, setWorldOpen] = useState(false);
   const isDesktop = useMediaQuery("(min-width: 48rem)");
   /*
    * 宽屏双栏形态：视口 ≥ BREAKPOINT_PX 且算下来放得下（聊天列 400 + 立绘 440 + 分隔线）
@@ -382,7 +386,15 @@ function CompanionChat({
             <div className={styles.topActions}>
               <ChatMenu
                 onOpenHistory={() => setHistoryOpen(true)}
-                extensionItems={chrome.menuItems}
+                extensionItems={[
+                  ...chrome.menuItems,
+                  {
+                    id: "little-world",
+                    label: "小世界",
+                    icon: "home",
+                    onSelect: () => setWorldOpen(true),
+                  },
+                ]}
                 onOpenPlugins={onOpenPlugins}
               />
             </div>
@@ -404,6 +416,7 @@ function CompanionChat({
               if (entry) void chat.sessions.refetch();
               else void chat.detail.refetch();
             }}
+            onOpenWorld={() => setWorldOpen(true)}
             backdrop={
               splitLayout || !hasBackground ? undefined : (
                 <PluginSlot name="chat.background" />
@@ -433,6 +446,11 @@ function CompanionChat({
             }}
             onDismiss={chat.clearNotice}
           />
+          {worldOpen && (
+            <Suspense fallback={null}>
+              <LittleWorldLayer onClose={() => setWorldOpen(false)} />
+            </Suspense>
+          )}
         </main>
         {chrome.overlay}
       </m.div>

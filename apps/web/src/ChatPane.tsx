@@ -11,6 +11,7 @@ import {
   useState,
   type CSSProperties,
   type ReactNode,
+  type TouchEvent,
 } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -183,6 +184,8 @@ interface ChatPaneProps {
    * 传了就启用「背景水印 + 顶部渐隐」这套逻辑；不传则保持原来的纯消息列表。
    */
   backdrop?: ReactNode;
+  /** 聊天区左滑进入小世界；不传就保持纯聊天。 */
+  onOpenWorld?: () => void;
 }
 
 function Welcome() {
@@ -213,8 +216,27 @@ export function ChatPane({
   error,
   onRetry,
   backdrop,
+  onOpenWorld,
 }: ChatPaneProps) {
   const scrollport = useRef<HTMLDivElement>(null);
+  // 左滑进入小世界：要求明显的横向手势且够快，避免和竖向滚动或长按选择打架。
+  const swipeStart = useRef<{ x: number; y: number; at: number } | null>(null);
+  const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
+    const touch = event.touches[0];
+    if (!onOpenWorld || !touch) return;
+    swipeStart.current = { x: touch.clientX, y: touch.clientY, at: Date.now() };
+  };
+  const handleTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
+    const start = swipeStart.current;
+    swipeStart.current = null;
+    const touch = event.changedTouches[0];
+    if (!onOpenWorld || !start || !touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (dx <= -72 && Math.abs(dx) > Math.abs(dy) * 1.4 && Date.now() - start.at < 700) {
+      onOpenWorld();
+    }
+  };
   const transcript = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
@@ -344,6 +366,8 @@ export function ChatPane({
           hasBackdrop && canFade ? (topFade ? "on" : "off") : undefined
         }
         onScroll={(event) => handleScroll(event.currentTarget)}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
         tabIndex={itemCount ? 0 : undefined}
       >
         <div

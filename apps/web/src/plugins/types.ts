@@ -2,7 +2,7 @@ import type { Message, PluginEntry } from "@xder/contracts";
 import type { ReactNode } from "react";
 
 export type ExtensionIcon =
-  "mic" | "phone" | "settings" | "message" | "history";
+  "mic" | "phone" | "settings" | "message" | "history" | "home";
 
 export interface ComposerAction {
   id: string;

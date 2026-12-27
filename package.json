@@ -13,8 +13,8 @@
   ],
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "build": "tsc -b && npm run build --workspace @xder/web && node scripts/build-server.mjs",
-    "start": "node scripts/run-xder-go.mjs start",
+    "build": "tsc -b && npm run build --workspace @xder/web && node scripts/build-server.mjs && npm run build --workspace dafeiyu-room",
+    "start": "node scripts/start.mjs",
     "cert:setup": "node scripts/run-xder-go.mjs cert",
     "voice:setup": "node scripts/voice-setup.mjs",
     "memory:setup": "node scripts/memory-setup.mjs",
