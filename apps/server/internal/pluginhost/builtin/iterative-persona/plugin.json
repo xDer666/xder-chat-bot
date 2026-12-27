@@ -1,0 +1,25 @@
+{
+  "id": "iterative-persona",
+  "name": "迭代人格",
+  "version": "1.0.0",
+  "description": "官方自迭代人格插件：由 AI 亲自写下并在相处中修改一份属于她自己的迭代人格，可记录性格、习惯、底线与原则、偏好和想成为的样子；每次对话都作为系统提示携带，内容只由当前人物持有。",
+  "kind": "mcp",
+  "config": [
+    { "key": "enabled", "label": "启用迭代人格", "description": "总开关。开启后，这份由模型亲自维护的迭代人格会在每次对话作为系统提示携带。", "type": "boolean", "default": true, "group": "迭代人格" },
+    { "key": "allowSelfEdit", "label": "允许模型自我编辑", "description": "允许她自己调用 iterative_persona_edit 替换或追加迭代人格。关闭后仍携带当前文档，但不提供编辑工具，模型只能遵循现有内容。", "type": "boolean", "default": true, "group": "迭代人格" },
+    { "key": "logLevel", "label": "日志级别", "type": "select", "default": "info", "options": [{ "value": "debug", "label": "调试" }, { "value": "info", "label": "信息" }, { "value": "warn", "label": "警告" }, { "value": "error", "label": "错误" }], "group": "运行" }
+  ],
+  "systemPrompt": { "sections": [{ "name": "iterative-persona.document", "order": 60, "tool": "render_prompt", "timeoutMs": 1500, "maxChars": 12000, "cacheSeconds": 30 }] },
+  "mcpServers": [{
+    "id": "core",
+    "command": "node",
+    "args": ["${package.dir}/mcp/server.mjs"],
+    "env": { "XDER_CHARACTER_ID": "${character.id}", "XDER_CHARACTER_DIR": "${character.dir}", "XDER_ENABLED": "${config.enabled}", "XDER_ALLOW_SELF_EDIT": "${config.allowSelfEdit}", "XDER_LOG_LEVEL": "${config.logLevel}" },
+    "toolRules": [
+      { "tool": "edit_persona", "exposeAs": "iterative_persona_edit", "requireConfig": { "enabled": true, "allowSelfEdit": true } },
+      { "tool": "render_prompt", "hidden": true },
+      { "tool": "persona_diagnostics", "hidden": true }
+    ]
+  }],
+  "diagnostics": { "tool": "persona_diagnostics", "cacheSeconds": 3 }
+}

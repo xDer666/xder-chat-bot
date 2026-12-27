@@ -73,7 +73,7 @@ func (g *Generations) RequestVoiceCallForCharacter(ctx context.Context, characte
 			return domain.VoiceCallDecision{}, fmt.Errorf("chat: load session settings for call: %w", err)
 		}
 		derived := contextwin.DeriveBudget(settings.ContextWindowTokens)
-		built, err := g.buildModelHistoryWithRuntime(sessionID, "", "", derived, g.runtimeForCharacter(characterID))
+		built, err := g.buildModelHistoryWithRuntime(sessionID, "", "", derived, g.runtimeForCharacter(characterID), modelName)
 		if err != nil {
 			return domain.VoiceCallDecision{}, err
 		}

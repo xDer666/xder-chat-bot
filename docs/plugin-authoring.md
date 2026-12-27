@@ -229,11 +229,12 @@
 | `config` | object[] | 否 | `[]` | 配置字段，见 4.2 |
 | `mcpServers` | object[] | 否 | `[]` | stdio MCP 服务，见 4.3 |
 | `skills` | object[] | 否 | `[]` | 技能，见 4.4 |
+| `systemPrompt` | object | 否 | 无 | 动态系统提示词段，见 4.4.1 |
 | `ui` | object | 否 | 无 | 自带界面，见 4.5 |
 
 **保留 id**：`voice`、`terminal`、`proactive`、`iterative-persona`、`mcp-bridge`。其中前四个是与内置包撞名的核心插件，`mcp-bridge` 是宿主内部桥；写了会被拒（或撞名导致整个目录加载失败）。
 
-**至少要声明一种贡献**：`mcpServers`、`skills`、`ui` 全都没有时，宿主报 `package must declare mcpServers, skills or ui`。
+**至少要声明一种贡献**：`mcpServers`、`skills`、`systemPrompt`、`ui` 全都没有时，宿主报错。
 
 #### 4.1.1 `kind` 的推断与一致性
 
@@ -295,10 +296,47 @@
 | `args` | string[] | 否 | `[]` | 字面量参数，支持 `${config.<key>}` 插值；不支持通配符、管道、命令替换 |
 | `env` | object | 否 | `{}` | 字符串到字符串。只有这里声明的变量会额外传进去 |
 | `cwd` | string | 否 | 宿主进程工作目录 | 必须是绝对路径；不写等于继承宿主的工作目录 |
+| `hiddenTools` | string[] | 否 | `[]` | 工具原名列表；列出的工具仍可由宿主动态提示词调用，但不会注册给模型 |
 
 **宿主不解析包内相对路径。** `command` / `args` / `cwd` 原样交给操作系统，子进程的工作目录不会自动变成包目录。想让 `args` 里的 `mcp/server.mjs` 生效，就得把 `cwd` 写成包目录的绝对路径（`with-mcp` 模板就是这么做的，用 `__PACKAGE_DIR__` 占位提醒你替换）。
 
 `${config.<key>}` 只会替换**已声明**的配置键；引用不存在的键时，那串字面量会原样传给子进程（校验器把这种引用判为错误）。
+
+### 4.4.1 `systemPrompt`：动态系统提示词段
+
+声明式包可以让自己的 MCP 工具在每次提示词组装时生成一段文本，等价于 DSH 的动态 `ctx.systemPrompt.section()`。工具必须在对应 `mcpServers[].hiddenTools` 中声明，这样它只给宿主调用，不会暴露给模型：
+
+```json
+{
+  "mcpServers": [{
+    "id": "persona",
+    "command": "node",
+    "args": ["server.mjs"],
+    "hiddenTools": ["render_prompt"]
+  }],
+  "systemPrompt": {
+    "sections": [{
+      "name": "example.context",
+      "order": 60,
+      "tool": "render_prompt",
+      "timeoutMs": 1500,
+      "maxChars": 12000,
+      "cacheSeconds": 30
+    }]
+  }
+}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `name` | string | section 唯一名；返回到 `PromptSections`，按 `order` 排序 |
+| `order` | number | 越小越早进入 system 段 |
+| `tool` | string | MCP 的原始工具名（不是模型看到的限定名） |
+| `timeoutMs` | number | 调用超时，默认 1500ms；失败或超时只记 `plugin.prompt_tool_failed`，不阻断生成 |
+| `maxChars` | number | Unicode 字符上限，默认 12000；超出会截断并记 `plugin.prompt_tool_truncated` |
+| `cacheSeconds` | number | 按“人物 + section”缓存的秒数；包内任一 MCP 工具成功调用会使缓存失效 |
+
+宿主每次调用传入 JSON 参数 `characterId`、`sessionId`、`trigger`、`messageType`、`modelName`。工具返回的文本会先 `TrimSpace`；空文本表示本轮不注入该 section。section 失败不影响模型生成。
 
 ### 4.4 `skills`：技能
 
@@ -970,7 +1008,7 @@ node scripts/validate-plugin.mjs "$HOME/my-notes"
 | 本地化服务 | Client locale 服务，`ctx.locale` | 固定 `zh-CN` 字符串 |
 | 插件展示元数据（详情文档、图标、多语言标题） | `locale/*.json` 的 `meta.title/description/detail`、`./icon` | 只有 `name`、`description`、`ui.title`。没有图标、没有详情文档约定 |
 | 界面反向调用宿主 API | 组件直接调用宿主服务 | **无**。上行只有 `xder:ready`，没有 `uiApis` / 请求-响应通道 |
-| 自定义提示词段落 | `ctx.systemPrompt.section()` | **无**。第三方唯一能影响提示词的是技能目录 listing（order 300） |
+| 自定义提示词段落 | `ctx.systemPrompt.section()` | **已实现（受限）**。声明式包用 `systemPrompt.sections` 调用隐藏 MCP 工具生成动态文本；只支持本项目定义的同步 JSON 文本子集，详见 4.4.1 |
 | 读会话内容 / 注入上下文 | 会话投影、`agent.inject()`、`wire.view` | **无**。第三方拿不到会话、消息、`characterId` |
 | 主动唤醒与后台任务 | `agent.followup()`、定时器 | **无**。只有 `proactive` 这类原生插件能做（宿主特权） |
 | 注册 HTTP 路由 | Host 插件可注册路由 | **无**。声明式包不对外暴露任何路由 |

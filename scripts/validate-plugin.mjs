@@ -30,10 +30,12 @@ const PLACEHOLDER = /__[A-Z][A-Z0-9_]*__/;
 
 // plugin.json 允许的字段，与 pluginhost.Package / DeclarativeMCPServer / DeclarativeSkill / PackageUI / plugin.ConfigField
 // 的 json tag 一一对应。DisallowUnknownFields 对嵌套对象同样生效，所以每一层都要查。
-const MANIFEST_FIELDS = new Set(["id", "name", "version", "description", "kind", "official", "native", "config", "mcpServers", "skills", "ui"]);
+const MANIFEST_FIELDS = new Set(["id", "name", "version", "description", "kind", "official", "native", "config", "mcpServers", "skills", "systemPrompt", "ui"]);
 const CONFIG_FIELDS = new Set(["key", "label", "description", "type", "default", "options", "group", "advanced", "secret", "restartRequired", "min", "max", "placeholder"]);
 const OPTION_FIELDS = new Set(["value", "label"]);
-const SERVER_FIELDS = new Set(["id", "command", "args", "env", "cwd"]);
+const SERVER_FIELDS = new Set(["id", "command", "args", "env", "cwd", "hiddenTools"]);
+const SYSTEM_PROMPT_FIELDS = new Set(["sections"]);
+const PROMPT_SECTION_FIELDS = new Set(["name", "order", "tool", "timeoutMs", "maxChars", "cacheSeconds"]);
 const SKILL_FIELDS = new Set(["name", "description", "path"]);
 const UI_FIELDS = new Set(["entry", "title", "description", "slots"]);
 // 宿主真正渲染的命名槽位，与 apps/web/src/plugins/slots/types.ts 的 SlotName 一一对应，
@@ -167,9 +169,10 @@ function checkKind(manifest) {
   const servers = Array.isArray(manifest.mcpServers) ? manifest.mcpServers.length : 0;
   const skills = Array.isArray(manifest.skills) ? manifest.skills.length : 0;
   const hasUi = isObject(manifest.ui);
+  const hasSystemPrompt = isObject(manifest.systemPrompt);
 
-  if (servers === 0 && skills === 0 && !hasUi) {
-    fail("包没有任何贡献：mcpServers / skills / ui 至少要声明一个，否则宿主拒绝加载");
+  if (servers === 0 && skills === 0 && !hasUi && !hasSystemPrompt) {
+    fail("包没有任何贡献：mcpServers / skills / systemPrompt / ui 至少要声明一个，否则宿主拒绝加载");
     return;
   }
 
@@ -417,6 +420,18 @@ function checkServers(manifest, configKeys) {
         clean = false;
       }
     }
+
+    if (server.hiddenTools !== undefined) {
+      if (!Array.isArray(server.hiddenTools) || server.hiddenTools.some((name) => typeof name !== "string" || name.trim() === "")) {
+        fail(label + " 的 hiddenTools 必须是非空工具名字符串数组");
+        clean = false;
+      } else if (new Set(server.hiddenTools).size !== server.hiddenTools.length) {
+        fail(label + " 的 hiddenTools 不能有重复名称");
+        clean = false;
+      } else {
+        pass(label + " 的 hiddenTools 仅供宿主提示词调用，不会暴露给模型");
+      }
+    }
   });
   if (clean) pass("mcpServers：" + manifest.mcpServers.length + " 个 stdio 服务声明通过检查");
 }
@@ -497,6 +512,51 @@ function checkSkills(manifest, root) {
     }
   });
   if (clean) pass("skills：" + manifest.skills.length + " 个技能文件存在、未越界、未超过 128 KiB");
+}
+
+// ───────────────────────────── 动态 systemPrompt ─────────────────────────────
+
+function checkSystemPrompt(manifest) {
+  if (manifest.systemPrompt === undefined || manifest.systemPrompt === null) return;
+  if (!isObject(manifest.systemPrompt)) {
+    fail("systemPrompt 必须是对象 {\"sections\": [...] }");
+    return;
+  }
+  if (unknownKeys(manifest.systemPrompt, SYSTEM_PROMPT_FIELDS, "systemPrompt").length > 0) return;
+  const sections = manifest.systemPrompt.sections;
+  if (!Array.isArray(sections) || sections.length === 0) {
+    fail("systemPrompt.sections 必须是非空数组");
+    return;
+  }
+  const names = new Set();
+  let clean = true;
+  sections.forEach((section, index) => {
+    const label = "systemPrompt.sections[" + index + "]";
+    if (!isObject(section)) {
+      fail(label + " 必须是对象");
+      clean = false;
+      return;
+    }
+    if (unknownKeys(section, PROMPT_SECTION_FIELDS, label).length > 0) clean = false;
+    if (typeof section.name !== "string" || section.name.trim() === "") {
+      fail(label + " 缺少非空 name");
+      clean = false;
+    } else if (names.has(section.name)) {
+      fail("systemPrompt section name 重复：" + section.name);
+      clean = false;
+    } else names.add(section.name);
+    if (typeof section.tool !== "string" || section.tool.trim() === "") {
+      fail(label + " 缺少非空 tool（tools/list 返回的原始 MCP 工具名）");
+      clean = false;
+    }
+    for (const [key, max] of [["timeoutMs", 120000], ["maxChars", 1000000], ["cacheSeconds", 86400]]) {
+      if (section[key] !== undefined && (!Number.isInteger(section[key]) || section[key] < 0 || section[key] > max)) {
+        fail(label + " 的 " + key + " 必须是 0 到 " + max + " 的整数");
+        clean = false;
+      }
+    }
+  });
+  if (clean) pass("systemPrompt：" + sections.length + " 个动态 section 声明通过检查");
 }
 
 // ───────────────────────────── ui ─────────────────────────────
@@ -819,6 +879,7 @@ function main() {
   const configKeys = checkConfig(manifest);
   checkServers(manifest, configKeys);
   checkSkills(manifest, root);
+  checkSystemPrompt(manifest);
   checkUi(manifest, root);
   checkHygiene(root);
 

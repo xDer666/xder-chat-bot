@@ -412,7 +412,7 @@ func (g *Generations) buildModelHistory(sessionID string, messageType domain.Mes
 	return g.buildModelHistoryWithRuntime(sessionID, messageType, memoryContext, budget, g.runtimeForCharacter(characterID))
 }
 
-func (g *Generations) buildModelHistoryWithRuntime(sessionID string, messageType domain.MessageType, memoryContext string, budget contextwin.Budget, runtimeRegistry *plugin.Registry) (modelHistory, error) {
+func (g *Generations) buildModelHistoryWithRuntime(sessionID string, messageType domain.MessageType, memoryContext string, budget contextwin.Budget, runtimeRegistry *plugin.Registry, modelNames ...string) (modelHistory, error) {
 	session, err := g.store.GetSessionWithPositions(sessionID)
 	if err != nil {
 		return modelHistory{}, fmt.Errorf("chat: load session history: %w", err)
@@ -455,7 +455,11 @@ func (g *Generations) buildModelHistoryWithRuntime(sessionID string, messageType
 		if messageType == "" {
 			trigger = "incoming_call"
 		}
-		sections := extensions.PromptSections(plugin.PromptRequest{SessionID: sessionID, Trigger: trigger, MessageType: string(messageType)})
+		modelName := ""
+		if len(modelNames) > 0 {
+			modelName = modelNames[0]
+		}
+		sections := extensions.PromptSections(plugin.PromptRequest{SessionID: sessionID, Trigger: trigger, MessageType: string(messageType), ModelName: modelName})
 		parts := make([]string, 0, len(sections))
 		for _, section := range sections {
 			if text := strings.TrimSpace(section.Text); text != "" {
@@ -720,7 +724,7 @@ func (p *PreparedGeneration) Run(emit func(domain.ChatEvent) error) ([]domain.Me
 		}
 		derived := contextwin.DeriveBudget(settings.ContextWindowTokens)
 		budget = &derived
-		built, err := g.buildModelHistoryWithRuntime(p.sessionID, p.messageType, memoryContext, derived, p.extensions)
+		built, err := g.buildModelHistoryWithRuntime(p.sessionID, p.messageType, memoryContext, derived, p.extensions, p.modelName)
 		if err != nil {
 			return err
 		}

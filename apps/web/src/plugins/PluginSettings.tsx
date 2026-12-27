@@ -918,8 +918,9 @@ function DataPanel({
     plugin.id === "voice" ||
     diagnostics.speakerProfiles !== undefined ||
     diagnostics.audioFiles !== undefined;
+  const hostBundled = plugin.kind === "native" || plugin.kind === "builtin";
   const hasTools =
-    plugin.kind !== "native" ||
+    !hostBundled ||
     diagnostics.mcpServers !== undefined ||
     diagnostics.skills !== undefined;
   return (
@@ -990,7 +991,7 @@ function SharedOverview({
     return <ProactiveOverview diagnostics={diagnostics} />;
   if (plugin.id === "iterative-persona")
     return <IterativePersonaOverview diagnostics={diagnostics} />;
-  if (plugin.kind === "native")
+  if (plugin.kind === "native" || plugin.kind === "builtin")
     return <p className={styles.note}>{plugin.name} · {stateLabel(plugin)}</p>;
   return <DeclarativeOverview diagnostics={diagnostics} />;
 }

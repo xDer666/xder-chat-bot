@@ -64,19 +64,34 @@ func TestAppAutoInstallsCorePluginsForEveryCharacter(t *testing.T) {
 	if baseChat.Name != "基础对话" || baseChat.Version != "1.0.0" {
 		t.Fatalf("core-chat entry = %+v, want 基础对话 v1.0.0", baseChat)
 	}
-	// live2d 是只声明槽位的原生插件：没有独立的 Go 运行时，界面内容由前端槽位
+	// live2d 是只声明槽位的内置插件：没有独立的 Go 运行时，界面内容由前端槽位
 	// （apps/web/src/plugins/live2d）提供。ui.entry 必须留空——非空会被前端当成沙箱 iframe
-	// 页面加载，而原生包并没有那套文件；ui.slots 必须把舞台与水印两个槽位都声明出来，
+	// 页面加载，而内置包并没有那套文件；ui.slots 必须把舞台与水印两个槽位都声明出来，
 	// 否则前端不知道该把这个插件的立绘放进哪一栏。
 	live2d := installed["live2d"]
 	if live2d.UI == nil {
 		t.Fatalf("live2d entry has no ui block: %+v", live2d)
 	}
 	if live2d.UI.Entry != "" {
-		t.Fatalf("live2d ui.entry = %q, want empty (native slot-only plugin)", live2d.UI.Entry)
+		t.Fatalf("live2d ui.entry = %q, want empty (builtin slot-only plugin)", live2d.UI.Entry)
 	}
 	if got, want := strings.Join(live2d.UI.Slots, ","), "chat.stage,chat.background"; got != want {
 		t.Fatalf("live2d ui.slots = %q, want %q", got, want)
+	}
+	// Kind 描述包形态，不等于 Native（是否有编译进宿主的 Go 运行时）。
+	if live2d.Kind != "builtin" {
+		t.Fatalf("live2d kind = %q, want builtin", live2d.Kind)
+	}
+	if coreChat := installed["core-chat"]; coreChat.Kind != "builtin" {
+		t.Fatalf("core-chat kind = %q, want builtin", coreChat.Kind)
+	}
+	for _, id := range []string{"voice", "terminal", "proactive"} {
+		if entry := installed[id]; entry.Kind != "native" {
+			t.Fatalf("%s kind = %q, want native", id, entry.Kind)
+		}
+	}
+	if entry := installed["iterative-persona"]; entry.Kind != "mcp" {
+		t.Fatalf("iterative-persona kind = %q, want mcp", entry.Kind)
 	}
 
 	// 新建人物同样自带全部核心插件。

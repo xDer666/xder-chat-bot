@@ -79,6 +79,12 @@ func minimalEnvironment(extra map[string]string) []string {
 
 // StartClient launches one stdio MCP server and completes initialize/initialized.
 func StartClient(ctx context.Context, cfg ServerConfig) (*Client, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(cfg.Command) == "" {
 		return nil, errors.New("MCP server command is empty")
 	}
@@ -169,10 +175,16 @@ func (c *Client) notify(method string, params any) error {
 }
 
 func (c *Client) request(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed.Load() {
 		return nil, errors.New("MCP client is closed")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	c.nextID++
 	id := c.nextID
@@ -182,10 +194,9 @@ func (c *Client) request(ctx context.Context, method string, params any) (json.R
 	for {
 		select {
 		case <-ctx.Done():
-			if c.cmd.Process != nil {
-				_ = c.cmd.Process.Kill()
-			}
-			c.closed.Store(true)
+			// A single timed-out/cancelled request must not tear down the shared MCP
+			// process. The response reader remains alive and will discard a late
+			// response by request id on the next call; Close is the lifecycle stop.
 			return nil, ctx.Err()
 		case <-c.done:
 			return nil, errors.New("MCP client is closed")
@@ -222,15 +233,34 @@ func (c *Client) request(ctx context.Context, method string, params any) (json.R
 }
 
 func (c *Client) Close() error {
+	if c == nil {
+		return nil
+	}
+	var closeErr error
 	c.closeOnce.Do(func() {
 		c.closed.Store(true)
-		close(c.done)
-		_ = c.stdin.Close()
-		if c.cmd.Process != nil {
-			_ = c.cmd.Process.Kill()
+		if c.done != nil {
+			close(c.done)
+		}
+		if c.stdin != nil {
+			_ = c.stdin.Close()
+		}
+		if c.cmd != nil && c.cmd.Process != nil {
+			if err := c.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+				closeErr = err
+			}
 		}
 	})
-	return nil
+	if c.exited != nil {
+		select {
+		case <-c.exited:
+		case <-time.After(5 * time.Second):
+			if closeErr == nil {
+				closeErr = errors.New("timed out waiting for MCP server to exit")
+			}
+		}
+	}
+	return closeErr
 }
 
 func (c *Client) ListTools(ctx context.Context) ([]MCPTool, error) {

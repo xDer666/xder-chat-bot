@@ -21,7 +21,6 @@ import (
 	"xder-chat-bot/server/internal/diagnostics"
 	"xder-chat-bot/server/internal/domain"
 	"xder-chat-bot/server/internal/hostplugin"
-	"xder-chat-bot/server/internal/iterativepersona"
 	"xder-chat-bot/server/internal/plugin"
 	"xder-chat-bot/server/internal/proactiveplugin"
 	"xder-chat-bot/server/internal/store"
@@ -217,24 +216,11 @@ func (m *Manager) buildRuntime(characterID string) (*plugin.Registry, error) {
 			}
 			continue
 		}
-		if pkg.Native && pkg.ID == iterativepersona.ID {
-			cfg, err := iterativepersona.ParseConfig(normalized)
-			if err != nil {
-				_ = runtime.Close(context.Background())
-				return nil, err
-			}
-			logger := plugin.NewScopedLogger(m.logs, characterID, pkg.ID, cfg.LogLevel)
-			def := iterativepersona.Definition(iterativepersona.Options{CharacterID: characterID, CharacterDir: charDir, Config: cfg, Logger: logger})
-			if err := runtime.Register(def); err != nil {
-				return nil, err
-			}
-			continue
-		}
 		logger := plugin.NewScopedLogger(m.logs, characterID, pkg.ID, "info")
 		configCopy := configMaps(normalized)
 		packageCopy := pkg
 		def := plugin.Definition{Manifest: plugin.Manifest{ID: pkg.ID, Name: pkg.Name, Version: pkg.Version, Description: pkg.Description, Capabilities: declarativeCapabilities(pkg), DefaultEnabled: true}, Factory: func() plugin.Instance {
-			return newDeclarativeRuntime(characterID, packageCopy, cloneMap(configCopy), logger)
+			return newDeclarativeRuntime(characterID, packageCopy, cloneMap(configCopy), logger, charDir)
 		}}
 		if err := runtime.Register(def); err != nil {
 			return nil, err
@@ -384,12 +370,14 @@ func (m *Manager) ensureCorePlugins(characterID string) error {
 
 // PackageUIEntry reports the absolute directory of a declarative package's
 // bundled web interface together with its manifest, or (nil, nil) when the
-// package declares none. The caller resolves and validates file paths.
+// package declares no page file. A ui block with only slots (live2d) has no
+// iframe entry and therefore returns no page. The caller resolves and validates
+// file paths.
 func (m *Manager) PackageUIEntry(characterID, pluginID string) (string, *PackageUI, error) {
 	m.mu.RLock()
 	pkg := m.packages[pluginID]
 	m.mu.RUnlock()
-	if pkg == nil || pkg.Native || pkg.UI == nil {
+	if pkg == nil || pkg.UI == nil || strings.TrimSpace(pkg.UI.Entry) == "" {
 		return "", nil, nil
 	}
 	if characterID != "" {

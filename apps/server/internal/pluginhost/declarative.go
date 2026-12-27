@@ -20,21 +20,64 @@ import (
 type loadedSkill struct{ Name, Description, Content, Hash string }
 
 type declarativeRuntime struct {
-	characterID string
-	pkg         *Package
-	config      map[string]any
-	logger      *plugin.Logger
-	mu          sync.Mutex
-	clients     []*mcpbridge.Client
-	skills      []loadedSkill
-	tools       int
+	characterID      string
+	characterDir     string
+	pkg              *Package
+	config           map[string]any
+	logger           *plugin.Logger
+	mu               sync.Mutex
+	clients          []*mcpbridge.Client
+	promptTools      map[string]declarativeToolRef
+	diagnosticsTool  *declarativeToolRef
+	promptCacheMu    sync.Mutex
+	diagnosticsMu    sync.Mutex
+	diagnosticsCache declarativeDiagnosticsCacheEntry
+	promptCache      map[string]declarativePromptCacheEntry
+	skills           []loadedSkill
+	tools            int
 }
 
-func newDeclarativeRuntime(characterID string, pkg *Package, config map[string]any, logger *plugin.Logger) *declarativeRuntime {
-	return &declarativeRuntime{characterID: characterID, pkg: pkg, config: config, logger: logger}
+type declarativeToolRef struct {
+	client   *mcpbridge.Client
+	original string
+}
+
+type declarativePromptCacheEntry struct {
+	text      string
+	expiresAt time.Time
+}
+
+type declarativeDiagnosticsCacheEntry struct {
+	value     map[string]any
+	expiresAt time.Time
+	valid     bool
+}
+
+func newDeclarativeRuntime(characterID string, pkg *Package, config map[string]any, logger *plugin.Logger, characterDirs ...string) *declarativeRuntime {
+	characterDir := ""
+	if len(characterDirs) > 0 {
+		characterDir = characterDirs[0]
+	}
+	return &declarativeRuntime{characterID: characterID, characterDir: characterDir, pkg: pkg, config: config, logger: logger, promptTools: make(map[string]declarativeToolRef), promptCache: make(map[string]declarativePromptCacheEntry)}
 }
 
 func (d *declarativeRuntime) Start(c *plugin.Context) error {
+	if d == nil || d.pkg == nil {
+		return errors.New("declarative runtime package is nil")
+	}
+	if c == nil {
+		return errors.New("declarative runtime plugin context is nil")
+	}
+	d.mu.Lock()
+	if d.promptTools == nil {
+		d.promptTools = make(map[string]declarativeToolRef)
+	}
+	d.mu.Unlock()
+	d.promptCacheMu.Lock()
+	if d.promptCache == nil {
+		d.promptCache = make(map[string]declarativePromptCacheEntry)
+	}
+	d.promptCacheMu.Unlock()
 	for _, skill := range d.pkg.Skills {
 		rel := filepath.Clean(skill.Path)
 		if filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -68,6 +111,7 @@ func (d *declarativeRuntime) Start(c *plugin.Context) error {
 			}
 			for _, s := range skillsCopy {
 				if s.Name == input.Name {
+					d.invalidatePromptCache()
 					return s.Content, nil
 				}
 			}
@@ -89,14 +133,14 @@ func (d *declarativeRuntime) Start(c *plugin.Context) error {
 		d.tools++
 	}
 	for _, server := range d.pkg.MCPServers {
-		cfg := mcpbridge.ServerConfig{Name: d.pkg.ID + "__" + server.ID, Command: expandConfig(server.Command, d.config), Cwd: expandConfig(server.Cwd, d.config)}
+		cfg := mcpbridge.ServerConfig{Name: d.pkg.ID + "__" + server.ID, Command: expandDeclarativeTemplate(server.Command, d.config, d.characterID, d.characterDir, d.pkg.Dir), Cwd: expandDeclarativeTemplate(server.Cwd, d.config, d.characterID, d.characterDir, d.pkg.Dir)}
 		for _, arg := range server.Args {
-			cfg.Args = append(cfg.Args, expandConfig(arg, d.config))
+			cfg.Args = append(cfg.Args, expandDeclarativeTemplate(arg, d.config, d.characterID, d.characterDir, d.pkg.Dir))
 		}
 		if len(server.Env) > 0 {
 			cfg.Env = make(map[string]string, len(server.Env))
 			for k, v := range server.Env {
-				cfg.Env[k] = expandConfig(v, d.config)
+				cfg.Env[k] = expandDeclarativeTemplate(v, d.config, d.characterID, d.characterDir, d.pkg.Dir)
 			}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -114,22 +158,57 @@ func (d *declarativeRuntime) Start(c *plugin.Context) error {
 			return fmt.Errorf("MCP server %s tools/list: %w", server.ID, err)
 		}
 		d.clients = append(d.clients, client)
+		hidden := make(map[string]bool, len(server.HiddenTools))
+		rules := make(map[string]DeclarativeToolRule, len(server.ToolRules))
+		for _, name := range server.HiddenTools {
+			hidden[strings.TrimSpace(name)] = true
+		}
+		for _, rule := range server.ToolRules {
+			rules[strings.TrimSpace(rule.Tool)] = rule
+		}
 		for _, item := range tools {
 			if strings.TrimSpace(item.Name) == "" {
 				continue
 			}
 			original := item.Name
+			ref := declarativeToolRef{client: client, original: original}
+			d.mu.Lock()
+			d.promptTools[original] = ref
+			d.mu.Unlock()
+			if d.pkg.Diagnostics != nil && original == d.pkg.Diagnostics.Tool {
+				copyRef := ref
+				d.diagnosticsTool = &copyRef
+			}
+			rule, hasRule := rules[original]
+			if hidden[original] || (hasRule && rule.Hidden) || (hasRule && !declarativeRuleMatches(d.config, rule.RequireConfig)) {
+				continue
+			}
 			schema := item.InputSchema
 			if len(schema) == 0 {
 				schema = json.RawMessage(`{"type":"object","properties":{}}`)
 			}
 			name := mcpbridge.QualifiedName(d.pkg.ID+"__"+server.ID, original)
+			if (d.pkg.Core || d.pkg.Official) && hasRule && strings.TrimSpace(rule.ExposeAs) != "" {
+				name = rule.ExposeAs
+			}
 			c.AddTool(plugin.Tool{Name: name, Title: d.pkg.Name + " / " + original, Description: item.Description, InputSchema: schema, Handler: func(ctx context.Context, args json.RawMessage) (string, error) {
-				return client.CallTool(ctx, original, args)
+				return d.callPackageTool(ctx, ref, args)
 			}})
 			d.tools++
 		}
 		d.logger.Info("plugin.mcp_ready", map[string]any{"package": d.pkg.ID, "server": server.ID, "tools": len(tools)})
+	}
+	if d.pkg.SystemPrompt != nil {
+		for _, declared := range d.pkg.SystemPrompt.Sections {
+			section := declared
+			c.AddPrompt(func(request plugin.PromptRequest) []plugin.PromptContribution {
+				text := d.renderPromptSection(request, section)
+				if text == "" {
+					return nil
+				}
+				return []plugin.PromptContribution{{Name: section.Name, Order: section.Order, Text: text}}
+			})
+		}
 	}
 	if len(d.pkg.Skills) > 0 && len(d.skills) == len(d.pkg.Skills) {
 		d.logger.Info("plugin.skills_ready", map[string]any{"package": d.pkg.ID, "skills": len(d.skills)})
@@ -138,17 +217,104 @@ func (d *declarativeRuntime) Start(c *plugin.Context) error {
 }
 
 func (d *declarativeRuntime) Stop(ctx context.Context) error {
+	if d == nil {
+		return nil
+	}
 	d.mu.Lock()
 	clients := d.clients
 	d.clients = nil
+	d.promptTools = nil
+	d.diagnosticsTool = nil
 	d.mu.Unlock()
+	var errs []error
 	for _, client := range clients {
-		_ = client.Close()
+		if err := client.Close(); err != nil {
+			errs = append(errs, err)
+		}
 	}
-	return nil
+	d.promptCacheMu.Lock()
+	d.promptCache = make(map[string]declarativePromptCacheEntry)
+	d.promptCacheMu.Unlock()
+	d.diagnosticsMu.Lock()
+	d.diagnosticsCache = declarativeDiagnosticsCacheEntry{}
+	d.diagnosticsMu.Unlock()
+	return errors.Join(errs...)
 }
 
-func (d *declarativeRuntime) Diagnostics() any {
+func (d *declarativeRuntime) callPackageTool(ctx context.Context, ref declarativeToolRef, args json.RawMessage) (string, error) {
+	if ref.client == nil || strings.TrimSpace(ref.original) == "" {
+		return "", errors.New("MCP tool is unavailable")
+	}
+	text, err := ref.client.CallTool(ctx, ref.original, args)
+	if err == nil {
+		d.invalidatePromptCache()
+		d.invalidateDiagnosticsCache()
+	}
+	return text, err
+}
+
+func (d *declarativeRuntime) invalidatePromptCache() {
+	d.promptCacheMu.Lock()
+	d.promptCache = make(map[string]declarativePromptCacheEntry)
+	d.promptCacheMu.Unlock()
+}
+
+func (d *declarativeRuntime) renderPromptSection(request plugin.PromptRequest, section DeclarativePromptSection) string {
+	key := d.characterID + "\x00" + section.Name
+	if section.CacheSeconds > 0 {
+		now := time.Now()
+		d.promptCacheMu.Lock()
+		entry, ok := d.promptCache[key]
+		d.promptCacheMu.Unlock()
+		if ok && now.Before(entry.expiresAt) {
+			return entry.text
+		}
+	}
+	d.mu.Lock()
+	ref, ok := d.promptTools[section.Tool]
+	d.mu.Unlock()
+	if !ok {
+		d.logger.Warn("plugin.prompt_tool_failed", map[string]any{"section": section.Name, "tool": section.Tool, "error": "tool not found"})
+		return ""
+	}
+	timeout := time.Duration(section.TimeoutMs) * time.Millisecond
+	if timeout <= 0 {
+		timeout = 1500 * time.Millisecond
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	args, err := json.Marshal(map[string]string{"characterId": d.characterID, "sessionId": request.SessionID, "trigger": request.Trigger, "messageType": request.MessageType, "modelName": request.ModelName})
+	if err != nil {
+		d.logger.Warn("plugin.prompt_tool_failed", map[string]any{"section": section.Name, "tool": section.Tool, "error": err.Error()})
+		return ""
+	}
+	text, err := d.callPackageTool(ctx, ref, args)
+	if err != nil {
+		d.logger.Warn("plugin.prompt_tool_failed", map[string]any{"section": section.Name, "tool": section.Tool, "error": err.Error()})
+		return ""
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ""
+	}
+	maxChars := section.MaxChars
+	if maxChars <= 0 {
+		maxChars = 12000
+	}
+	runes := []rune(text)
+	if len(runes) > maxChars {
+		text = strings.TrimSpace(string(runes[:maxChars]))
+		d.logger.Warn("plugin.prompt_tool_truncated", map[string]any{"section": section.Name, "tool": section.Tool, "maxChars": maxChars})
+	}
+	if section.CacheSeconds > 0 {
+		d.promptCacheMu.Lock()
+		d.promptCache[key] = declarativePromptCacheEntry{text: text, expiresAt: time.Now().Add(time.Duration(section.CacheSeconds) * time.Second)}
+		d.promptCacheMu.Unlock()
+	}
+	return text
+}
+
+func (d *declarativeRuntime) baseDiagnostics() any {
 	toolCount := d.tools
 	return map[string]any{"characterId": d.characterID, "package": d.pkg.ID, "kind": d.pkg.Kind, "skills": len(d.skills), "mcpServers": len(d.clients), "tools": toolCount, "skillHashes": func() map[string]string {
 		m := map[string]string{}

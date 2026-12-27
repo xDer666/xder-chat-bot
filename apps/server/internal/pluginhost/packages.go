@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"xder-chat-bot/server/internal/hostplugin"
-	"xder-chat-bot/server/internal/iterativepersona"
 	"xder-chat-bot/server/internal/plugin"
 	"xder-chat-bot/server/internal/proactiveplugin"
 	"xder-chat-bot/server/internal/voiceplugin"
@@ -24,6 +23,42 @@ type DeclarativeMCPServer struct {
 	Args    []string          `json:"args,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
 	Cwd     string            `json:"cwd,omitempty"`
+	// HiddenTools remain available to host-managed prompt sections but are not
+	// exposed as model-callable tools.
+	HiddenTools []string              `json:"hiddenTools,omitempty"`
+	ToolRules   []DeclarativeToolRule `json:"toolRules,omitempty"`
+}
+
+// DeclarativeToolRule controls host/model exposure of one MCP tool. ExposeAs is
+// honored only for host-owned official packages; third-party packages keep the
+// qualified mcp name so they cannot claim a precise host tool identifier.
+type DeclarativeToolRule struct {
+	Tool          string         `json:"tool"`
+	ExposeAs      string         `json:"exposeAs,omitempty"`
+	Hidden        bool           `json:"hidden,omitempty"`
+	RequireConfig map[string]any `json:"requireConfig,omitempty"`
+}
+
+// DeclarativeDiagnostics asks a hidden MCP tool for a JSON diagnostics object.
+type DeclarativeDiagnostics struct {
+	Tool         string `json:"tool"`
+	TimeoutMs    int    `json:"timeoutMs,omitempty"`
+	CacheSeconds int    `json:"cacheSeconds,omitempty"`
+}
+
+// DeclarativeSystemPrompt describes dynamic sections evaluated during assembly.
+type DeclarativeSystemPrompt struct {
+	Sections []DeclarativePromptSection `json:"sections"`
+}
+
+// DeclarativePromptSection calls one raw MCP tool to produce prompt text.
+type DeclarativePromptSection struct {
+	Name         string `json:"name"`
+	Order        int    `json:"order"`
+	Tool         string `json:"tool"`
+	TimeoutMs    int    `json:"timeoutMs,omitempty"`
+	MaxChars     int    `json:"maxChars,omitempty"`
+	CacheSeconds int    `json:"cacheSeconds,omitempty"`
 }
 
 // DeclarativeSkill is a bundled SKILL.md instruction file.
@@ -43,8 +78,9 @@ type PackageUI struct {
 	Slots       []string `json:"slots,omitempty"`
 }
 
-// Package is the read-only catalog record of a plugin. Native packages ship
-// compiled Go code; declarative packages contain MCP declarations and skills.
+// Package is the read-only catalog record of a plugin. Native means the plugin
+// has a Go runtime compiled into the host; it does not mean "official" or
+// "core". Core is the lifecycle flag and Kind describes the package form.
 type Package struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -53,16 +89,18 @@ type Package struct {
 	Kind        string `json:"kind"`
 	Official    bool   `json:"official"`
 	Native      bool   `json:"native"`
-	// Core marks a built-in official plugin. 程序本身只提供界面，核心插件才是基础能力
-	// 的提供者：它们随每个（含新建的）人物自动安装、不能卸载也不能停用，见
-	// Manager.ensureCorePlugins / Manager.Uninstall / Manager.SetEnabled。
-	// 只由 builtinPackages 设置；磁盘上的声明式插件包永远是 false。
-	Core       bool                   `json:"-"`
-	Config     []plugin.ConfigField   `json:"config,omitempty"`
-	MCPServers []DeclarativeMCPServer `json:"mcpServers,omitempty"`
-	Skills     []DeclarativeSkill     `json:"skills,omitempty"`
-	UI         *PackageUI             `json:"ui,omitempty"`
-	Dir        string                 `json:"-"`
+	// Core marks an official plugin owned by the host: it is installed and enabled
+	// for every character (including newly created ones), and cannot be uninstalled
+	// or disabled. See Manager.ensureCorePlugins / Uninstall / SetEnabled. It is set
+	// by the host, never by a package manifest; user packages on disk are always false.
+	Core         bool                     `json:"-"`
+	Config       []plugin.ConfigField     `json:"config,omitempty"`
+	MCPServers   []DeclarativeMCPServer   `json:"mcpServers,omitempty"`
+	Skills       []DeclarativeSkill       `json:"skills,omitempty"`
+	SystemPrompt *DeclarativeSystemPrompt `json:"systemPrompt,omitempty"`
+	Diagnostics  *DeclarativeDiagnostics  `json:"diagnostics,omitempty"`
+	UI           *PackageUI               `json:"ui,omitempty"`
+	Dir          string                   `json:"-"`
 }
 
 var packageIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,31}$`)
@@ -72,18 +110,18 @@ func builtinPackages() map[string]*Package {
 		"voice":             {ID: "voice", Name: "语音消息、通话与声纹", Version: "2.1.0", Description: "官方语音原生插件：语音条、实时通话、声纹、模型可调用的声纹人物信息更新、共享引擎租约与独立数据管理。", Kind: "native", Official: true, Native: true, Config: voiceplugin.ConfigFields()},
 		"terminal":          {ID: hostplugin.ID, Name: "宿主状态与时间", Version: hostplugin.Version, Description: "官方只读工具插件：向当前人物提供运行 XDerChatBot 的宿主机的当前时间、系统配置、CPU/内存负载与运行时长；不再提供任意终端或文件访问。", Kind: "native", Official: true, Native: true, Config: hostplugin.ConfigFields()},
 		"proactive":         {ID: proactiveplugin.ID, Name: proactiveplugin.Manifest().Name, Version: proactiveplugin.Version, Description: proactiveplugin.Manifest().Description, Kind: "native", Official: true, Native: true, Config: proactiveplugin.ConfigFields()},
-		iterativepersona.ID: {ID: iterativepersona.ID, Name: iterativepersona.Manifest().Name, Version: iterativepersona.Version, Description: iterativepersona.Manifest().Description, Kind: "native", Official: true, Native: true, Config: iterativepersona.ConfigFields()},
+		"iterative-persona": iterativePersonaPackageManifest(),
 		// 「基础对话」没有独立的 Go 运行时，也不声明 ConfigFields：它承载的是宿主本来就有的
 		// 三项设置——人物级模型接入（/api/v1/model-settings）、人物级核心系统提示词与分条规则
 		// （/api/v1/characters/:cid/system-prompts）、会话级上下文窗口（/api/v1/sessions/:id/settings）。
 		// 它是核心插件：程序本身只提供界面，没有它这个人物就连文字对话都发不出去。
 		// 面板见 apps/web/src/plugins/panels/CoreChatPanel.tsx。
-		"core-chat": {ID: "core-chat", Name: "基础对话", Version: "1.0.0", Description: "官方内置插件：提供基础的语言交互与文字行为，包括核心系统提示词、分条规则与上下文窗口。", Kind: "native", Official: true, Native: true},
-		// 「角色立绘」同样是只声明槽位的原生插件：界面内容不走沙箱 iframe，而是由前端的命名
+		"core-chat": {ID: "core-chat", Name: "基础对话", Version: "1.0.0", Description: "官方内置插件：提供基础的语言交互与文字行为，包括核心系统提示词、分条规则与上下文窗口。", Kind: "builtin", Official: true},
+		// 「角色立绘」同样是只声明槽位的内置插件：界面内容不走沙箱 iframe，而是由前端的命名
 		// 槽位渲染（apps/web/src/plugins/live2d/slot.tsx）。所以 UI 只写 Slots、不写 Entry——
 		// Entry 为空正是「没有界面文件、只有槽位」的表达。它没有独立的 Go 运行时，因此也
 		// 不声明 Config：立绘怎么画完全归插件自己，宿主只把槽位摆好。
-		"live2d": {ID: "live2d", Name: "角色立绘", Version: "1.0.0", Description: "官方内置插件：电脑与手机均以沉浸式场景展示 Live2D 角色，底部显示当前对白，可展开本次对话。", Kind: "native", Official: true, Native: true, UI: &PackageUI{Title: "角色立绘", Slots: []string{"chat.stage", "chat.background"}}},
+		"live2d": {ID: "live2d", Name: "角色立绘", Version: "1.0.0", Description: "官方内置插件：电脑与手机均以沉浸式场景展示 Live2D 角色，底部显示当前对白，可展开本次对话。", Kind: "builtin", Official: true, UI: &PackageUI{Title: "角色立绘", Slots: []string{"chat.stage", "chat.background"}}},
 	}
 	// 内置的官方插件全部是核心插件：界面由程序提供，能力由它们提供。缺了核心插件
 	// 就没有对应的基础能力（尤其 core-chat：没有它就连文字对话都发不出去）。
@@ -95,6 +133,15 @@ func builtinPackages() map[string]*Package {
 
 func loadPackages(dataDir string) (map[string]*Package, error) {
 	packages := builtinPackages()
+	builtinDir, err := releaseBuiltinIterativePersona(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	if pkg, err := readBuiltinIterativePersonaManifest(builtinDir); err != nil {
+		return nil, err
+	} else {
+		packages[pkg.ID] = pkg
+	}
 	root := filepath.Join(dataDir, "plugin-packages")
 	entries, err := os.ReadDir(root)
 	if errors.Is(err, os.ErrNotExist) {
@@ -149,8 +196,19 @@ func validateDeclarative(pkg *Package) error {
 	if strings.TrimSpace(pkg.Version) == "" {
 		return errors.New("version is required")
 	}
-	if len(pkg.MCPServers) == 0 && len(pkg.Skills) == 0 && pkg.UI == nil {
-		return errors.New("package must declare mcpServers, skills or ui")
+	if len(pkg.MCPServers) == 0 && len(pkg.Skills) == 0 && pkg.UI == nil && pkg.SystemPrompt == nil {
+		return errors.New("package must declare mcpServers, skills, systemPrompt or ui")
+	}
+	if pkg.Diagnostics != nil {
+		if strings.TrimSpace(pkg.Diagnostics.Tool) == "" {
+			return errors.New("diagnostics.tool is required")
+		}
+		if pkg.Diagnostics.TimeoutMs < 0 || pkg.Diagnostics.TimeoutMs > 120000 {
+			return errors.New("diagnostics.timeoutMs must be between 0 and 120000")
+		}
+		if pkg.Diagnostics.CacheSeconds < 0 || pkg.Diagnostics.CacheSeconds > 86400 {
+			return errors.New("diagnostics.cacheSeconds must be between 0 and 86400")
+		}
 	}
 	if pkg.UI != nil {
 		entry := strings.TrimSpace(pkg.UI.Entry)
@@ -181,6 +239,49 @@ func validateDeclarative(pkg *Package) error {
 		seenServers[srv.ID] = true
 		if strings.TrimSpace(srv.Command) == "" {
 			return fmt.Errorf("MCP server %s has no command", srv.ID)
+		}
+		seenHidden := map[string]bool{}
+		for _, name := range srv.HiddenTools {
+			name = strings.TrimSpace(name)
+			if name == "" || seenHidden[name] {
+				return fmt.Errorf("MCP server %s hiddenTools must contain unique non-empty names", srv.ID)
+			}
+			seenHidden[name] = true
+		}
+		seenRules := map[string]bool{}
+		for _, rule := range srv.ToolRules {
+			name := strings.TrimSpace(rule.Tool)
+			if name == "" || seenRules[name] {
+				return fmt.Errorf("MCP server %s toolRules must contain unique non-empty names", srv.ID)
+			}
+			seenRules[name] = true
+			if strings.TrimSpace(rule.ExposeAs) != "" && !validDeclarativeToolName(rule.ExposeAs) {
+				return fmt.Errorf("MCP server %s toolRules exposeAs %q is invalid", srv.ID, rule.ExposeAs)
+			}
+		}
+	}
+	if pkg.SystemPrompt != nil {
+		if len(pkg.SystemPrompt.Sections) == 0 {
+			return errors.New("systemPrompt.sections must not be empty")
+		}
+		seen := map[string]bool{}
+		for _, section := range pkg.SystemPrompt.Sections {
+			if strings.TrimSpace(section.Name) == "" || strings.TrimSpace(section.Tool) == "" {
+				return errors.New("systemPrompt sections require non-empty name and tool")
+			}
+			if seen[section.Name] {
+				return fmt.Errorf("duplicate systemPrompt section %q", section.Name)
+			}
+			seen[section.Name] = true
+			if section.TimeoutMs < 0 || section.TimeoutMs > 120000 {
+				return fmt.Errorf("systemPrompt section %s timeoutMs must be between 0 and 120000", section.Name)
+			}
+			if section.MaxChars < 0 || section.MaxChars > 1000000 {
+				return fmt.Errorf("systemPrompt section %s maxChars must be between 0 and 1000000", section.Name)
+			}
+			if section.CacheSeconds < 0 || section.CacheSeconds > 86400 {
+				return fmt.Errorf("systemPrompt section %s cacheSeconds must be between 0 and 86400", section.Name)
+			}
 		}
 	}
 	seenSkills := map[string]bool{}

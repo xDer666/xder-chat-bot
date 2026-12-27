@@ -1,0 +1,21 @@
+{
+  "id": "prompt-test",
+  "name": "动态提示词测试包",
+  "version": "1.0.0",
+  "description": "最小 MCP 动态 systemPrompt 包",
+  "mcpServers": [{
+    "id": "helper",
+    "command": "test-helper",
+    "hiddenTools": ["render_prompt"]
+  }],
+  "systemPrompt": {
+    "sections": [{
+      "name": "test.dynamic",
+      "order": 60,
+      "tool": "render_prompt",
+      "timeoutMs": 1500,
+      "maxChars": 12000,
+      "cacheSeconds": 30
+    }]
+  }
+}

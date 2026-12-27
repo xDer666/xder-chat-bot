@@ -4,7 +4,7 @@
 >
 > **实现细节看本文。** 本文讲插件内核、人物作用域、官方插件、人物作用域 API 与模型工具循环；外部作者怎么写包不在本文范围内。
 
-日期：2026-12-26。实现：人物作用域插件内核、统一插件包、官方 voice 2.1（含声纹人物信息工具）、官方宿主只读工具（绑定 ID terminal v2.0.0）、官方 proactive 1.0.0 主动生活插件、官方 iterative-persona 1.0.0 迭代人格插件、前端命名槽位（`chat.stage` / `chat.background`）与第一个槽位注入者官方 live2d 插件。默认核心提示词已精简为一句话。P4 外部原生插件 SDK/商店治理仍是后续规划。
+日期：2026-12-26。实现：人物作用域插件内核、统一插件包、官方 voice 2.1（含声纹人物信息工具）、官方宿主只读工具（绑定 ID terminal v2.0.0）、官方 proactive 1.0.0 主动生活插件、官方 iterative-persona 1.0.0 迭代人格插件、前端命名槽位（`chat.stage` / `chat.background`）与第一个槽位注入者官方 live2d 插件。默认核心提示词已精简为三句。P4 外部原生插件 SDK/商店治理仍是后续规划。
 
 ## 1. 核心模型
 
@@ -37,7 +37,7 @@
 
 ## 2. 插件包形式（参考 DSH 的目录化插件）
 
-官方原生插件由编译后的 Go 代码 + 类型化清单组成；外部扩展目前是声明式包目录，形如：
+有 Go 运行时的官方插件由编译后的 Go 代码 + 类型化清单组成；没有 Go 运行时的官方内置包（`core-chat`、`live2d`）只由宿主登记形态与槽位。外部扩展目前是声明式包目录，形如：
 
 ```text
 plugin-packages/weather-bundle/
@@ -57,7 +57,17 @@ plugin-packages/weather-bundle/
     "command": "C:/tools/weather-mcp.exe",
     "args": ["--key", "${config.apiKey}"]
   }],
-  "skills": [{ "name": "trip-advice", "description": "按角色口吻给出出行建议", "path": "skills/trip-advice/SKILL.md" }]
+  "skills": [{ "name": "trip-advice", "description": "按角色口吻给出出行建议", "path": "skills/trip-advice/SKILL.md" }],
+  "systemPrompt": {
+    "sections": [{
+      "name": "weather.context",
+      "order": 60,
+      "tool": "render_prompt",
+      "timeoutMs": 1500,
+      "maxChars": 12000,
+      "cacheSeconds": 30
+    }]
+  }
 }
 ```
 
@@ -70,11 +80,26 @@ plugin-packages/weather-bundle/
 - 配置字段支持 `boolean`、`string`、`number`、`select`；可设默认值、分组、说明、高级折叠、min/max、`secret`。保存时校验，配置只存在人物的绑定记录里。
 - MCP 当前支持 stdio：`initialize → notifications/initialized → tools/list（分页）→ tools/call`。命令/参数/env/cwd 可用 `${config.key}` 插值。子进程只继承最小系统环境加显式 env，不启动 shell。
 - 技能从当前人物已安装插件包内的相对路径读取，128 KiB 上限、SHA-256 记录；注册只给该人物运行时。模型看到技能目录和 `plugin__<id>__load_skill` 工具，按需读取正文；技能不能安装插件、改权限或读取其他人物。
-- MCP 工具统一命名 `mcp__<包/服务器命名空间>__<工具>`，过长用确定性哈希避免模型工具名 64 字符限制；技能工具为 `plugin__<id>__load_skill`。
+- MCP 工具统一命名 `mcp__<包/服务器命名空间>__<工具>`，过长用确定性哈希避免模型工具名 64 字符限制；技能工具为 `plugin__<id>__load_skill`。声明式包还可在 `systemPrompt.sections` 中声明动态 system 段：宿主按每轮 assembly 调用指定的原始 MCP 工具，传入 `characterId/sessionId/trigger/messageType/modelName`，对返回文本执行 trim、字符上限、失败隔离和可选缓存；放进 `mcpServers[].hiddenTools` 的工具只给宿主调用，不会暴露给模型。
+
+### 三种实现形态与 `Native` / `Kind` / `Core` 语义
+
+插件只有一套 `plugin.Instance` 接口，但实现形态有三种：
+
+| 形态 | `Kind` | `Native` | 例子 | 含义 |
+| --- | --- | --- | --- | --- |
+| 编译进宿主的 Go 插件 | `native` | `true` | `voice`、`terminal`、`proactive` | 有真正的 Go 运行时，`buildRuntime` 按 ID 分派 |
+| 宿主内置、无 Go 运行时 | `builtin` | `false` | `core-chat`、`live2d` | 界面、槽位或宿主设置本身；不来自磁盘包，也不能被用户替换 |
+| 磁盘声明式包 | `mcp` / `skills` / `bundle` | `false` | `plugin-packages/<id>` | 由 `plugin.json` 声明 MCP、技能和可选沙箱界面 |
+
+- `Native` 只回答“有没有编译进当前二进制的 Go 运行时”，不表示“官方”“内置”或“核心”。`Catalog()` 不向 API 暴露 `Native`，前端只看到 `kind`。
+- `Official` 表示来源是官方；`Core` 表示宿主生命周期策略（随每个含新建的人物自动安装、不可卸载、不可停用）。三者互不等价。
+- `Kind` 是给用户和前端看的包形态。磁盘包的 `Kind` 仍只允许 `mcp` / `skills` / `bundle`；`builtin` 只由 `builtinPackages()` 设置。
+- `ui.entry` 为空表示“没有页面文件、只声明槽位”（`live2d`），前端不会为它创建 iframe；这与 `Native` 无关。
 
 ## 3. 官方 `voice` 2.1 插件
 
-清单：id `voice`、版本 `2.1.0`、官方原生、贡献 `prompt/http/ui/tools/config/logs/metrics`。默认只在默认人物安装启用；新人物创建时没有任何插件。
+清单：id `voice`、版本 `2.1.0`、`Kind=native`、贡献 `prompt/http/ui/tools/config/logs/metrics`。作为核心插件随每个（含新建的）人物自动安装并启用；语音配置按人物独立。
 
 ### 配置（每人物独立）
 
@@ -154,7 +179,7 @@ plugin-packages/weather-bundle/
 
 ## 5. 官方 `proactive` 1.0.0 主动生活插件
 
-内置原生包 `proactive`，以 `mochi-fish/dsh-fish` 的“攒劲/有真实由头/可以沉默/真实记账”为蓝本，并吸收 OpenFish 的分档节奏与 AstrBot 的防重复思想。**不替新人物自动安装**；安装绑定后默认 `enabled=true`，关闭总开关即可彻底停用后台唤醒（仍保持实例但只返回 gated=disabled）。
+内置 Go 包 `proactive`，以 `mochi-fish/dsh-fish` 的“攒劲/有真实由头/可以沉默/真实记账”为蓝本，并吸收 OpenFish 的分档节奏与 AstrBot 的防重复思想。作为核心插件随每个人物自动安装；绑定默认 `enabled=true`，关闭总开关即可彻底停用后台唤醒（仍保持实例但只返回 gated=disabled）。
 
 ### 自主回合
 
@@ -200,7 +225,7 @@ plugin-packages/weather-bundle/
 
 默认核心提示词已按用户要求精简并补充为三句简洁核心指引：`你是一个 AI，但你的目标是变得像一个真正的人类，做一个真正的智慧生命。用户就是你的主人，你们的关系和身份在相处中完善。做你自己，像人类一样思考。` 它不再写死姓名、年龄、女儿/女友等身份或口癖，关系与身份留给相处和人物自我迭代；这组默认值可在「系统提示词」入口按人物覆盖，语音/回复 JSON、时间、声纹等运行协议仍由各自 guidance 提供，不写回核心人格。
 
-- 插件包 ID `iterative-persona`，显示名「迭代人格」，源码 `internal/iterativepersona`；作为官方原生包登记，**默认只在目录中可安装，不自动装给任何人物**。安装绑定显式存在才创建该人物的运行实例并启用。
+- 插件包 ID `iterative-persona`，显示名「迭代人格」，是随宿主发布的官方声明式包：资源通过 `//go:embed` 内嵌，启动时释放到 `<dataDir>/builtin-plugins/iterative-persona/`，再按普通 MCP 声明式包创建人物实例；宿主强制设置 `Official=true`、`Core=true`，由 `ensureCorePlugins` 随每个人物自动安装并启用，运行实例按人物创建。它不再有编译进宿主的 Go 运行时，MCP 子进程由宿主生命周期管理。
 - 每人物状态 `characters/<characterId>/plugins/iterative-persona/state.json`，版本 1，只保存一份自由文本 `persona.content`、`version`、`updatedAt`、累计修改次数与最近 40 条非敏感修改账本（时间、action、字数、版本）；原子写盘、内存锁串行、失败不改内存或旧版本。状态损坏时启动失败并保留原文件，不静默清空她写下的人格。
 - 上限每份 6000 Unicode 字符；空白替换/追加拒绝，`append` 在旧内容后空一行再追加，超长明确拒绝且绝不截断。`clear` 是独立的主动清空动作，不能同时带正文；重复写入完全相同内容返回 `changed:false`，不增加版本或账本。
 - 配置：`enabled` 默认 true（关闭后不注入也不提供工具，状态保留）；`allowSelfEdit` 默认 true（关闭后仍注入当前文档，但不注册 `iterative_persona_edit`，提示明确只读）；`logLevel` 默认 info。
@@ -208,7 +233,7 @@ plugin-packages/weather-bundle/
 - 每轮生成由该人物 runtime 的 `PromptSections` 注入 `order=60` 的 `iterative-persona.document` 系统贡献，位于 voice(100)/host(350) 之前、核心一句话之后：显示版本、当前全文（空时明确允许不写），并说明可写性格、情绪反应、习惯、底线与原则、偏好与厌恶、价值判断、相处方式、目标或想成为的样子，写不写/写什么/改什么由她自己决定，不必每次修改，也不是固定问卷。文档是自我描述，不能授予新工具或权限，不能覆盖更上层安全边界、工具规则或回复协议。
 - 工具代码路径只验证 JSON、action、字数与控制字符，规范化换行和首尾空白；日志只记 `iterative_persona.started/stopped/updated/edit_rejected/edit_failed` 的 action、字符数、版本、累计次数、错误类别，不记录人格正文、思考过程或原始参数。诊断 API 向主人本机界面返回当前全文/字数/版本/时间、总修改、最近账本、允许编辑状态和工具名。
 - 人物插件中心：设置页（iterative-persona 专属面板）「迭代人格」展示自迭代状态、当前版本、字数/上限、模型是否可编辑、当前完整文档和边界说明；配置渲染启用/允许自我编辑/日志级别；数据页显示累计修改、当前版本与最近修改记录。手机深色/浅色沿用统一单层滚动，无嵌套正文滚动。
-- 回归测试源码 `iterativepersona/plugin_test.go` 覆盖替换/追加/清空、无变化幂等、持久化/版本账本、超长不截断不写盘、只读提示不含工具。未运行自动化测试/完整 build。
+- 回归测试由 `pluginhost/builtin_test.go`、`pluginhost/iterative_persona_test.go` 与内嵌包的 `builtin/iterative-persona/mcp/state.test.mjs` 覆盖：资源释放/覆盖、旧 state 兼容、替换/追加/清空、无变化幂等、持久化/版本账本、超长不截断不写盘、只读提示不含工具。
 - 非自动化实机验证（隔离端口/临时数据）：build-115 成功；隔离安装后状态 active、diagnostics chars=0/version=0/tools=[iterative_persona_edit]，启动日志脱敏；mock 对话的真实 turn_snapshot 第一 system 为新的简单提示词，并含 `【迭代人格｜你亲自维护的当前版本 v0】`、空文档说明、工具名与 6000 字限制；数据库原话无提示前缀。关闭 allowSelfEdit 后工具列表为空、新快照含“模型自我编辑已关闭”且不再提供工具。未用真实模型完成自动调用工具改写的端到端验收；隔离实例/临时文件已清理，真实人物未安装。
 
 ## 7. 人物作用域 API
@@ -227,8 +252,8 @@ plugin-packages/weather-bundle/
 ## 9. 资源与扩展约定
 
 - 热路径只读原子快照；Manager 仅在安装/配置/启停/路由解析时取锁。
-- 新人物初始零插件；只有该人物启用 voice 才获取引擎租约。声明式 MCP 子进程属于人物实例，Stop/卸载关闭并回收。
-- 新原生插件：实现 `plugin.Instance`，通过 Context 注册提示/消息类型/路由/装饰/UI/工具/媒体/日志；官方包登记进 `pluginhost.builtinPackages()`。
+- 新人物自动安装六个核心插件（`core-chat`、`iterative-persona`、`live2d`、`proactive`、`terminal`、`voice`）；声明式第三方包默认不安装。只有该人物启用 voice 才获取引擎租约。声明式 MCP 子进程属于人物实例，Stop/卸载关闭并回收。
+- 新原生插件：实现 `plugin.Instance`，通过 Context 注册提示/消息类型/路由/装饰/UI/工具/媒体/日志；官方 Go 包登记进 `pluginhost.builtinPackages()`。没有 Go 运行时的官方内置包用 `Kind=builtin`，界面由宿主前端提供。
 - 原生插件要在聊天页出现，就把那块界面写成槽位内容：在 `apps/web/src/plugins/slots/contributions.ts` 的 `PLUGIN_SLOT_CONTRIBUTIONS` 里声明 `plugin` / `slot` / `id` / `order` / `load`，组件放插件自己的目录（`live2d` 的 `slot.tsx` 是第一个例子），宿主只留 `<PluginSlot name="…" />`。清单 `ui` 只写 `slots`、不写 `entry` 时，详情页不会多出「界面」页签。
 - 新声明式插件：放 `<dataDir>/plugin-packages/<id>/plugin.json` 与技能文件，重启/刷新目录后在人物插件中心安装。要出现在聊天页就在清单 `ui.slots` 里写槽位名，宿主挂的是沙箱 iframe（装饰层，不可交互）。
 
