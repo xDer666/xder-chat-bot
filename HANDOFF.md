@@ -125,6 +125,16 @@ function show(...items) {
 - 限制：小屋里角色只有呼吸/眨眼与表情，还不能走动或与家具互动；App 目前固定默认人物，人物分区只验证了存储模块与注入标识，没有真实多人物界面切换；未跑 build/类型/格式/全量测试。
 - 本次用户指定的单链循环仍然有效，若未完成，写好此文件和 REVIEW 后，schedule_list(active:true) 查重，再创建唯一的 10 秒后 target=new 接续；不自动停在 10:00。
 
+## 最新进度 · 2026-12-27 08:52 +08:00 · 小世界已整包内置（方案一）
+- 用户决策链：先要「左滑进入小世界」→ 指出要考虑其他用户的安装成本 → 要「整合包一键安装」→ 选**方案一（全量内置、离线可用）**。
+- 已内置第三方 MIT 项目 dafeiyu-room（破晓手记，上游 `3e308e8`，2026-11-13）到 `apps/world/`（1188 文件、369.6 MB），作为 workspace 成员；只改了它的 `package.json`（裁掉 electron/playwright 等）与删掉嵌套锁文件，源码与素材未动，说明见 `apps/world/VENDOR.md`，许可证与 `THIRD-PARTY-NOTICES` 原样保留。
+- 运行时由我们自己拉起，不使用它的 `server/start.js`：`scripts/world-server.mjs` 调它的 `buildServer()`，存档写到 `%LOCALAPPDATA%\XDerChatBot\world`、只听 127.0.0.1:5200；`scripts/world-proxy.mjs` 用开发证书在 5202 做整站 https 反代（含 WebSocket），解决 https 页面嵌 http iframe 的混合内容拦截；`npm run dev`/`npm start`/`npm run build` 三条链路都带上（生产启动新增 `scripts/start.mjs` 编排 Go + 世界 + 代理）。
+- 前端：`apps/web/src/world/LittleWorld.tsx`（全屏层、iframe、未启动提示与重试、Esc/返回聊天），聊天区左滑（`ChatPane` 触碰手势，阈值 -72px 且横向为主）与聊天菜单「小世界」两个入口，懒加载，`eslint` 排除 `apps/world`。
+- 验收（真实 4311，生产构建版世界）：`E:/Codes/_tmp/20261227-world/world.mjs` 1280/375 两档进入世界（iframe 22/19 个请求、canvas 出现）、菜单进入、左滑进入、返回、世界未启动失败态全部通过；`npm run typecheck`、`npm run lint` 干净。
+- 已提交 `aa6651d` 并推送（`0ec2c2a..aa6651d`，约 370MB）。`npm run dev` 会自动带起 5200/5202，已实测（重启后 4310/4311/4312/5200/5202 全部监听，`scripts/dev.mjs` 与两个 world 子进程存活）。
+- 注意：本机 gcc 在 `E:\Env\mingw64\mingw64\bin`，shell 的 PATH 里默认没有；`npm run dev` 首次构建 Go 后端时若报 `cgo: C compiler "gcc" not found`，先把该目录加入 PATH 再启动。
+- 未做：MCP 打通（让大肥鱼通过工具看见并操作世界）；世界存档与聊天角色数据未互通；未跑生产 `npm start` 全链路实测。
+
 ## 最新进度 · 2026-12-27 08:35 +08:00 · 用户接管：已推送，进入新工作
 - 用户 08:20 明确要求「提交一下，记得推送」，**推送限制解除**：`39f809e..7cc4fa7 main -> main` 已推到 `git@github.com:xDer666/xder-chat-bot.git`，夜间约定里的「不推送」作废。
 - 用户先前留下的后端改动已按三项提交：`c09339d` 修 `chat/usage.go` 语法错误（HEAD 上该包原本 build failed）、`fdd8df6` 模型 Key 与插件 secret 字段脱敏（10 文件 +208/−54，含两个新测试）、`7cc4fa7` 修 `model/usage_test.go` 缺失冒号（HEAD 上该包 setup failed）。`ToolApprovalDialog.{tsx,module.css}` 仍未提交、无挂载入口，等用户决定。
