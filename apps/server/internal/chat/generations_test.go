@@ -313,12 +313,14 @@ func TestRunVoiceModeAndHistory(t *testing.T) {
 	if len(requests) != 1 {
 		t.Fatalf("model requests = %d, want 1", len(requests))
 	}
+	// 人格与摘要是稳定前缀，历史紧随其后；记忆召回每轮都变，落在历史之后、本轮
+	// 提示之前，本轮提示必须紧贴当前用户消息（见 buildModelHistory 的注释）。
 	want := []domain.ModelMessage{
 		{Role: "system", Content: persona.CompanionPersona},
-		{Role: "system", Content: recalled},
 		{Role: "system", Content: contextwin.FormatContextSummary(summary)},
 		{Role: "user", Content: "[发送时间：2026-12-24 星期四 14:01:00（UTC+08:00）]\n[用户一（小明）] 上一句"},
 		{Role: "assistant", Content: "上一句回复"},
+		{Role: "system", Content: recalled},
 		{Role: "system", Content: persona.VoiceCallGuidance},
 		{Role: "user", Content: "[发送时间：2026-12-24 星期四 14:18:27（UTC+08:00）]\n[用户一（小明）] 今天想吃什么"},
 	}
@@ -771,14 +773,18 @@ func TestBuildModelHistoryClipsMemory(t *testing.T) {
 	if len(built.Messages) != 4 {
 		t.Fatalf("messages = %d, want 4", len(built.Messages))
 	}
-	// 顺序被故意定成「人格 → guidance → 记忆 → 当前用户消息」：记忆召回每轮都会变，
-	// 放在 system 的第 2 条会让 upstream 的 prompt 前缀缓存整段失效；guidance 仍必须
-	// 紧贴当前用户消息，所以记忆只能排在它前面、历史之后。
-	if built.Messages[0].Content != persona.CompanionPersona || built.Messages[1].Content != persona.TextMessageGuidance || built.Messages[2].Content != built.MemoryBlock || built.Messages[3].Content != "hi" {
-		t.Fatalf("messages = %#v", built.Messages)
+	// 顺序被故意定成「人格 → 摘要 → 历史 → 记忆 → guidance → 当前用户消息」：记忆召回
+	// 每轮都会变，紧贴人格块会让 upstream 的 prompt 前缀缓存整段失效；guidance 必须
+	// 紧贴当前用户消息，所以记忆排在它前面、稳定前缀之后。
+	last := len(built.Messages) - 1
+	if built.Messages[0].Content != persona.CompanionPersona {
+		t.Fatalf("messages[0] = %#v", built.Messages[0])
 	}
-	if built.Messages[1].Content == built.MemoryBlock {
-		t.Fatal("memory block must not sit at index 1: it would break the upstream prompt prefix cache on every turn")
+	if built.Messages[last].Content != "hi" || built.Messages[last-1].Content != persona.TextMessageGuidance {
+		t.Fatalf("guidance must sit right before the current user message: %#v", built.Messages)
+	}
+	if built.Messages[last-2].Content != built.MemoryBlock {
+		t.Fatalf("memory block must sit right before the guidance: %#v", built.Messages)
 	}
 	if built.Summary != nil {
 		t.Fatalf("unexpected summary: %+v", built.Summary)

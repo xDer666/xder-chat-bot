@@ -212,10 +212,10 @@ func TestRunWritesTurnDiagnostics(t *testing.T) {
 	}
 	// 记忆召回排在 guidance 之前、历史之后：每轮都变的内容不能紧贴人格块，否则会
 	// 切断 upstream 的 prompt 前缀缓存。
-	if asMap(t, requestMessages[1], "request.messages[1]")["content"] != persona.TextMessageGuidance {
+	if asMap(t, requestMessages[1], "request.messages[1]")["content"] != recalled {
 		t.Errorf("request.messages[1] = %v", requestMessages[1])
 	}
-	if asMap(t, requestMessages[2], "request.messages[2]")["content"] != recalled {
+	if asMap(t, requestMessages[2], "request.messages[2]")["content"] != persona.TextMessageGuidance {
 		t.Errorf("request.messages[2] = %v", requestMessages[2])
 	}
 	lastRequest := asMap(t, requestMessages[3], "request.messages[3]")
