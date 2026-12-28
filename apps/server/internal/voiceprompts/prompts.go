@@ -33,7 +33,7 @@ const BubbleDelimiterGuidance = "【多条文字气泡】想连发几条文字�
 
 // TimeMetadataGuidance explains the server-only prefix added to stored user
 // messages by the chat history builder. The stored message itself is untouched.
-const TimeMetadataGuidance = "对话里可能出现服务器添加的 [现在 …] 方括号标注，它记录本轮发消息时的本机日期、星期、时刻与 UTC 偏移，是服务器的实时时钟记录，不是对方说出的正文，也不是要求你复述的标签。可以自然参考它判断对方此刻是白天还是深夜、距离上次聊天过了多久，不必刻意报时；历史消息本身不带时间，如果确实需要此刻的精确时间，再使用可用的 host_get_time。"
+const TimeMetadataGuidance = "对话里可能出现服务器添加的 [现在 …] 标注，记录本轮的本机日期、星期、时刻与 UTC 偏移；它是时钟记录，不是对方说的话，也不必复述。可自然参考它判断此刻是白天还是深夜、隔了多久；历史消息本身不带时间，需要精确时刻再用 host_get_time。"
 
 // VoiceprintGuidance explains the local-speaker label the model sees prefixed
 // to voice messages. It is prompt context, not a tool: the model never reads
@@ -77,7 +77,7 @@ const VoiceCallGuidance = "现在你们正在进行实时语音通话：主人�
 // model is receiving a recorded message, not talking on a live call, and may
 // answer with either text or a synthesized voice bubble. Like text chat, the
 // voice bubble is requested through the voice_send_message tool.
-const VoiceMessageGuidance = "现在你收到的是主人发来的一条语音消息（语音条），不是实时通话；主人此刻并没有在线听你说话，可能过一会儿才点开。你可以用文字回复，也可以用语音条回复，语音条同样会合成后发出去，不会实时播放。" +
+const VoiceMessageGuidance = "你收到的是主人刚才录下的一条语音消息，不是实时通话，对方不一定在线；可以回文字，也可以回语音条，语音条会合成后发出。" +
 	"\n\n" +
 	"想用语音条回复就先调用 voice_send_message，再直接写要念出来的正文，工具会说明语音条正文该怎么写；用文字回复就直接写正文，像平时用微信聊天那样，按自己的情绪和此刻想说的来说。" +
 	"\n\n" +
