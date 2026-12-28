@@ -55,11 +55,17 @@ func voiceFileExists(voicesDir, voiceID string) bool {
 // Breeze voices directory.
 func (p *Plugin) cloneVoiceID() string {
 	base := p.activeVoice
-	if p.characterID == "" || p.characterID == domain.DefaultCharacterID { return base }
+	if p.characterID == "" || p.characterID == domain.DefaultCharacterID {
+		return base
+	}
 	prefix := "u_" + strings.ReplaceAll(p.characterID, "-", "")[:12] + "_"
-	if strings.HasPrefix(base, prefix) { return base }
+	if strings.HasPrefix(base, prefix) {
+		return base
+	}
 	remaining := 64 - len(prefix)
-	if len(base) > remaining { base = base[:remaining] }
+	if len(base) > remaining {
+		base = base[:remaining]
+	}
 	return prefix + base
 }
 
@@ -545,7 +551,23 @@ func (p *Plugin) handleVoiceTranscribe(writer responseRecorder, request *http.Re
 			result.SpeakerName = "熟悉的声音"
 		}
 	}
-	p.logInfo("voice.transcribed", diagnostics.Fields{"empty": false, "elapsedMs": result.ElapsedMs, "speakerMatched": speaker != nil, "speakerNew": speaker != nil && speaker.IsNew, "voiceprintEnabled": voiceprintEnabled})
+	// 通话模式多问一句：这句话是不是跟她说的。
+	// 语音条由用户自己按开关，不带 gate 参数，行为完全不变。
+	gated := false
+	gateReason := ""
+	if request.URL.Query().Get("gate") == "1" {
+		sheAsked := request.URL.Query().Get("asked") == "1"
+		addressed, combined, reason := p.judge(p.characterID, result.Text, speaker, sheAsked)
+		result.Addressed = &addressed
+		result.GateReason = reason
+		gated = true
+		gateReason = reason
+		if addressed && combined != result.Text {
+			result.PrefixMerged = true
+			result.Text = combined
+		}
+	}
+	p.logInfo("voice.transcribed", diagnostics.Fields{"empty": false, "elapsedMs": result.ElapsedMs, "speakerMatched": speaker != nil, "speakerNew": speaker != nil && speaker.IsNew, "voiceprintEnabled": voiceprintEnabled, "gated": gated, "addressed": gated && result.Addressed != nil && *result.Addressed, "mergedPrefix": result.PrefixMerged, "gateReason": gateReason})
 	respondJSON(writer, http.StatusOK, result)
 	return nil
 }

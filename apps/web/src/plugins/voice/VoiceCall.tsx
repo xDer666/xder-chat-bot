@@ -99,6 +99,14 @@ interface ActiveTurn {
   done: Promise<void>;
 }
 
+// asksQuestion 判断她的话是不是在等回答：有问号，或者以疑问语气词收尾。
+function asksQuestion(text: string): boolean {
+  const trimmed = text.trim().replace(/[。.！!~～…\s]+$/u, "");
+  if (!trimmed) return false;
+  if (/[?？]/u.test(trimmed)) return true;
+  return /[吗呢吧么嘛]$/u.test(trimmed);
+}
+
 interface ReplyState {
   key: string;
   llmDone: boolean;
@@ -304,6 +312,10 @@ export function VoiceCall({
   const ttsSeqRef = useRef(0);
   const audioEpochRef = useRef(0);
   const replyRef = useRef<ReplyState | null>(null);
+  // 有人在她说话时开了口，但要等转写确认「是主人在跟她说话」才真的打断。
+  const bargeInPendingRef = useRef(false);
+  // 她最后说出口的那句是不是问句：是的话，简短回答也该接。
+  const lastAskedRef = useRef(false);
   const turnRef = useRef<ActiveTurn | null>(null);
 
   const callIdRef = useRef<string | null>(null);
@@ -989,6 +1001,8 @@ export function VoiceCall({
       maybeSettlePlayback();
       return;
     }
+    // 记住她最后一句是不是在问问题，下一段语音据此判断能不能接话。
+    lastAskedRef.current = asksQuestion(item.text);
     const epoch = audioEpochRef.current;
     ttsActiveRef.current = true;
     const controller = new AbortController();
@@ -1304,13 +1318,29 @@ export function VoiceCall({
       publishCaptureDiagnostics(prepared.diagnostics);
       const wav = prepared.wav;
       const recording = new Blob([wav], { type: "audio/wav" });
-      const result = await transcribeWav(recording, controller.signal);
+      // gate 交给服务端判断这句话是不是冲她说的：叫了名字、在问她、
+      // 接着她的话头才算；别人聊天、电视里的声音都安静丢掉。
+      const result = await transcribeWav(recording, controller.signal, {
+        gate: true,
+        asked: lastAskedRef.current,
+      });
       if (!activeRef.current || controller.signal.aborted) return;
+      if (result.addressed === false) {
+        // 不是在跟她说话：不提示、不打断、不提交，麦克风继续听着。
+        bargeInPendingRef.current = false;
+        setPhase("listening");
+        return;
+      }
       const text = result.text.trim();
       if (!text) {
         setNotice("没有听清，再说一次吧。");
         setPhase("listening");
         return;
+      }
+      // 确认是主人在跟她说话，这时才允许掐掉她正在说的话。
+      if (bargeInPendingRef.current) {
+        bargeInPendingRef.current = false;
+        interruptPlayback();
       }
       await submitUtterance(
         text,
@@ -1443,15 +1473,15 @@ export function VoiceCall({
             segmentStartRef.current = startSample;
           },
           onSpeechConfirmed: () => {
+            // 这里只记下「她在说话时有人开口」，不立刻打断。
+            // 能不能打断取决于这句话是不是主人在跟她说话，那要等转写回来才知道；
+            // 光看音量就会把电视、旁人的闲聊，甚至外放的回声当成打断。
             const current = phaseRef.current;
-            // thinking 阶段还没有 TTS 回采，可以照常允许用户打断上一轮请求。
-            // speaking 阶段只有在浏览器确认启用了 AEC 时才自动打断；否则外放的
-            // AI 声音会被麦克风再次送进 VAD，导致 AI 自己把自己的回复掐掉。
             if (
               current === "thinking" ||
               (current === "speaking" && echoCancellationActiveRef.current)
             )
-              interruptPlayback();
+              bargeInPendingRef.current = true;
           },
         },
         { dispatchSilenceMs: silenceRef.current },

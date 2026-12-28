@@ -296,6 +296,25 @@ func (s *SpeakerProfiles) reconcileProfilesLocked() {
 // MergeAliases returns old profile IDs mapped to their canonical survivor. The
 // mapping is persisted in profiles.json and may be applied on every startup;
 // SQL updates are idempotent.
+// OwnerID 返回主人自己的声纹编号。
+//
+// 这里是单人自用的产品形态：主人几乎每句话都在，样本量远超偶尔出现的家人或访客，
+// 所以取样本最多的那份档案。样本一样多时取编号最小的，保证结果稳定。
+// 还没有任何档案时返回空字符串，调用方应把「认不出」当成主人处理。
+func (s *SpeakerProfiles) OwnerID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	owner := ""
+	bestSamples := -1
+	for _, profile := range s.data.Profiles {
+		if profile.Samples > bestSamples || (profile.Samples == bestSamples && (owner == "" || profile.ID < owner)) {
+			owner = profile.ID
+			bestSamples = profile.Samples
+		}
+	}
+	return owner
+}
+
 func (s *SpeakerProfiles) MergeAliases() map[string]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

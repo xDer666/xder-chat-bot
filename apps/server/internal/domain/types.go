@@ -91,7 +91,7 @@ type Message struct {
 	SpeakerName string        `json:"speakerName,omitempty"`
 	Audio       *MessageAudio `json:"audio,omitempty"`
 	// Images are user-provided attachments and are valid only when Role is "user".
-	Images      []string      `json:"images,omitempty"`
+	Images []string `json:"images,omitempty"`
 	// CallID associates call turns with a voice call record. It is internal:
 	// public session details expose call records instead of these raw turns.
 	CallID string `json:"-"`
@@ -166,7 +166,7 @@ const (
 )
 
 type GenerationRequest struct {
-	Content      string      `json:"content"`
+	Content string `json:"content"`
 	// Images are accepted for text generations and become attachments on the user message.
 	Images       []string    `json:"images,omitempty"`
 	GenerationID string      `json:"generationId"`
@@ -228,6 +228,13 @@ type VoiceTranscription struct {
 	ElapsedMs   int    `json:"elapsedMs"`
 	SpeakerID   string `json:"speakerId,omitempty"`
 	SpeakerName string `json:"speakerName,omitempty"`
+	// Addressed 只在通话模式（请求带 gate=1）时出现：
+	// true 表示这段该交给她，false 表示听起来不是跟她说的，客户端应安静丢掉。
+	// 语音条由用户自己按开关，不带这个字段。
+	Addressed *bool `json:"addressed,omitempty"`
+	// PrefixMerged 表示这段已经接上了之前没说给她听的前半句，Text 就是合并后的整句。
+	PrefixMerged bool   `json:"prefixMerged,omitempty"`
+	GateReason   string `json:"gateReason,omitempty"`
 }
 
 type VoiceSpeechRequest struct {
@@ -335,8 +342,8 @@ func NewRequestError(status int, message string) error {
 
 // ModelMessage is one message sent to the language model.
 type ModelMessage struct {
-	Role       string          `json:"role"`
-	Content    string          `json:"content"`
+	Role    string `json:"role"`
+	Content string `json:"content"`
 	// Images are carried only by user-role prompts and encoded by the model adapter.
 	Images     []string        `json:"-"`
 	ToolCalls  []ModelToolCall `json:"tool_calls,omitempty"`

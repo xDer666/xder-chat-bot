@@ -316,6 +316,10 @@ export const VoiceTranscriptionSchema = Type.Object({
   elapsedMs: Type.Number(),
   speakerId: Type.Optional(Type.String({ pattern: "^user-[1-9][0-9]*$" })),
   speakerName: Type.Optional(Type.String({ maxLength: 80 })),
+  // 通话模式才返回：这段该不该交给她。语音条自己按开关，不带这两个字段。
+  addressed: Type.Optional(Type.Boolean()),
+  prefixMerged: Type.Optional(Type.Boolean()),
+  gateReason: Type.Optional(Type.String({ maxLength: 80 })),
 });
 export const VoiceSpeechRequestSchema = Type.Object(
   {
