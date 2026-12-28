@@ -44,11 +44,15 @@ func TestIterativePersonaDeclarativeHostIntegration(t *testing.T) {
 	}
 
 	tools := registry.Tools()
-	if len(tools) != 1 || tools[0].Name != "iterative_persona_edit" {
-		t.Fatalf("model tools = %+v, want only iterative_persona_edit", tools)
+	byName := make(map[string]plugin.Tool, len(tools))
+	for _, tool := range tools {
+		byName[tool.Name] = tool
+	}
+	if len(tools) != 2 || byName["iterative_persona_edit"].Name == "" || byName["iterative_persona_aliases"].Name == "" {
+		t.Fatalf("model tools = %+v, want iterative_persona_edit and iterative_persona_aliases", tools)
 	}
 	var schema map[string]any
-	if err := json.Unmarshal(tools[0].InputSchema, &schema); err != nil {
+	if err := json.Unmarshal(byName["iterative_persona_edit"].InputSchema, &schema); err != nil {
 		t.Fatalf("decode edit schema = %v", err)
 	}
 	if schema["additionalProperties"] != false {

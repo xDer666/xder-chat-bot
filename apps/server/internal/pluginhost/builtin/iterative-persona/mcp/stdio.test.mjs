@@ -62,7 +62,7 @@ test("stdio MCP server serves persona tools and persists edits", async () => {
     const diagnostics = await server.request("tools/call", { name: "persona_diagnostics", arguments: {} });
     const value = JSON.parse(diagnostics.result.content[0].text);
     assert.equal(value.characterId, "char-stdio");
-    assert.deepEqual(value.tools, ["iterative_persona_edit"]);
+    assert.deepEqual(value.tools, ["iterative_persona_edit", "iterative_persona_aliases"]);
     assert.equal(JSON.parse(await fs.readFile(path.join(root, "plugins", "iterative-persona", "state.json"), "utf8")).persona.version, 1);
   } finally {
     await server.close();

@@ -32,6 +32,6 @@ test("runtime returns prompt, diagnostics and edit receipt", async () => {
   const receipt = JSON.parse(await runtime.call("edit_persona", { action: "replace", content: "我喜欢诚实。" })); assert.equal(receipt.changed, true); assert.equal(receipt.version, 1);
   const second = JSON.parse(await runtime.call("edit_persona", { action: "append", content: "我也喜欢夜聊。" })); assert.equal(second.changed, true); assert.equal(second.version, 2); assert.equal(JSON.parse(await fs.readFile(statePath(root), "utf8")).persona.version, 2);
   const prompt = await runtime.call("render_prompt", {}); assert.match(prompt, /当前版本 v2/); assert.match(prompt, /我喜欢诚实。/); assert.match(prompt, /我也喜欢夜聊。/);
-  const diagnostics = JSON.parse(await runtime.call("persona_diagnostics", {})); assert.equal(diagnostics.characterId, "char-test"); assert.deepEqual(diagnostics.tools, ["iterative_persona_edit"]);
+  const diagnostics = JSON.parse(await runtime.call("persona_diagnostics", {})); assert.equal(diagnostics.characterId, "char-test"); assert.deepEqual(diagnostics.tools, ["iterative_persona_edit", "iterative_persona_aliases"]);
   runtime.allowSelfEdit = false; assert.equal(runtime.listTools().some((item) => item.name === "edit_persona"), false); assert.match(renderPrompt({ enabled: true, allowSelfEdit: false, persona: runtime.state.persona }), /只读/); await fs.rm(root, { recursive: true, force: true });
 });

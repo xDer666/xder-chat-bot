@@ -17,6 +17,7 @@
     "env": { "XDER_CHARACTER_ID": "${character.id}", "XDER_CHARACTER_DIR": "${character.dir}", "XDER_ENABLED": "${config.enabled}", "XDER_ALLOW_SELF_EDIT": "${config.allowSelfEdit}", "XDER_LOG_LEVEL": "${config.logLevel}" },
     "toolRules": [
       { "tool": "edit_persona", "exposeAs": "iterative_persona_edit", "requireConfig": { "enabled": true, "allowSelfEdit": true } },
+      { "tool": "persona_aliases", "exposeAs": "iterative_persona_aliases", "requireConfig": { "enabled": true, "allowSelfEdit": true } },
       { "tool": "render_prompt", "hidden": true },
       { "tool": "persona_diagnostics", "hidden": true }
     ]
