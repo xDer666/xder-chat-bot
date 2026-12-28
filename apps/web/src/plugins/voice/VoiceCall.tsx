@@ -305,8 +305,7 @@ export function VoiceCall({
   const ttsSeqRef = useRef(0);
   const audioEpochRef = useRef(0);
   const replyRef = useRef<ReplyState | null>(null);
-  // 有人在她说话时开了口，但要等转写确认「是主人在跟她说话」才真的打断。
-  const bargeInPendingRef = useRef(false);
+
 
   const turnRef = useRef<ActiveTurn | null>(null);
 
@@ -1318,8 +1317,8 @@ export function VoiceCall({
       });
       if (!activeRef.current || controller.signal.aborted) return;
       if (result.addressed === false) {
-        // 不是在跟她说话：不提示、不打断、不提交，麦克风继续听着。
-        bargeInPendingRef.current = false;
+        // 不是在跟她说话：不提示、不提交，麦克风继续听着。
+        // 她可能已经被这一声打断了，那也只能认了——打断的即时性比少断一次更重要。
         setPhase("listening");
         return;
       }
@@ -1328,11 +1327,6 @@ export function VoiceCall({
         setNotice("没有听清，再说一次吧。");
         setPhase("listening");
         return;
-      }
-      // 确认是主人在跟她说话，这时才允许掐掉她正在说的话。
-      if (bargeInPendingRef.current) {
-        bargeInPendingRef.current = false;
-        interruptPlayback();
       }
       await submitUtterance(
         text,
@@ -1465,15 +1459,17 @@ export function VoiceCall({
             segmentStartRef.current = startSample;
           },
           onSpeechConfirmed: () => {
-            // 这里只记下「她在说话时有人开口」，不立刻打断。
-            // 能不能打断取决于这句话是不是主人在跟她说话，那要等转写回来才知道；
-            // 光看音量就会把电视、旁人的闲聊，甚至外放的回声当成打断。
             const current = phaseRef.current;
+            // 一开口就停：打断必须是立刻的，等「确认这句话是不是在跟我说」再停，
+            // 体感就是根本打不断。判断只决定后面要不要回应，不决定停不停。
+            // thinking 阶段还没有 TTS 回采，可以直接打断上一轮请求。
+            // speaking 阶段只有在浏览器确认启用了 AEC 时才自动打断，否则外放的
+            // 她自己的声音会被麦克风再送进 VAD，导致她把自己的回复掐掉。
             if (
               current === "thinking" ||
               (current === "speaking" && echoCancellationActiveRef.current)
             )
-              bargeInPendingRef.current = true;
+              interruptPlayback();
           },
         },
         { dispatchSilenceMs: silenceRef.current },
