@@ -213,8 +213,16 @@ function buildTimeline(
   presentation?: ChatPresentation,
 ) {
   const extras = presentation?.timeline ?? [];
+  // 空回复不占位：实时通话里她可以选择不出声（模型只回控制对象、没有正文），
+  // 那条助手消息仍然落库，但界面上不该出现一个空气泡。
+  const spoken = messages.filter(
+    (message) =>
+      message.role !== "assistant" ||
+      message.content.trim() !== "" ||
+      message.status === "streaming",
+  );
   return [
-    ...messages.map((message, order) => ({
+    ...spoken.map((message, order) => ({
       kind: "message" as const,
       id: message.id,
       createdAt: message.createdAt,

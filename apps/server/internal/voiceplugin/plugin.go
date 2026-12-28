@@ -59,7 +59,7 @@ func Definition(options Options) plugin.Definition {
 	return plugin.Definition{
 		Manifest: Manifest(),
 		Factory: func() plugin.Instance {
-			return &Plugin{options: options, gate: newAddressGate()}
+			return &Plugin{options: options}
 		},
 	}
 }
@@ -85,8 +85,6 @@ type Plugin struct {
 	inflight    atomic.Int64
 	characterID string
 	config      Config
-	// gate 记住「没叫她」的句子和算好的称呼，供通话模式判断使用。
-	gate        *addressGate
 	logger      *plugin.Logger
 	releasePool func()
 	startedAt   time.Time

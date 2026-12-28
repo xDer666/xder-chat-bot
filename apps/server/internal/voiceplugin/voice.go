@@ -556,16 +556,11 @@ func (p *Plugin) handleVoiceTranscribe(writer responseRecorder, request *http.Re
 	gated := false
 	gateReason := ""
 	if request.URL.Query().Get("gate") == "1" {
-		sheAsked := request.URL.Query().Get("asked") == "1"
-		addressed, combined, reason := p.judge(p.characterID, result.Text, speaker, sheAsked)
-		result.Addressed = &addressed
+		deliver, reason := p.judge(result.Text, speaker)
+		result.Addressed = &deliver
 		result.GateReason = reason
 		gated = true
 		gateReason = reason
-		if addressed && combined != result.Text {
-			result.PrefixMerged = true
-			result.Text = combined
-		}
 	}
 	p.logInfo("voice.transcribed", diagnostics.Fields{"empty": false, "elapsedMs": result.ElapsedMs, "speakerMatched": speaker != nil, "speakerNew": speaker != nil && speaker.IsNew, "voiceprintEnabled": voiceprintEnabled, "gated": gated, "addressed": gated && result.Addressed != nil && *result.Addressed, "mergedPrefix": result.PrefixMerged, "gateReason": gateReason})
 	respondJSON(writer, http.StatusOK, result)

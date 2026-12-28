@@ -99,13 +99,6 @@ interface ActiveTurn {
   done: Promise<void>;
 }
 
-// asksQuestion 判断她的话是不是在等回答：有问号，或者以疑问语气词收尾。
-function asksQuestion(text: string): boolean {
-  const trimmed = text.trim().replace(/[。.！!~～…\s]+$/u, "");
-  if (!trimmed) return false;
-  if (/[?？]/u.test(trimmed)) return true;
-  return /[吗呢吧么嘛]$/u.test(trimmed);
-}
 
 interface ReplyState {
   key: string;
@@ -314,8 +307,7 @@ export function VoiceCall({
   const replyRef = useRef<ReplyState | null>(null);
   // 有人在她说话时开了口，但要等转写确认「是主人在跟她说话」才真的打断。
   const bargeInPendingRef = useRef(false);
-  // 她最后说出口的那句是不是问句：是的话，简短回答也该接。
-  const lastAskedRef = useRef(false);
+
   const turnRef = useRef<ActiveTurn | null>(null);
 
   const callIdRef = useRef<string | null>(null);
@@ -1001,8 +993,7 @@ export function VoiceCall({
       maybeSettlePlayback();
       return;
     }
-    // 记住她最后一句是不是在问问题，下一段语音据此判断能不能接话。
-    lastAskedRef.current = asksQuestion(item.text);
+
     const epoch = audioEpochRef.current;
     ttsActiveRef.current = true;
     const controller = new AbortController();
@@ -1090,6 +1081,8 @@ export function VoiceCall({
   function enqueueSpeech(text: string, replyKey: string) {
     const reply = replyRef.current;
     if (!reply || reply.key !== replyKey || !activeRef.current) return;
+    // 她这一轮选择不出声时没有正文，不该往合成队列里塞空条目。
+    if (!text.trim()) return;
     ttsSeqRef.current += 1;
     ttsQueueRef.current.push({
       id: `speech-${ttsSeqRef.current}`,
@@ -1322,7 +1315,6 @@ export function VoiceCall({
       // 接着她的话头才算；别人聊天、电视里的声音都安静丢掉。
       const result = await transcribeWav(recording, controller.signal, {
         gate: true,
-        asked: lastAskedRef.current,
       });
       if (!activeRef.current || controller.signal.aborted) return;
       if (result.addressed === false) {
