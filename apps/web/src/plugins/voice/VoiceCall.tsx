@@ -28,7 +28,6 @@ import {
   createVoiceCallClip,
   endVoiceCall,
   fetchVoiceStatus,
-  openSpeech,
   prepareVoiceEngine,
   requestVoiceCall,
   saveVoiceCallClipAudio,
@@ -48,11 +47,8 @@ import {
 } from "./voiceCapture";
 import { VoiceSession } from "./voiceSession";
 import { soundLabel } from "./voiceSound";
-import {
-  createSpeechChunker,
-  toDisplayCaption,
-  toSpeakable,
-} from "./voiceText";
+import { toDisplayCaption, toSpeakable } from "./voiceText";
+import { VoiceStreamClient } from "./voiceStream";
 import {
   normalizeVoiceInstruction,
   voiceInstructionStorageKey,
@@ -106,11 +102,21 @@ interface ReplyState {
   instruction?: string;
 }
 
-interface SpeechItem {
-  id: string;
+/**
+ * 一轮说话对应一个合成会话。正文原样喂给引擎，由它自己按句子边界切；
+ * 这里只记住「哪些字已经送过」，避免同一句念两遍。
+ */
+interface SpeechSession {
+  client: VoiceStreamClient;
   replyKey: string;
-  text: string;
-  started: boolean;
+  /** 这一轮到目前为止的完整可朗读正文。 */
+  full: string;
+  /** 其中已经送进引擎的部分。 */
+  sent: string;
+  epoch: number;
+  ended: boolean;
+  failed: boolean;
+  /** 已经告诉过引擎的语气指令。 */
   instruction: string;
 }
 
@@ -286,11 +292,8 @@ export function VoiceCall({
   const playbackContextRef = useRef<AudioContext | null>(null);
   const playbackSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const nextPlayTimeRef = useRef(0);
-  const bubbleTimersRef = useRef<Map<string, number>>(new Map());
-  const ttsQueueRef = useRef<SpeechItem[]>([]);
-  const ttsActiveRef = useRef(false);
-  const ttsAbortRef = useRef<AbortController | null>(null);
-  const ttsSeqRef = useRef(0);
+  /** 当前这轮的合成会话；null 表示她没在说话。 */
+  const speechRef = useRef<SpeechSession | null>(null);
   const audioEpochRef = useRef(0);
   const replyRef = useRef<ReplyState | null>(null);
 
@@ -761,14 +764,13 @@ export function VoiceCall({
 
   function clearPlayback() {
     audioEpochRef.current += 1;
-    const abort = ttsAbortRef.current;
-    ttsAbortRef.current = null;
-    if (abort) abort.abort();
-    ttsActiveRef.current = false;
-    ttsQueueRef.current = [];
-    for (const timer of bubbleTimersRef.current.values())
-      window.clearTimeout(timer);
-    bubbleTimersRef.current.clear();
+    // 先切断引擎这一轮的合成，再停掉已经排进 WebAudio 的声音。
+    const session = speechRef.current;
+    speechRef.current = null;
+    if (session) {
+      session.client.cancelTurn();
+      session.client.close();
+    }
     for (const source of playbackSourcesRef.current) {
       source.onended = null;
       try {
@@ -874,10 +876,7 @@ export function VoiceCall({
     if (!activeRef.current) return;
     const reply = replyRef.current;
     const busy =
-      ttsQueueRef.current.length > 0 ||
-      ttsActiveRef.current ||
-      playbackSourcesRef.current.size > 0 ||
-      bubbleTimersRef.current.size > 0;
+      speechRef.current !== null || playbackSourcesRef.current.size > 0;
     if (busy) return;
     if (!reply) {
       if (phaseRef.current === "speaking" || phaseRef.current === "thinking")
@@ -897,7 +896,7 @@ export function VoiceCall({
   }
 
   function scheduleAudio(
-    item: SpeechItem,
+    replyKey: string,
     samples: Float32Array,
     sampleRate: number,
     epoch: number,
@@ -905,10 +904,10 @@ export function VoiceCall({
     const context = playbackContextRef.current;
     if (!context || context.state === "closed") return;
     if (epoch !== audioEpochRef.current) return;
-    let capture = clipAudioRef.current.get(item.replyKey);
+    let capture = clipAudioRef.current.get(replyKey);
     if (!capture) {
       capture = { chunks: [], total: 0, sampleRate, uploaded: false };
-      clipAudioRef.current.set(item.replyKey, capture);
+      clipAudioRef.current.set(replyKey, capture);
     }
     if (capture.sampleRate === 0) capture.sampleRate = sampleRate;
     if (!capture.uploaded && capture.sampleRate === sampleRate) {
@@ -933,124 +932,134 @@ export function VoiceCall({
       maybeSettlePlayback();
     };
     source.start(when);
-    if (!item.started) {
-      item.started = true;
-      const delay = Math.max(0, (when - context.currentTime) * 1000);
-      const timer = window.setTimeout(() => {
-        bubbleTimersRef.current.delete(item.id);
-        if (epoch !== audioEpochRef.current || !activeRef.current) return;
-        appendSpokenText(item.replyKey, item.text);
-      }, delay);
-      bubbleTimersRef.current.set(item.id, timer);
-    }
   }
 
-  async function pumpTts() {
-    if (ttsActiveRef.current || !activeRef.current) return;
-    const item = ttsQueueRef.current[0];
-    if (!item) {
-      maybeSettlePlayback();
-      return;
+  /** 取这一轮的合成会话；第一次说话时才连引擎。 */
+  function openSpeechSession(replyKey: string) {
+    const existing = speechRef.current;
+    if (existing && existing.replyKey === replyKey) return existing;
+    if (existing) {
+      existing.client.cancelTurn();
+      existing.client.close();
     }
-
     const epoch = audioEpochRef.current;
-    ttsActiveRef.current = true;
-    const controller = new AbortController();
-    ttsAbortRef.current = controller;
-    try {
-      const response = await openSpeech({
-        text: item.text,
-        instruction: item.instruction || instructionRef.current,
-        seed: seedRef.current,
-        signal: controller.signal,
+    // 这一轮的语气指令优先；没有就用设置里的默认。
+    const instruction = replyRef.current?.instruction ?? instructionRef.current;
+    let session: SpeechSession;
+    const client = new VoiceStreamClient({
+      onAudio: (samples, sampleRate) =>
+        scheduleAudio(replyKey, samples, sampleRate, epoch),
+      onError: (message) => reportSpeechFailure(session, message),
+      onUnexpectedClose: () => reportSpeechFailure(session, "实时语音连接已中断。"),
+    });
+    session = {
+      client,
+      replyKey,
+      full: "",
+      sent: "",
+      epoch,
+      ended: false,
+      failed: false,
+      instruction,
+    };
+    speechRef.current = session;
+    void client
+      .connect(instruction, seedRef.current)
+      .then(() => {
+        if (speechRef.current !== session) return;
+        // 连上之前攒下的字在这里一次补发，不丢开头。
+        flushSpeech(session);
+      })
+      .catch(() => {
+        if (speechRef.current !== session) return;
+        reportSpeechFailure(session, "本地语音合成连接失败。");
       });
-      const reader = response.stream.getReader();
-      const speed = speedRef.current;
-      const stretcher =
-        speed === 1 ? null : new WsolaTimeStretcher(speed, response.sampleRate);
-      let leftover: Uint8Array | null = null;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (!value || value.byteLength === 0) continue;
-        if (epoch !== audioEpochRef.current || !activeRef.current) {
-          await reader.cancel().catch(() => undefined);
-          return;
-        }
-        let bytes: Uint8Array;
-        if (leftover && leftover.byteLength > 0) {
-          bytes = new Uint8Array(leftover.byteLength + value.byteLength);
-          bytes.set(leftover, 0);
-          bytes.set(value, leftover.byteLength);
-        } else {
-          bytes = value;
-        }
-        const evenLength = bytes.byteLength - (bytes.byteLength % 2);
-        leftover =
-          evenLength === bytes.byteLength ? null : bytes.slice(evenLength);
-        if (evenLength === 0) continue;
-        const view = new DataView(bytes.buffer, bytes.byteOffset, evenLength);
-        const samples = new Float32Array(evenLength / 2);
-        for (let index = 0; index < samples.length; index += 1) {
-          samples[index] = view.getInt16(index * 2, true) / 32768;
-        }
-        const stretched = stretcher ? stretcher.push(samples) : samples;
-        if (stretched.length > 0)
-          scheduleAudio(item, stretched, response.sampleRate, epoch);
-      }
-      if (epoch !== audioEpochRef.current) return;
-      if (stretcher) {
-        const tail = stretcher.flush();
-        if (tail.length > 0)
-          scheduleAudio(item, tail, response.sampleRate, epoch);
-      }
-    } catch (error) {
-      if (
-        controller.signal.aborted ||
-        epoch !== audioEpochRef.current ||
-        !activeRef.current
-      )
-        return;
-      if (mountedRef.current)
-        setNotice(
-          error instanceof Error && error.message
-            ? error.message
-            : "本地语音合成失败，请再试一次。",
-        );
-      const reply = replyRef.current;
-      if (reply) finalizeClipAudio(reply.key);
-      clearPlayback();
-      replyRef.current = null;
-      if (reply) updateTurnStatus(reply.key, "failed");
-      const turn = turnRef.current;
-      if (turn) requestStopTurn(turn);
-      if (activeRef.current) setPhase("listening");
-      return;
-    } finally {
-      if (ttsAbortRef.current === controller) ttsAbortRef.current = null;
-      if (epoch === audioEpochRef.current) {
-        ttsActiveRef.current = false;
-        if (ttsQueueRef.current[0]?.id === item.id) ttsQueueRef.current.shift();
-        maybeSettlePlayback();
-        if (activeRef.current && ttsQueueRef.current.length > 0) void pumpTts();
-      }
-    }
+    return session;
   }
 
-  function enqueueSpeech(text: string, replyKey: string) {
+  /**
+   * 把还没送出的后缀喂给引擎。怎么断句由引擎按句子边界自己决定，
+   * 这里只按顺序递字，不自己切。
+   */
+  function flushSpeech(session: SpeechSession) {
+    if (session.failed || session.epoch !== audioEpochRef.current) return;
+    if (!session.client.connected || session.sent === session.full) return;
+    if (!session.full.startsWith(session.sent)) {
+      // 正文被改写（markdown 收敛之类）：不猜增量，重新对齐就好。
+      session.sent = session.full;
+      return;
+    }
+    const suffix = session.full.slice(session.sent.length);
+    session.sent = session.full;
+    // 只有标点空格的增量不值得送，游标已经前进。
+    if (suffix.trim()) session.client.sendText(suffix);
+  }
+
+  /** 收到一段新正文：字幕立刻跟上，正文原样喂给引擎。 */
+  function speakDelta(delta: string, replyKey: string) {
+    if (!activeRef.current || !delta) return;
+    if (replyRef.current?.key !== replyKey) return;
+    appendSpokenText(replyKey, delta);
+    // 这一轮选择不出声（只有空白或标点）时，连引擎都不用去连。
+    const existing =
+      speechRef.current?.replyKey === replyKey ? speechRef.current : null;
+    const speakable = toSpeakable((existing?.full ?? "") + delta);
+    if (!speakable) return;
+    const session = existing ?? openSpeechSession(replyKey);
+    // 语气中途变了就顺手告诉引擎，下一句开始生效。
+    const tone = replyRef.current?.instruction;
+    if (tone && tone !== session.instruction) {
+      session.instruction = tone;
+      session.client.setInstruction(tone);
+    }
+    session.full = speakable;
+    flushSpeech(session);
+  }
+
+  /** 这一轮说完了：告诉引擎没有更多字，等它把排队的句子合成完。 */
+  async function finishSpeech(replyKey: string) {
+    const session = speechRef.current;
+    if (!session || session.replyKey !== replyKey || session.ended) return;
+    session.ended = true;
+    flushSpeech(session);
+    if (session.failed || !session.client.connected) {
+      endSpeechSession(session);
+      return;
+    }
+    // 引擎要等排队的句子全部合成完才回 done；给个上限，别让通话一直挂在说话中。
+    await Promise.race([
+      session.client.endTurn(""),
+      new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 8000);
+      }),
+    ]);
+    endSpeechSession(session);
+  }
+
+  function endSpeechSession(session: SpeechSession) {
+    if (speechRef.current === session) speechRef.current = null;
+    session.client.close();
+    maybeSettlePlayback();
+  }
+
+  /** 合成出错：像整段合成失败时一样收尾，别把通话卡在说话中。 */
+  function reportSpeechFailure(session: SpeechSession, message: string) {
+    if (session.failed) return;
+    session.failed = true;
+    if (speechRef.current === session) speechRef.current = null;
+    session.client.close();
+    if (!activeRef.current) return;
+    if (mountedRef.current) setNotice(message);
     const reply = replyRef.current;
-    if (!reply || reply.key !== replyKey || !activeRef.current) return;
-    // 她这一轮选择不出声时没有正文，不该往合成队列里塞空条目。
-    if (!text.trim()) return;
-    ttsSeqRef.current += 1;
-    ttsQueueRef.current.push({
-      id: `speech-${ttsSeqRef.current}`,
-      replyKey,
-      text,
-      started: false,
-      instruction: reply.instruction || instructionRef.current,
-    });
-    void pumpTts();
+    if (reply) {
+      finalizeClipAudio(reply.key);
+      updateTurnStatus(reply.key, "failed");
+      replyRef.current = null;
+    }
+    clearPlayback();
+    const turn = turnRef.current;
+    if (turn) requestStopTurn(turn);
+    if (activeRef.current) setPhase("listening");
   }
 
   function interruptPlayback() {
@@ -1061,7 +1070,7 @@ export function VoiceCall({
       reply !== null ||
       turn !== null ||
       playbackSourcesRef.current.size > 0 ||
-      ttsQueueRef.current.length > 0;
+      speechRef.current !== null;
     if (!busy) return;
     if (reply) finalizeClipAudio(reply.key);
     clearPlayback();
@@ -1077,7 +1086,6 @@ export function VoiceCall({
     assistantKey: string,
   ) {
     let status: TurnStatus = "complete";
-    const chunker = createSpeechChunker();
     try {
       const replies = await streamGeneration({
         sessionId: turn.sessionId,
@@ -1106,8 +1114,8 @@ export function VoiceCall({
           if (event.type !== "delta") return;
           if (turn.stopRequested || replyRef.current?.key !== assistantKey)
             return;
-          for (const chunk of chunker.push(event.text))
-            enqueueSpeech(chunk, assistantKey);
+          // 原样交给引擎：它自己按句子边界切开，边切边合成。
+          speakDelta(event.text, assistantKey);
         },
       });
       const final = replies.at(-1);
@@ -1116,7 +1124,8 @@ export function VoiceCall({
       else if (final.status === "failed") status = "failed";
       else if (final.status === "stopped") status = "stopped";
       else if (replyRef.current?.key === assistantKey) {
-        for (const chunk of chunker.flush()) enqueueSpeech(chunk, assistantKey);
+        // 文字已经全部送出，剩下等引擎把语音讲完。
+        void finishSpeech(assistantKey);
       }
     } catch (error) {
       if (turn.stopRequested || turn.controller.signal.aborted)
@@ -1430,7 +1439,8 @@ export function VoiceCall({
           },
         ]);
         setPhase("speaking");
-        enqueueSpeech(opening, greetingKey);
+        speakDelta(opening, greetingKey);
+        void finishSpeech(greetingKey);
       } else {
         setPhase("listening");
       }
