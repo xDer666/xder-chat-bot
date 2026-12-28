@@ -210,11 +210,41 @@ func (a *AsrService) Transcribe(ctx context.Context, samples []float32, sampleRa
 	result := stream.GetResult()
 	elapsedMs := int(math.Round(float64(time.Since(started)) / float64(time.Millisecond)))
 	text := ""
+	emotion := ""
+	event := ""
 	if result != nil {
 		text = trimJS(result.Text)
+		// SenseVoice 一次识别同时给出语气和声音事件，标签形如 <|NEUTRAL|>、<|Laughter|>。
+		// 中性语气和普通的「在说话」没有信息量，这里直接吞掉，只把有内容的往上送。
+		emotion = trimVoiceToken(result.Emotion)
+		event = trimVoiceToken(result.Event)
+		if emotion == "neutral" {
+			emotion = ""
+		}
+		if event == "speech" {
+			event = ""
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return domain.VoiceTranscription{}, err
 	}
-	return domain.VoiceTranscription{Text: text, ElapsedMs: elapsedMs}, nil
+	return domain.VoiceTranscription{
+		Text:      text,
+		ElapsedMs: elapsedMs,
+		Emotion:   emotion,
+		Event:     event,
+	}, nil
+}
+
+// trimVoiceToken 把模型吐出的 <|HAPPY|> 这类带壳标签还原成干净的词；
+// 没识别出来时模型可能给出空串或 unknown，一并当作没有。
+func trimVoiceToken(value string) string {
+	v := strings.TrimSpace(value)
+	v = strings.TrimPrefix(v, "<|")
+	v = strings.TrimSuffix(v, "|>")
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "unknown" || v == "<unk>" || v == "unk" {
+		return ""
+	}
+	return v
 }

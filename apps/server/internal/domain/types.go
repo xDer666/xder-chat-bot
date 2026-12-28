@@ -228,6 +228,10 @@ type VoiceTranscription struct {
 	ElapsedMs   int    `json:"elapsedMs"`
 	SpeakerID   string `json:"speakerId,omitempty"`
 	SpeakerName string `json:"speakerName,omitempty"`
+	// Emotion 和 Event 是转写模型一次识别顺带给出的语气与声音事件，
+	// 只回有信息量的值：中性语气和普通的「在说话」都不回，省得调用方再判一遍。
+	Emotion string `json:"emotion,omitempty"`
+	Event   string `json:"event,omitempty"`
 	// Addressed 只在通话模式（请求带 gate=1）时出现：
 	// true 表示这段该交给她，false 表示听起来不是跟她说的，客户端应安静丢掉。
 	// 语音条由用户自己按开关，不带这个字段。

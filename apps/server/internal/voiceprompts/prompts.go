@@ -30,7 +30,7 @@ const SpokenReplyRules = "语音回复时不要使用 Markdown、标题、列表
 // recognition, which mishears homophones and drops fragments. It is short on
 // purpose: it rides in the stable prompt prefix, so knowing the meaning matters
 // more than describing the failure modes.
-const SpeechInputGuidance = "主人的话是语音转写来的，可能有同音字或断句错误；按上下文理解他的本意，不要纠正他的用词，也别因为错字改变你的回应。"
+const SpeechInputGuidance = "主人的话是语音转写来的，可能有同音字或断句错误；按上下文理解他的本意，不要纠正他的用词，也别因为错字改变你的回应。句首偶尔会有 [声音:开心] 这样的标注，那是转写时听出来的语气或声音，不是主人说的话，心里有数就行，不必特意点破。"
 
 // BubbleDelimiterGuidance is the default bubble prompt users may edit in the
 // prompt settings. It no longer mentions the reply-mode JSON header: the

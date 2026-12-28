@@ -47,6 +47,7 @@ import {
   type VoiceTimelineStats,
 } from "./voiceCapture";
 import { VoiceSession } from "./voiceSession";
+import { soundLabel } from "./voiceSound";
 import {
   createSpeechChunker,
   toDisplayCaption,
@@ -1287,8 +1288,9 @@ export function VoiceCall({
         setPhase("listening");
         return;
       }
+      // 语气和声音事件拼成极短前缀：她不只是读到文字，也知道这一句是怎么说出来的。
       await submitUtterance(
-        text,
+        soundLabel(result.emotion, result.event) + text,
         recording,
         result.speakerId,
         result.speakerName,

@@ -24,6 +24,7 @@ import {
   type VoiceTimelineStats,
 } from "./voiceCapture";
 import { VoiceSession } from "./voiceSession";
+import { soundLabel } from "./voiceSound";
 import { toSpeakable } from "./voiceText";
 import type { VoicePlayback } from "./voicePlayback";
 import { VoiceStreamClient } from "./voiceStream";
@@ -1355,7 +1356,12 @@ export function useVoiceChat(
         }
         return;
       }
-      await submitUtterance(text, wav, result.speakerId, result.speakerName);
+      await submitUtterance(
+        soundLabel(result.emotion, result.event) + text,
+        wav,
+        result.speakerId,
+        result.speakerName,
+      );
       // The transcription route returns a locally learned anonymous speaker id.
     } catch (error) {
       if (!activeRef.current || controller.signal.aborted) return;
