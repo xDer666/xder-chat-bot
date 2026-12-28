@@ -43,6 +43,9 @@ func (p *Plugin) registerMessageTools(c *plugin.Context) {
 			"不想用语音条就按普通文字回复，不需要调用本工具。",
 		InputSchema: schema,
 		Handler:     p.requestVoiceMessage,
+		// 形态选择工具：桌面陪伴这类已经定为语音的轮次不需要它，
+		// 白白多给一次工具往返就是多一趟上游延迟。
+		ReplyShape: true,
 	})
 }
 

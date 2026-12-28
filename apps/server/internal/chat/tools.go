@@ -144,6 +144,21 @@ func (t *toolTurn) snapshot() ([]string, []diagnostics.Fields, int, bool) {
 	return sent, calls, t.rounds, t.suppressed
 }
 
+// withoutReplyShapeTools drops tools that only choose this turn's reply shape.
+// A turn whose shape is already fixed gains nothing from them, and offering one
+// costs a whole extra upstream round: the model calls it, gets a confirmation,
+// and only then writes the body.
+func withoutReplyShapeTools(tools []plugin.Tool) []plugin.Tool {
+	kept := make([]plugin.Tool, 0, len(tools))
+	for _, tool := range tools {
+		if tool.ReplyShape {
+			continue
+		}
+		kept = append(kept, tool)
+	}
+	return kept
+}
+
 // streamWithTools runs bounded model/tool rounds before yielding the final
 // assistant text to the normal reply-format pipeline. Model text is forwarded
 // to emit as it arrives instead of being collected per round: the reply then

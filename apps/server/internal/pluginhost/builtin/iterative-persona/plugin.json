@@ -9,7 +9,7 @@
     { "key": "allowSelfEdit", "label": "允许模型自我编辑", "description": "允许她自己调用 iterative_persona_edit 替换或追加迭代人格。关闭后仍携带当前文档，但不提供编辑工具，模型只能遵循现有内容。", "type": "boolean", "default": true, "group": "迭代人格" },
     { "key": "logLevel", "label": "日志级别", "type": "select", "default": "info", "options": [{ "value": "debug", "label": "调试" }, { "value": "info", "label": "信息" }, { "value": "warn", "label": "警告" }, { "value": "error", "label": "错误" }], "group": "运行" }
   ],
-  "systemPrompt": { "sections": [{ "name": "iterative-persona.document", "order": 60, "tool": "render_prompt", "timeoutMs": 1500, "maxChars": 12000, "cacheSeconds": 30 }] },
+  "systemPrompt": { "sections": [{ "name": "iterative-persona.document", "order": 60, "tool": "render_prompt", "timeoutMs": 1500, "maxChars": 12000, "cacheSeconds": 30, "stable": true }] },
   "mcpServers": [{
     "id": "core",
     "command": "node",

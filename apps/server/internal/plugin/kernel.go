@@ -81,6 +81,10 @@ type PromptRequest struct {
 	Trigger     string
 	MessageType string
 	ModelName   string
+	// VoiceReply marks a turn whose reply shape is already decided upstream
+	// (the desktop companion always speaks). Guidance must then describe the
+	// body instead of asking the model to choose a shape.
+	VoiceReply bool
 }
 
 // PromptContribution adds a system instruction at a defined point. Order is
@@ -89,6 +93,12 @@ type PromptContribution struct {
 	Name  string
 	Order int
 	Text  string
+	// Stable marks text that does not change between turns of the same kind
+	// (persona rules, tool instructions, skill listings). The host places it
+	// before the conversation so upstream prompt caching can reuse it; unstable
+	// text stays right before the current message. Marking a changing text as
+	// stable invalidates the cache on every turn.
+	Stable bool `json:",omitempty"`
 }
 
 // PromptFunc must be fast and side-effect free: it runs on every generation.
@@ -123,6 +133,10 @@ type Tool struct {
 	InputSchema json.RawMessage                                        `json:"inputSchema"`
 	Source      string                                                 `json:"source,omitempty"`
 	Handler     func(context.Context, json.RawMessage) (string, error) `json:"-"`
+	// ReplyShape marks a tool whose only job is to choose this turn's reply
+	// shape (voice bubble vs text). When the shape is fixed for the turn the
+	// host drops these tools: offering one costs a whole extra upstream round.
+	ReplyShape bool `json:"-"`
 }
 
 // ToolSource is contributed by tool plugins.

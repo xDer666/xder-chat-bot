@@ -59,6 +59,12 @@ type DeclarativePromptSection struct {
 	TimeoutMs    int    `json:"timeoutMs,omitempty"`
 	MaxChars     int    `json:"maxChars,omitempty"`
 	CacheSeconds int    `json:"cacheSeconds,omitempty"`
+	// Stable declares that this section's text is identical between turns, so
+	// the host may place it before the conversation and let upstream prompt
+	// caching reuse it. Only set it when the produced text carries no clock,
+	// counter or other per-turn value; a changing "stable" section would void
+	// the cache on every request, which costs far more than leaving it unset.
+	Stable bool `json:"stable,omitempty"`
 }
 
 // DeclarativeSkill is a bundled SKILL.md instruction file.

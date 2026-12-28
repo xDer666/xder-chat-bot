@@ -73,7 +73,8 @@ func (g *Generations) RequestVoiceCallForCharacter(ctx context.Context, characte
 			return domain.VoiceCallDecision{}, fmt.Errorf("chat: load session settings for call: %w", err)
 		}
 		derived := contextwin.DeriveBudget(settings.ContextWindowTokens)
-		built, err := g.buildModelHistoryWithRuntime(sessionID, "", "", derived, g.runtimeForCharacter(characterID), modelName)
+		// 通话决策轮由 incoming_call 触发，形态永远是语音，不需要强制语音标记。
+		built, err := g.buildModelHistoryWithRuntime(sessionID, "", "", derived, g.runtimeForCharacter(characterID), false, modelName)
 		if err != nil {
 			return domain.VoiceCallDecision{}, err
 		}

@@ -342,7 +342,12 @@ func (p *Plugin) promptGuidance(request plugin.PromptRequest) []plugin.PromptCon
 		}
 	case domain.MessageTypeVoiceMessage:
 		if cfg.MessagesEnabled {
-			guidance = voiceprompts.VoiceMessageGuidance
+			if request.VoiceReply {
+				// 形态已经由调用方定死（桌面陪伴总会出声），再让模型选一次只是浪费一次往返。
+				guidance = voiceprompts.VoiceMessageForcedGuidance
+			} else {
+				guidance = voiceprompts.VoiceMessageGuidance
+			}
 		}
 	}
 	if guidance == "" && trimmed == string(domain.MessageTypeText) {
@@ -359,7 +364,8 @@ func (p *Plugin) promptGuidance(request plugin.PromptRequest) []plugin.PromptCon
 		// Time and bubble-delimiter guidance stay even when voiceprint is off.
 		guidance = strings.TrimSpace(strings.Replace(guidance, "\n\n"+voiceprompts.VoiceprintGuidance, "", 1))
 	}
-	return []plugin.PromptContribution{{Name: "voice.message-guidance", Order: 100, Text: guidance}}
+	// 同一消息类型下的文案完全固定，可以进缓存前缀；类型切换时前缀变化，代价仅限该轮。
+	return []plugin.PromptContribution{{Name: "voice.message-guidance", Order: 100, Stable: true, Text: guidance}}
 }
 
 // Diagnostics is the JSON-safe health/data snapshot for the character plugin page.

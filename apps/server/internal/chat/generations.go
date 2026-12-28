@@ -414,10 +414,10 @@ func (g *Generations) buildModelHistory(sessionID string, messageType domain.Mes
 	if session, err := g.store.GetSessionWithPositions(sessionID); err == nil && session != nil {
 		characterID = session.Session.CharacterID
 	}
-	return g.buildModelHistoryWithRuntime(sessionID, messageType, memoryContext, budget, g.runtimeForCharacter(characterID))
+	return g.buildModelHistoryWithRuntime(sessionID, messageType, memoryContext, budget, g.runtimeForCharacter(characterID), false)
 }
 
-func (g *Generations) buildModelHistoryWithRuntime(sessionID string, messageType domain.MessageType, memoryContext string, budget contextwin.Budget, runtimeRegistry *plugin.Registry, modelNames ...string) (modelHistory, error) {
+func (g *Generations) buildModelHistoryWithRuntime(sessionID string, messageType domain.MessageType, memoryContext string, budget contextwin.Budget, runtimeRegistry *plugin.Registry, forceVoiceReply bool, modelNames ...string) (modelHistory, error) {
 	session, err := g.store.GetSessionWithPositions(sessionID)
 	if err != nil {
 		return modelHistory{}, fmt.Errorf("chat: load session history: %w", err)
@@ -454,6 +454,7 @@ func (g *Generations) buildModelHistoryWithRuntime(sessionID string, messageType
 	if strings.TrimSpace(corePrompt) != "" {
 		messages = append(messages, domain.ModelMessage{Role: "system", Content: corePrompt})
 	}
+	stableGuidance := ""
 	guidance := ""
 	if extensions := runtimeRegistry; extensions != nil {
 		trigger := "chat"
@@ -464,13 +465,23 @@ func (g *Generations) buildModelHistoryWithRuntime(sessionID string, messageType
 		if len(modelNames) > 0 {
 			modelName = modelNames[0]
 		}
-		sections := extensions.PromptSections(plugin.PromptRequest{SessionID: sessionID, Trigger: trigger, MessageType: string(messageType), ModelName: modelName})
+		sections := extensions.PromptSections(plugin.PromptRequest{SessionID: sessionID, Trigger: trigger, MessageType: string(messageType), ModelName: modelName, VoiceReply: forceVoiceReply})
+		// 稳定段落（人设、工具说明、技能清单）放在历史之前，才能进 upstream 的
+		// 前缀缓存；每轮都变的段落仍紧贴当前消息。
+		stableParts := make([]string, 0, len(sections))
 		parts := make([]string, 0, len(sections))
 		for _, section := range sections {
-			if text := strings.TrimSpace(section.Text); text != "" {
-				parts = append(parts, text)
+			text := strings.TrimSpace(section.Text)
+			if text == "" {
+				continue
 			}
+			if section.Stable {
+				stableParts = append(stableParts, text)
+				continue
+			}
+			parts = append(parts, text)
 		}
+		stableGuidance = strings.Join(stableParts, "\n\n")
 		guidance = strings.Join(parts, "\n\n")
 		if guidance == "" && messageType == domain.MessageTypeText {
 			guidance = persona.TextOnlyGuidance
@@ -486,6 +497,12 @@ func (g *Generations) buildModelHistoryWithRuntime(sessionID string, messageType
 		}
 	}
 	if bubblePrompt != defaultBubble {
+		replaceBubble := func(text string) string {
+			return strings.Replace(text, defaultBubble, bubblePrompt, 1)
+		}
+		if strings.Contains(stableGuidance, defaultBubble) {
+			stableGuidance = strings.TrimSpace(replaceBubble(stableGuidance))
+		}
 		if strings.Contains(guidance, defaultBubble) {
 			guidance = strings.Replace(guidance, defaultBubble, bubblePrompt, 1)
 		} else if bubblePrompt != "" && (messageType == domain.MessageTypeText || messageType == domain.MessageTypeVoiceMessage) {
@@ -494,6 +511,11 @@ func (g *Generations) buildModelHistoryWithRuntime(sessionID string, messageType
 			guidance = strings.TrimSpace(guidance + "\n\n" + bubblePrompt)
 		}
 		guidance = strings.TrimSpace(guidance)
+	}
+	// 稳定段落紧跟人格块、位于历史之前：内容不变的 prefix 才能被 upstream 缓存
+	// 复用（命中价约为未命中的 1/50），每轮只重算其后的历史尾部与动态段落。
+	if stableGuidance != "" {
+		messages = append(messages, domain.ModelMessage{Role: "system", Content: stableGuidance})
 	}
 	// 记忆召回每轮都会变，所以它不能坐在 system 的第 2 条上：上游按 prompt 前缀
 	// 做缓存（同一份 30k prompt 命中缓存约 2.9s、完全未命中约 3.6s），一条每轮都
@@ -758,7 +780,7 @@ func (p *PreparedGeneration) Run(emit func(domain.ChatEvent) error) ([]domain.Me
 		}
 		derived := contextwin.DeriveBudget(settings.ContextWindowTokens)
 		budget = &derived
-		built, err := g.buildModelHistoryWithRuntime(p.sessionID, p.messageType, memoryContext, derived, p.extensions, p.modelName)
+		built, err := g.buildModelHistoryWithRuntime(p.sessionID, p.messageType, memoryContext, derived, p.extensions, forceVoiceReply, p.modelName)
 		if err != nil {
 			return err
 		}
@@ -1055,7 +1077,12 @@ func (p *PreparedGeneration) Run(emit func(domain.ChatEvent) error) ([]domain.Me
 		var streamErr error
 		usedToolLoop := false
 		if extensions := p.extensions; extensions != nil {
-			if activeTools := extensions.Tools(); len(activeTools) > 0 {
+			activeTools := extensions.Tools()
+			if forceVoiceReply {
+				// 桌面陪伴这类轮次形态已定，形态选择工具只会让模型多跑一趟上游。
+				activeTools = withoutReplyShapeTools(activeTools)
+			}
+			if len(activeTools) > 0 {
 				if toolStream, ok := observed.(domain.ToolModelStream); ok {
 					usedToolLoop = true
 					// ReplyHint 是这一轮的工具与生成层共享的形态通道：工具写，宿主

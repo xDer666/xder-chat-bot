@@ -75,7 +75,7 @@ func (p *Plugin) Start(c *plugin.Context) error {
 	p.active = true
 	p.mu.Unlock()
 	p.registerTools(c)
-	c.AddPrompt(p.guidance)
+	c.AddPrompt(p.guidance) // 固定文案，标记为稳定段落进入缓存前缀
 	logger.Info("host_tools.started", map[string]any{"characterId": p.options.CharacterID, "tools": []string{ToolGetTime, ToolGetStatus}, "readOnly": true})
 	return nil
 }
@@ -87,7 +87,7 @@ func (p *Plugin) guidance(plugin.PromptRequest) []plugin.PromptContribution {
 	if !active {
 		return nil
 	}
-	return []plugin.PromptContribution{{Name: "host-tools.guidance", Order: 350, Text: "本人物启用了官方只读宿主工具。主人问现在几点、日期、星期或时区时，调用 host_get_time 获取运行 XDerChatBot 的电脑实时时间，不要凭空猜时间；问电脑负载、CPU、内存、系统版本、开机多久或服务运行状态时，调用 host_get_status。它们只返回结构化只读数据，不执行 shell、不读写文件，也不会访问浏览器或手机所在的设备；查询失败或字段缺失时如实说明。"}}
+	return []plugin.PromptContribution{{Name: "host-tools.guidance", Order: 350, Stable: true, Text: "本人物启用了官方只读宿主工具。主人问现在几点、日期、星期或时区时，调用 host_get_time 获取运行 XDerChatBot 的电脑实时时间，不要凭空猜时间；问电脑负载、CPU、内存、系统版本、开机多久或服务运行状态时，调用 host_get_status。它们只返回结构化只读数据，不执行 shell、不读写文件，也不会访问浏览器或手机所在的设备；查询失败或字段缺失时如实说明。"}}
 }
 
 func (p *Plugin) Stop(context.Context) error {
