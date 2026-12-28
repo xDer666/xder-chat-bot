@@ -459,17 +459,37 @@ func (s *Store) GetModelSettings(characterID string) (*domain.ModelSettingsReque
 	return settings, nil
 }
 
-// SaveModelSettings replaces one character's model settings row. Whitespace-only
-// API keys are persisted as SQL NULL so the schema constraint is preserved.
+// SaveModelSettings replaces one character's model settings row.
+//
+// A nil APIKey means "leave the stored key alone": switching model or endpoint
+// must not require pasting the secret again. An empty or whitespace-only key
+// clears it, and whitespace-only keys are persisted as SQL NULL so the schema
+// constraint is preserved.
 func (s *Store) SaveModelSettings(characterID string, settings domain.ModelSettingsRequest) error {
 	openAI := settings.Mode == domain.ModelModeOpenAI
-	var baseURLArg, modelArg, apiKeyArg any
+	var baseURLArg, modelArg any
 	if openAI {
 		baseURLArg = settings.BaseURL
 		modelArg = settings.Model
-		if settings.APIKey != nil && trimJSWhitespace(*settings.APIKey) != "" {
-			apiKeyArg = *settings.APIKey
+	}
+	if openAI && settings.APIKey == nil {
+		_, err := s.db.ExecContext(context.Background(),
+			`INSERT INTO model_settings (character_id, mode, base_url, model, api_key, updated_at)
+			 VALUES (?, ?, ?, ?, NULL, ?)
+			 ON CONFLICT (character_id) DO UPDATE SET
+			   mode = excluded.mode,
+			   base_url = excluded.base_url,
+			   model = excluded.model,
+			   updated_at = excluded.updated_at`,
+			characterID, string(settings.Mode), baseURLArg, modelArg, nowUTC())
+		if err != nil {
+			return fmt.Errorf("save model settings: %w", err)
 		}
+		return nil
+	}
+	var apiKeyArg any
+	if openAI && trimJSWhitespace(*settings.APIKey) != "" {
+		apiKeyArg = *settings.APIKey
 	}
 	_, err := s.db.ExecContext(context.Background(),
 		`INSERT INTO model_settings (character_id, mode, base_url, model, api_key, updated_at)

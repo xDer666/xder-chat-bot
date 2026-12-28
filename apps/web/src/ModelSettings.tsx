@@ -1,4 +1,4 @@
-import { Button, Loader, Modal, Radio, TextInput } from "@mantine/core";
+import { Button, Checkbox, Loader, Modal, Radio, TextInput } from "@mantine/core";
 import type { ButtonProps } from "@mantine/core";
 import { useReducedMotion } from "@mantine/hooks";
 import { useQueryClient } from "@tanstack/react-query";
@@ -190,6 +190,8 @@ function SettingsForm({
   const [baseUrl, setBaseUrl] = useState(initial.baseUrl ?? "");
   const [model, setModel] = useState(initial.model ?? "");
   const [hasDraftKey, setHasDraftKey] = useState(false);
+  // 留空默认沿用已存密钥；只有显式勾选才清除。
+  const [clearKey, setClearKey] = useState(false);
   const [phase, setPhase] = useState<keyof typeof messages>("editing");
   const form = useRef<HTMLFormElement>(null);
   const keyInput = useRef<HTMLInputElement>(null);
@@ -232,7 +234,7 @@ function SettingsForm({
           mode,
           baseUrl: baseUrl.trim(),
           model: model.trim(),
-          ...(apiKey ? { apiKey } : {}),
+          ...(clearKey ? { apiKey: "" } : apiKey ? { apiKey } : {}),
         }
       : { mode };
 
@@ -254,6 +256,7 @@ function SettingsForm({
         if (keyInput.current) keyInput.current.value = "";
         tested.current = false;
         setHasDraftKey(false);
+        setClearKey(false);
         setActive(settings);
         setMode(settings.mode);
         setBaseUrl(settings.baseUrl ?? "");
@@ -356,22 +359,29 @@ function SettingsForm({
             type="password"
             label="API Key（可选）"
             autoComplete="off"
-            disabled={busy}
+            disabled={busy || clearKey}
             classNames={fieldClasses}
             description={
-              active.hasApiKey && !hasDraftKey ? (
-                <span className={styles.warning}>
-                  已有密钥；留空保存会移除，测试不使用旧密钥。
-                </span>
-              ) : (
-                "可选，保存在本机；留空表示不使用密钥。"
-              )
+              active.hasApiKey && !hasDraftKey
+                ? "已有密钥；留空保存会沿用它，测试也用它，不必重填。"
+                : "可选，保存在本机；留空表示不使用密钥。"
             }
             onInput={(event) => {
               setHasDraftKey(Boolean(event.currentTarget.value.trim()));
               editDraft();
             }}
           />
+          {active.hasApiKey && (
+            <Checkbox
+              label="清除已保存的密钥"
+              checked={clearKey}
+              disabled={busy}
+              onChange={(event) => {
+                setClearKey(event.currentTarget.checked);
+                editDraft();
+              }}
+            />
+          )}
         </m.div>
       )}
       <div className={styles.disclosure}>

@@ -464,6 +464,10 @@ func (s *Server) handlePutSessionSettings(writer *responseRecorder, request *htt
 }
 
 func (s *Server) handleTestModelSettings(writer *responseRecorder, request *http.Request) error {
+	characterID, err := s.requestCharacter(request)
+	if err != nil {
+		return err
+	}
 	raw, err := jsonRequestBody(request)
 	if err != nil {
 		return err
@@ -471,6 +475,12 @@ func (s *Server) handleTestModelSettings(writer *responseRecorder, request *http
 	settings, err := decodeModelSettingsRequest(raw)
 	if err != nil {
 		return err
+	}
+	// 测试和保存共用「留空=沿用已存密钥」的语义，改模型名不必重填密钥。
+	if settings.Mode == domain.ModelModeOpenAI && settings.APIKey == nil {
+		if stored, storedErr := s.store.GetModelSettings(characterID); storedErr == nil && stored != nil && stored.APIKey != nil {
+			settings.APIKey = stored.APIKey
+		}
 	}
 	resolved, err := config.ResolveModelConfig(settings)
 	if err != nil {
@@ -520,6 +530,12 @@ func (s *Server) handleSaveModelSettings(writer *responseRecorder, request *http
 	settings, err := decodeModelSettingsRequest(raw)
 	if err != nil {
 		return err
+	}
+	// 留空表示沿用已存密钥：回填后再解析，保存后的适配器才不会拿到空密钥。
+	if settings.Mode == domain.ModelModeOpenAI && settings.APIKey == nil {
+		if stored, storedErr := s.store.GetModelSettings(characterID); storedErr == nil && stored != nil && stored.APIKey != nil {
+			settings.APIKey = stored.APIKey
+		}
 	}
 	resolved, err := config.ResolveModelConfig(settings)
 	if err != nil {
