@@ -1,6 +1,6 @@
 # XDerChatBot
 
-本地 AI 陪伴聊天应用：Windows/Linux 运行，桌面和手机共用响应式 Web，SQLite 保存会话和模型配置。默认使用模拟模型，无需 API Key。界面使用 Mantine 9，动效使用 Motion 15；系统开启“减少动态效果”时自动收敛。默认跟随系统浅色/深色主题，可在右上角主题菜单手动切换浅色或深色，选择会记住。后端为 Go 1.26（标准库 `net/http`、`modernc.org/sqlite`、`sherpa-onnx-go` cgo 绑定），Node.js 24 只用于前端、构建、测试与工具脚本。
+本地 AI 陪伴聊天应用：Windows/Linux 运行，桌面和手机共用响应式 Web，SQLite 保存会话和模型配置。默认使用模拟模型，无需 API Key。界面使用 Mantine 9，动效使用 Motion 15；系统开启“减少动态效果”时自动收敛。界面采用一套固定配色：聊天区（包括内联记录和当前会话全文）为沉浸式深色，首页、历史会话列表抽屉、菜单弹层和插件设置等其他区域为浅色。配色不随系统或旧偏好变化，也不提供主题开关。后端为 Go 1.26（标准库 `net/http`、`modernc.org/sqlite`、`sherpa-onnx-go` cgo 绑定），Node.js 24 只用于前端、构建、测试与工具脚本。
 
 本项目以 [GNU Affero 通用公共许可证第 3 版（AGPL-3.0）](LICENSE)开源，Copyright (C) 2026 xDer666。本程序是自由软件：你可以依据自由软件基金会发布的 GNU Affero 通用公共许可证（第 3 版，或你选择的更高版本）条款再分发和/或修改它。本程序分发时希望它有用，但不作任何担保，甚至不包含适销性或特定用途适用性的默示担保。分发时请保留版权声明与许可证；完整条款见 [LICENSE](LICENSE) 或 <https://www.gnu.org/licenses/>。
 
@@ -19,6 +19,17 @@ npm ci
 npm run dev
 ```
 
+桌面联合开发（替代上面的 `npm run dev`，不需要打包）：
+
+```sh
+npm run dev:desktop
+```
+
+- 在仓库根目录运行。若已有开发服务或桌面实例，先在原终端按 `Ctrl+C` 停止服务、从托盘退出桌面应用，避免端口或单实例锁冲突。
+- 命令启动同一套 Vite 和 Go 服务，通过 Vite 代理确认状态接口可用，并在桌面 TypeScript 编译成功后打开 Electron。默认使用 HTTPS，开发服务回退到 HTTP 时桌面端同步切换。
+- 改 Web 界面走 Vite 热更新，改 Go 源码沿用后端自动重建。改 `apps/desktop/src/` 下的主进程、预加载脚本或托盘代码会增量编译；失败时保留原窗口，修复保存后自动重试。成功后会重启整个桌面应用，未发送的草稿等内存状态可能丢失。
+- 终端按 `Ctrl+C` 或托盘点「退出」结束联合开发。点窗口关闭按钮只是收进托盘。已单独运行 `npm run dev` 时，仍可另开终端执行 `npm run desktop`，但该方式不监听桌面源码。
+
 构建并启动完整应用（Go 后端同时提供页面与 API）：
 
 ```sh
@@ -26,7 +37,7 @@ npm run build
 npm start
 ```
 
-开发打开 <https://127.0.0.1:4311>，生产式启动打开 <https://127.0.0.1:4310>。首次需信任本地根证书，见下文。`npm start` 不会编译，缺少 `apps/server/bin/xder-server(.exe)` 时会提示先运行 `npm run build`。在 **Home** 点「大肥鱼」进入聊天。每张卡是一位陪伴伙伴，不是一个会话；点角色会继续最近的对话，聊天页右上角「···」菜单里只有聊天记录、界面主题和插件管理；角色设置、系统提示词、模型配置在「插件管理 → 基础对话」里，语音设置在「插件管理 → 语音」里。演示模式发送 `/disconnect` 可验证生成失败后的恢复。开发网页使用 `4311`，API 使用 `4310`。
+开发打开 <https://127.0.0.1:4311>，生产式启动打开 <https://127.0.0.1:4310>。首次需信任本地根证书，见下文。`npm start` 不会编译，缺少 `apps/server/bin/xder-server(.exe)` 时会提示先运行 `npm run build`。在 **Home** 点「大肥鱼」进入聊天。每张卡是一位陪伴伙伴，不是一个会话；点角色会继续最近的对话，聊天页右上角「···」菜单里只有聊天记录和插件管理；角色设置、系统提示词、模型配置在「插件管理 → 基础对话」里，语音设置在「插件管理 → 语音」里。演示模式发送 `/disconnect` 可验证生成失败后的恢复。开发网页使用 `4311`，API 使用 `4310`。
 聊天框底部左侧的圆形麦克风键进入微信式语音模式：点一下大胶囊开始说话，再点一下停止，整段录音会识别后自动发送；大肥鱼自动整轮语音回复，完整生成后才出现一条带最终时长的语音条。详见下文「语音聊天（本地 Breeze-TTS + SenseVoice）」。
 
 **局域网访问已默认开启，并且默认使用 HTTPS。** 同一 Wi-Fi 下的手机先在浏览器打开 `http://<电脑局域网IP>:4312/` 下载并信任本地根证书（见下文「本地 HTTPS 证书」），再打开终端显示的 Network 地址（例如 `https://192.168.5.168:4311`，以当前电脑的局域网 IP 为准）。`npm start` 的 4310 端口同样以 HTTPS 对局域网开放。需要仅本机时，在当前 PowerShell 先设置 `$env:XDER_LAN = '0'` 再启动。
@@ -37,6 +48,14 @@ npm start
 $env:Path = 'E:/Env/node24' + [IO.Path]::PathSeparator + $env:Path
 $env:XDER_VITE_CACHE_DIR = 'E:/Env/cache/xder-chat-bot/vite'
 ```
+
+## 基础聊天图片
+
+聊天框支持用 **Ctrl+V 粘贴**、拖拽到输入区，或通过文件选择按钮一次选择多张图片。图片可以单独发送，也可以与文字混合发送；发送后仍可在会话历史中回看。
+
+图片会在处理后按限制检查，必要时压缩常见栅格图片；限制针对处理后的图片：每条消息最多 4 张，每张不超过 1 MiB，合计不超过 3 MiB，单边不超过 4096 像素，单张不超过 12MP。最终只接受 PNG 或 JPEG 图片，不支持 SVG 或任意图片 URL。
+
+需要使用支持图片输入的兼容视觉模型，具体能力以模型服务商为准。你主动添加的图片会随请求发送给配置的模型服务商，并保存在本机聊天历史中以便回看；请按对待其他私人聊天数据的方式保护这些图片。此功能不会自动读取屏幕、截图、录屏或在后台观察，只有你主动粘贴、拖拽或选择的图片才会进入聊天。
 
 ## 本地 HTTPS 证书（语音通信用）
 
@@ -105,6 +124,8 @@ npm run voice:setup
 | `npm run build` | `tsc -b` + Vite 构建前端，再用 `scripts/build-server.mjs` 以 `CGO_ENABLED=1` 构建 `xder-server`、`xder-cert`、`xder-diagnostics` 到 `apps/server/bin/`，并复制 sherpa-onnx 运行库 |
 | `npm start` | Node launcher 启动已构建的 `apps/server/bin/xder-server(.exe)`（不编译、不退回 `go run`）；证书由 Go 服务启动时确保，页面与 API 在 <https://127.0.0.1:4310> |
 | `npm run dev` | 一键启动 Vite 4311（HMR）和 Go 后端 4310（固定 HTTP，`XDER_HTTPS=0`，Vite 代理）；轮询 Go/SQL 变更在临时目录重建并重启后端；准备证书和 4312 安装引导页；可选自动启动记忆 sidecar |
+| `npm run dev:desktop` | 启动上述开发服务并监听桌面工程；增量编译通过后启动或重启 Electron，不打包 |
+| `npm run desktop` | 连接已运行的开发服务，编译并单独启动一次 Electron |
 | `npm run typecheck` | `tsc -b`（前端、`packages/contracts` 与测试配置） |
 | `npm run test:go` | `CGO_ENABLED=1 go -C apps/server test ./...` |
 | `npm test` | 依次运行 Go 测试、类型检查、Vitest |

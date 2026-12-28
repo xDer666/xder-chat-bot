@@ -4,6 +4,7 @@ import { m, useReducedMotion } from "motion/react";
 import {
   Fragment,
   memo,
+  useCallback,
   useLayoutEffect,
   useRef,
   useState,
@@ -15,6 +16,7 @@ import { Icon } from "./Icon";
 import type { ChatPresentation } from "./plugins/types";
 import { companionName, WhaleCompanion } from "./WhaleCompanion";
 import styles from "./ChatPane.module.css";
+import { MessageImages } from "./MessageImages";
 
 const clockFormat = new Intl.DateTimeFormat("zh-CN", {
   hour: "2-digit",
@@ -25,6 +27,17 @@ const timestampGapMs = 5 * 60_000;
 const messageEase: [number, number, number, number] = [0.22, 1, 0.36, 1];
 /** 距底部多少像素内算「跟着最新消息」：沿用原有阈值，控制跟随滚动与「回到最新消息」。 */
 const FOLLOW_BOTTOM_PX = 72;
+
+/** 对白区在哪个方向被内容截断：只有真正超出可视高度的方向才渐隐，短消息保持原样。 */
+type EdgeFade = "none" | "top" | "bottom" | "both";
+
+function edgeFade(pane: HTMLDivElement): EdgeFade {
+  const top = pane.scrollTop > 1;
+  const bottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight > 1;
+  if (top && bottom) return "both";
+  if (top) return "top";
+  return bottom ? "bottom" : "none";
+}
 
 function startOfDay(date: Date) {
   return new Date(
@@ -104,10 +117,19 @@ function Bubble({
   );
 }
 
-const MessageRow = memo(function MessageRow({ message }: { message: Message }) {
+type MessageWithImages = Message & { images?: readonly string[] };
+
+const MessageRow = memo(function MessageRow({
+  message,
+  onImageLoad,
+}: {
+  message: Message;
+  onImageLoad?: () => void;
+}) {
   const reduceMotion = useReducedMotion();
   const { role, status, content } = message;
   const isAssistant = role === "assistant";
+  const images = (message as MessageWithImages).images;
   return (
     <m.article
       className={styles.message}
@@ -146,7 +168,10 @@ const MessageRow = memo(function MessageRow({ message }: { message: Message }) {
             )}
           </>
         ) : (
-          <div className={styles.userText}>{content}</div>
+          <div className={styles.userMessageContent}>
+            {content && <div className={styles.userText}>{content}</div>}
+            <MessageImages images={images} onImageLoad={onImageLoad} />
+          </div>
         )}
       </Bubble>
     </m.article>
@@ -245,6 +270,7 @@ export function ChatPane({
   const transcript = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
+  const [edge, setEdge] = useState<EdgeFade>("none");
   const dialogue = view === "dialogue";
   const timeline = buildTimeline(messages, presentation);
   const visible = dialogue ? currentDialogue(timeline) : timeline;
@@ -257,6 +283,19 @@ export function ChatPane({
     const pane = scrollport.current;
     if (pane) pane.scrollTop = pane.scrollHeight;
   }
+  function syncEdgeFade() {
+    const pane = scrollport.current;
+    if (pane) setEdge(edgeFade(pane));
+  }
+  // 稳定引用：图片加载回调每次渲染都换新函数会让 MessageRow 的 memo 失效，
+  // 长会话里每次滚动都要重渲染全部 markdown。这里只读 ref，不依赖渲染值。
+  const handleMessageImageLoad = useCallback(() => {
+    if (!followLatest.current || typeof window === "undefined") return;
+    window.requestAnimationFrame(() => {
+      const pane = scrollport.current;
+      if (pane && followLatest.current) pane.scrollTop = pane.scrollHeight;
+    });
+  }, []);
   useLayoutEffect(() => {
     const pane = scrollport.current;
     if (!pane) return;
@@ -265,15 +304,18 @@ export function ChatPane({
     followLatest.current = true;
     setAwayFromLatest(false);
     pane.scrollTop = pane.scrollHeight;
+    setEdge(edgeFade(pane));
   }, [dialogueId, lastUserId, view]);
   useLayoutEffect(() => {
     if (followLatest.current) scrollToLatest();
+    syncEdgeFade();
   }, [messages, presentation]);
   useLayoutEffect(() => {
     const pane = scrollport.current;
     if (!pane || !transcript.current) return;
     const observer = new ResizeObserver(() => {
       if (followLatest.current) scrollToLatest();
+      syncEdgeFade();
     });
     observer.observe(pane);
     observer.observe(transcript.current);
@@ -286,6 +328,7 @@ export function ChatPane({
     const nearBottom = distanceToBottom < (dialogue ? 8 : FOLLOW_BOTTOM_PX);
     followLatest.current = nearBottom;
     setAwayFromLatest(!nearBottom);
+    setEdge(edgeFade(pane));
   }
 
   return (
@@ -300,6 +343,7 @@ export function ChatPane({
       <div
         className={styles.scrollport}
         ref={scrollport}
+        data-fade={dialogue ? edge : undefined}
         aria-live={dialogue ? "polite" : undefined}
         onScroll={(event) => handleScroll(event.currentTarget)}
         tabIndex={itemCount ? 0 : undefined}
@@ -329,7 +373,10 @@ export function ChatPane({
                   )}
                   {item.kind === "message"
                     ? (presentation?.renderMessage?.(item.message) ?? (
-                        <MessageRow message={item.message} />
+                        <MessageRow
+                          message={item.message}
+                          onImageLoad={handleMessageImageLoad}
+                        />
                       ))
                     : item.node}
                 </Fragment>

@@ -41,6 +41,36 @@ func newFakeStore() *fakeStore {
 	}
 }
 
+func cloneMessage(message domain.Message) domain.Message {
+	if message.Images != nil {
+		message.Images = append([]string(nil), message.Images...)
+	}
+	return message
+}
+
+func cloneMessages(messages []domain.Message) []domain.Message {
+	if messages == nil {
+		return nil
+	}
+	copied := make([]domain.Message, len(messages))
+	for index, message := range messages {
+		copied[index] = cloneMessage(message)
+	}
+	return copied
+}
+
+func clonePositionedMessages(messages []domain.PositionedMessage) []domain.PositionedMessage {
+	if messages == nil {
+		return nil
+	}
+	copied := make([]domain.PositionedMessage, len(messages))
+	for index, message := range messages {
+		copied[index] = message
+		copied[index].Message = cloneMessage(message.Message)
+	}
+	return copied
+}
+
 func (s *fakeStore) addSession(id string) *domain.SessionWithPositions {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -71,7 +101,7 @@ func (s *fakeStore) appendMessage(sessionID string, message domain.Message) {
 	if count := len(session.Messages); count > 0 {
 		position = session.Messages[count-1].Position + 1
 	}
-	session.Messages = append(session.Messages, domain.PositionedMessage{Message: message, Position: position})
+	session.Messages = append(session.Messages, domain.PositionedMessage{Message: cloneMessage(message), Position: position})
 	if message.ID != "" {
 		s.messages[message.ID] = true
 	}
@@ -85,7 +115,7 @@ func (s *fakeStore) GetSessionWithPositions(id string) (*domain.SessionWithPosit
 		return nil, nil
 	}
 	copied := &domain.SessionWithPositions{Session: session.Session}
-	copied.Messages = append([]domain.PositionedMessage(nil), session.Messages...)
+	copied.Messages = clonePositionedMessages(session.Messages)
 	return copied, nil
 }
 
@@ -130,7 +160,7 @@ func (s *fakeStore) HasMessage(id string) (bool, error) {
 	return s.messages[id], nil
 }
 
-func (s *fakeStore) StartGeneration(sessionID, generationID, content string, audio *domain.MessageAudio, speakerID, speakerName, callID string) (domain.Message, domain.Message, error) {
+func (s *fakeStore) StartGeneration(sessionID, generationID, content string, audio *domain.MessageAudio, speakerID, speakerName, callID string, images ...string) (domain.Message, domain.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.startErr != nil {
@@ -145,11 +175,11 @@ func (s *fakeStore) StartGeneration(sessionID, generationID, content string, aud
 		position = session.Messages[count-1].Position + 1
 	}
 	now := "2026-12-24T06:18:27.528Z"
-	user := domain.Message{ID: "user-" + generationID, Role: "user", Content: content, Status: domain.MessageStatusComplete, CreatedAt: now, SpeakerID: speakerID, SpeakerName: speakerName, Audio: audio, CallID: callID}
+	user := domain.Message{ID: "user-" + generationID, Role: "user", Content: content, Images: append([]string(nil), images...), Status: domain.MessageStatusComplete, CreatedAt: now, SpeakerID: speakerID, SpeakerName: speakerName, Audio: audio, CallID: callID}
 	assistant := domain.Message{ID: generationID, Role: "assistant", Status: domain.MessageStatusStreaming, CreatedAt: now, CallID: callID}
 	session.Messages = append(session.Messages,
-		domain.PositionedMessage{Message: user, Position: position},
-		domain.PositionedMessage{Message: assistant, Position: position + 1},
+		domain.PositionedMessage{Message: cloneMessage(user), Position: position},
+		domain.PositionedMessage{Message: cloneMessage(assistant), Position: position + 1},
 	)
 	s.messages[generationID] = true
 	s.messages[user.ID] = true
@@ -174,11 +204,11 @@ func (s *fakeStore) FinishGeneration(sessionID string, messages []domain.Message
 		<-gate
 		s.mu.Lock()
 	}
-	s.finished = append(s.finished, append([]domain.Message(nil), messages...))
+	s.finished = append(s.finished, cloneMessages(messages))
 	if session := s.sessions[sessionID]; session != nil && len(messages) > 0 {
 		for index := range session.Messages {
 			if session.Messages[index].ID == messages[0].ID {
-				session.Messages[index].Message = messages[0]
+				session.Messages[index].Message = cloneMessage(messages[0])
 				break
 			}
 		}
@@ -187,7 +217,7 @@ func (s *fakeStore) FinishGeneration(sessionID string, messages []domain.Message
 			if count := len(session.Messages); count > 0 {
 				position = session.Messages[count-1].Position + 1
 			}
-			session.Messages = append(session.Messages, domain.PositionedMessage{Message: extra, Position: position})
+			session.Messages = append(session.Messages, domain.PositionedMessage{Message: cloneMessage(extra), Position: position})
 		}
 	}
 	s.mu.Unlock()
@@ -200,7 +230,7 @@ func (s *fakeStore) lastFinished() []domain.Message {
 	if len(s.finished) == 0 {
 		return nil
 	}
-	return append([]domain.Message(nil), s.finished[len(s.finished)-1]...)
+	return cloneMessages(s.finished[len(s.finished)-1])
 }
 
 func (s *fakeStore) sessionMessages(id string) []domain.PositionedMessage {
@@ -210,7 +240,7 @@ func (s *fakeStore) sessionMessages(id string) []domain.PositionedMessage {
 	if session == nil {
 		return nil
 	}
-	return append([]domain.PositionedMessage(nil), session.Messages...)
+	return clonePositionedMessages(session.Messages)
 }
 
 func (s *fakeStore) startCount() int {

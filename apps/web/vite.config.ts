@@ -2,6 +2,7 @@ import react from "@vitejs/plugin-react";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
 const loopbackOnly = ["0", "false"].includes(
@@ -39,9 +40,15 @@ function loadHttps() {
 }
 
 const https = loadHttps();
+const contractsSource = fileURLToPath(
+  new URL("../../packages/contracts/src/index.ts", import.meta.url),
+);
 
 export default defineConfig({
   plugins: [react()],
+  // Use the workspace source in dev/build so shared schema changes are never
+  // hidden behind a stale packages/contracts/dist artifact.
+  resolve: { alias: { "@xder/contracts": contractsSource } },
   // Vite installed dependencies are disposable; keep its optimizer cache outside the workspace on this host.
   cacheDir: process.env.XDER_VITE_CACHE_DIR,
   server: {

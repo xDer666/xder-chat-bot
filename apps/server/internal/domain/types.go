@@ -90,6 +90,8 @@ type Message struct {
 	SpeakerID   string        `json:"speakerId,omitempty"`
 	SpeakerName string        `json:"speakerName,omitempty"`
 	Audio       *MessageAudio `json:"audio,omitempty"`
+	// Images are user-provided attachments and are valid only when Role is "user".
+	Images      []string      `json:"images,omitempty"`
 	// CallID associates call turns with a voice call record. It is internal:
 	// public session details expose call records instead of these raw turns.
 	CallID string `json:"-"`
@@ -165,8 +167,11 @@ const (
 
 type GenerationRequest struct {
 	Content      string      `json:"content"`
+	// Images are accepted for text generations and become attachments on the user message.
+	Images       []string    `json:"images,omitempty"`
 	GenerationID string      `json:"generationId"`
 	MessageType  MessageType `json:"messageType,omitempty"`
+	VoiceReply   bool        `json:"voiceReply,omitempty"`
 	CallID       string      `json:"callId,omitempty"`
 	AudioBase64  string      `json:"audioBase64,omitempty"`
 	SpeakerID    string      `json:"speakerId,omitempty"`
@@ -332,6 +337,8 @@ func NewRequestError(status int, message string) error {
 type ModelMessage struct {
 	Role       string          `json:"role"`
 	Content    string          `json:"content"`
+	// Images are carried only by user-role prompts and encoded by the model adapter.
+	Images     []string        `json:"-"`
 	ToolCalls  []ModelToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string          `json:"tool_call_id,omitempty"`
 }
@@ -518,7 +525,7 @@ type ContextStore interface {
 type GenerationStore interface {
 	ContextStore
 	HasMessage(id string) (bool, error)
-	StartGeneration(sessionID, generationID, content string, audio *MessageAudio, speakerID, speakerName, callID string) (Message, Message, error)
+	StartGeneration(sessionID, generationID, content string, audio *MessageAudio, speakerID, speakerName, callID string, images ...string) (Message, Message, error)
 	FinishGeneration(sessionID string, messages []Message) error
 }
 

@@ -9,7 +9,7 @@ import (
 
 const (
 	defaultJSONBodyLimit int64 = 1 << 20
-	generationBodyLimit  int64 = 4 << 20
+	generationBodyLimit  int64 = 5 << 20 // 3 MiB of images in base64 plus text and JSON
 	voiceCloneBodyLimit  int64 = 16 << 20
 	voiceBodyLimit       int64 = 8 << 20
 )

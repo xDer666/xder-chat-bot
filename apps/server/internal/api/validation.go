@@ -187,7 +187,7 @@ func decodeSessionSettingsRequest(raw []byte) (domain.SessionSettings, error) {
 }
 
 func decodeGenerationRequest(raw []byte) (domain.GenerationRequest, error) {
-	object, err := decodeJSONObject(raw, "content", "generationId", "messageType", "voice", "voiceMode", "callId", "audioBase64", "speakerId", "speakerName")
+	object, err := decodeJSONObject(raw, "content", "images", "generationId", "messageType", "voiceReply", "voice", "voiceMode", "callId", "audioBase64", "speakerId", "speakerName")
 	if err != nil {
 		return domain.GenerationRequest{}, err
 	}
@@ -196,8 +196,9 @@ func decodeGenerationRequest(raw []byte) (domain.GenerationRequest, error) {
 	if !hasContent || !hasGeneration {
 		return domain.GenerationRequest{}, invalidRequest()
 	}
+	imagesRaw, hasImages := object["images"]
 	content, err := decodeString(contentRaw)
-	if err != nil || !stringWithin(content, 1, domain.MessageLimit) {
+	if err != nil || runeLength(content) > domain.MessageLimit || (content == "" && !hasImages) {
 		return domain.GenerationRequest{}, invalidRequest()
 	}
 	generationID, err := decodeString(generationRaw)
@@ -221,7 +222,7 @@ func decodeGenerationRequest(raw []byte) (domain.GenerationRequest, error) {
 	// Legacy fields remain accepted for older clients; messageType wins if both are sent.
 	if voiceRaw, present := object["voice"]; present {
 		voice, err := decodeBool(voiceRaw)
-		if err != nil {
+		if err != nil || (hasImages && voice) {
 			return domain.GenerationRequest{}, invalidRequest()
 		}
 		if !hasMessageType {
@@ -246,6 +247,23 @@ func decodeGenerationRequest(raw []byte) (domain.GenerationRequest, error) {
 		}
 	}
 	request := domain.GenerationRequest{Content: content, GenerationID: generationID, MessageType: messageType}
+	if replyRaw, present := object["voiceReply"]; present {
+		request.VoiceReply, err = decodeBool(replyRaw)
+		if err != nil {
+			return domain.GenerationRequest{}, invalidRequest()
+		}
+	}
+	if hasImages {
+		if messageType != domain.MessageTypeText || object["voiceMode"] != nil || object["callId"] != nil ||
+			object["audioBase64"] != nil || object["speakerId"] != nil || object["speakerName"] != nil {
+			return domain.GenerationRequest{}, invalidRequest()
+		}
+		request.Images, err = decodeMessageImages(imagesRaw)
+		if err != nil {
+			return domain.GenerationRequest{}, err
+		}
+		return request, nil
+	}
 	if callRaw, present := object["callId"]; present {
 		callID, err := decodeString(callRaw)
 		if err != nil || !uuidPattern.MatchString(callID) || messageType != domain.MessageTypeVoiceCall {

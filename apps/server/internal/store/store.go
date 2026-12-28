@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -173,9 +174,10 @@ func scanMessageFields(scanner rowScanner, extra ...any) (domain.Message, error)
 	var role, status string
 	var audioID, speakerID, speakerName sql.NullString
 	var audioDuration sql.NullInt64
+	var imagesJSON []byte
 	destinations := []any{
 		&message.ID, &role, &message.Content, &status, &message.CreatedAt,
-		&audioID, &audioDuration, &speakerID, &speakerName,
+		&audioID, &audioDuration, &speakerID, &speakerName, &imagesJSON,
 	}
 	destinations = append(destinations, extra...)
 	if err := scanner.Scan(destinations...); err != nil {
@@ -183,6 +185,11 @@ func scanMessageFields(scanner rowScanner, extra ...any) (domain.Message, error)
 	}
 	message.Role = role
 	message.Status = domain.MessageStatus(status)
+	if imagesJSON != nil {
+		if err := json.Unmarshal(imagesJSON, &message.Images); err != nil {
+			return domain.Message{}, errors.New("invalid stored message images")
+		}
+	}
 	if audioID.Valid && audioID.String != "" && audioDuration.Valid {
 		message.Audio = &domain.MessageAudio{
 			ID:         audioID.String,
@@ -199,7 +206,7 @@ func scanMessageFields(scanner rowScanner, extra ...any) (domain.Message, error)
 }
 
 const sessionColumns = "id, title, updated_at, COALESCE(character_id, '')"
-const messageColumns = "id, role, content, status, created_at, audio_id, audio_duration_ms, speaker_id, speaker_name"
+const messageColumns = "id, role, content, status, created_at, audio_id, audio_duration_ms, speaker_id, speaker_name, images_json"
 
 // ListSessions returns newest sessions first, breaking timestamp ties by most
 // recently inserted row.
@@ -498,7 +505,14 @@ type sqlExecer interface {
 }
 
 func insertMessage(ctx context.Context, execer sqlExecer, sessionID string, message domain.Message) error {
-	var audioID, audioDuration, speakerID, speakerName, callID any
+	var audioID, audioDuration, speakerID, speakerName, callID, imagesJSON any
+	if len(message.Images) > 0 {
+		encoded, err := json.Marshal(message.Images)
+		if err != nil {
+			return fmt.Errorf("encode message images: %w", err)
+		}
+		imagesJSON = string(encoded)
+	}
 	if message.Audio != nil {
 		audioID = message.Audio.ID
 		audioDuration = message.Audio.DurationMs
@@ -514,16 +528,16 @@ func insertMessage(ctx context.Context, execer sqlExecer, sessionID string, mess
 	}
 	_, err := execer.ExecContext(ctx,
 		`INSERT INTO messages
-		   (id, session_id, role, content, status, created_at, audio_id, audio_duration_ms, speaker_id, speaker_name, call_id)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		   (id, session_id, role, content, status, created_at, audio_id, audio_duration_ms, speaker_id, speaker_name, call_id, images_json)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		message.ID, sessionID, message.Role, message.Content, string(message.Status), message.CreatedAt,
-		audioID, audioDuration, speakerID, speakerName, callID)
+		audioID, audioDuration, speakerID, speakerName, callID, imagesJSON)
 	return err
 }
 
 // StartGeneration atomically retitles the session on its first message and
 // inserts the user message plus the streaming assistant placeholder.
-func (s *Store) StartGeneration(sessionID, generationID, content string, audio *domain.MessageAudio, speakerID, speakerName, callID string) (domain.Message, domain.Message, error) {
+func (s *Store) StartGeneration(sessionID, generationID, content string, audio *domain.MessageAudio, speakerID, speakerName, callID string, images ...string) (domain.Message, domain.Message, error) {
 	userID, err := newUUID()
 	if err != nil {
 		return domain.Message{}, domain.Message{}, err
@@ -533,6 +547,7 @@ func (s *Store) StartGeneration(sessionID, generationID, content string, audio *
 		ID:        userID,
 		Role:      "user",
 		Content:   content,
+		Images:    append([]string(nil), images...),
 		Status:    domain.MessageStatusComplete,
 		CreatedAt: createdAt,
 	}
@@ -556,6 +571,9 @@ func (s *Store) StartGeneration(sessionID, generationID, content string, audio *
 		CallID:    callID,
 	}
 	title := truncateSessionTitle(content)
+	if len(images) > 0 && trimJSWhitespace(title) == "" {
+		title = "[图片]"
+	}
 
 	ctx := context.Background()
 	tx, err := s.db.BeginTx(ctx, nil)

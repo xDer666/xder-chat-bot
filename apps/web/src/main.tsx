@@ -1,10 +1,6 @@
 import "@mantine/core/styles.layer.css";
-import {
-  Button,
-  createTheme,
-  localStorageColorSchemeManager,
-  MantineProvider,
-} from "@mantine/core";
+import { Button, createTheme, MantineProvider } from "@mantine/core";
+import type { MantineColorSchemeManager } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { domAnimation, LazyMotion, MotionConfig } from "motion/react";
 import { StrictMode } from "react";
@@ -31,9 +27,16 @@ const theme = createTheme({
     }),
   },
 });
-const colorSchemeManager = localStorageColorSchemeManager({
-  key: "xder-chat-color-scheme",
-});
+
+// Mantine 在应用 forceColorScheme 前仍会读取管理器，首帧也不能依赖本地偏好。
+const fixedColorScheme: MantineColorSchemeManager = {
+  get: () => "light",
+  set: () => undefined,
+  subscribe: () => undefined,
+  unsubscribe: () => undefined,
+  clear: () => undefined,
+};
+
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: 10_000 } },
 });
@@ -45,8 +48,8 @@ createRoot(root).render(
   <StrictMode>
     <MantineProvider
       theme={theme}
-      defaultColorScheme="auto"
-      colorSchemeManager={colorSchemeManager}
+      forceColorScheme="light"
+      colorSchemeManager={fixedColorScheme}
     >
       <MotionConfig reducedMotion="user">
         <LazyMotion features={domAnimation} strict>

@@ -25,8 +25,8 @@ export interface Live2DStageOptions {
   expressions?: readonly StageExpressionRef[];
   /** 首选待机组名（来自 loadCharacterModel().idleGroup）。 */
   idleGroup?: string | undefined;
-  /** 默认完整居中；portrait 靠上取景，允许裁切下身和两侧。 */
-  framing?: "contain" | "portrait";
+  /** contain 完整居中，portrait 为聊天近景，desktop 为贴地全身。 */
+  framing?: "contain" | "portrait" | "desktop";
   /** 帧率上限，默认 60；0 表示不限制。 */
   maxFps?: number;
   /** 是否遵循系统 prefers-reduced-motion，默认 true。 */
@@ -88,7 +88,7 @@ export class Live2DStage {
   readonly #runtime: Live2DRuntime;
   readonly #model: Live2DModelLike;
   readonly #expressions: readonly StageExpressionRef[];
-  readonly #framing: "contain" | "portrait";
+  readonly #framing: "contain" | "portrait" | "desktop";
   readonly #maxFps: number;
   readonly #respectReducedMotion: boolean;
   readonly #amplitude: number;
@@ -558,11 +558,46 @@ export class Live2DStage {
     this.#baseY = portrait
       ? Math.max(height / 2, (naturalHeight * scale) / 2 + height * 0.02)
       : height / 2;
+    if (this.#framing === "desktop") {
+      // 即使透明边界不可读，也先将完整模型画布贴底。
+      this.#baseY = height - (naturalHeight * scale) / 2;
+    }
     model.position.set(this.#baseX, this.#baseY);
     model.rotation = 0;
     model.alpha = 1;
     model.visible = true;
 
+    this.#renderFrame();
+    if (this.#framing !== "desktop") return;
+
+    // 仅在初次排版和尺寸变化时读取本舞台的透明度，不采集屏幕或逐帧读回。
+    const canvas = container.querySelector("canvas");
+    const gl = canvas?.getContext("webgl2") ?? canvas?.getContext("webgl");
+    if (!gl || gl.isContextLost()) return;
+    const w = gl.drawingBufferWidth;
+    const h = gl.drawingBufferHeight;
+    if (w < 1 || h < 1 || w * h > 8_000_000) return;
+    const pixels = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    let left = w, right = -1, bottom = h, top = -1;
+    // WebGL 的原点在左下角；忽略几乎透明的毛边。
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if ((pixels[(y * w + x) * 4 + 3] ?? 0) < 40) continue;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        bottom = Math.min(bottom, y);
+        top = y;
+      }
+    }
+    if (right <= left || top - bottom < h * 0.1) return;
+    const zoom = Math.min((w * 0.92) / (right - left + 1), (h * 0.96) / (top - bottom + 1));
+    const centerX = ((left + right + 1) * width) / (2 * w);
+    const soleY = height - (bottom * height) / h;
+    this.#baseX = width / 2 + (this.#baseX - centerX) * zoom;
+    this.#baseY = height + (this.#baseY - soleY) * zoom;
+    model.scale.set(scale * zoom, scale * zoom);
+    model.position.set(this.#baseX, this.#baseY);
     this.#renderFrame();
   }
 
@@ -630,6 +665,12 @@ export class Live2DStage {
     const sway = Math.sin(t / 1500) * amp * 0.6;
     const lookX = (this.#focusX - 0.5) * this.#width * 0.012;
     const lookY = (this.#focusY - 0.5) * this.#height * 0.008;
+    // 桌面模式保留模型自身动画，避免整体平移或旋转让鞋底离开任务栏。
+    if (this.#framing === "desktop") {
+      model.position.set(this.#baseX, this.#baseY);
+      model.rotation = 0;
+      return;
+    }
     model.position.set(this.#baseX + sway + lookX, this.#baseY + bob + lookY);
     model.rotation = Math.sin(t / 2100) * 0.012;
   }

@@ -146,6 +146,7 @@ type PreparedGeneration struct {
 	assistant         domain.Message
 	voice             bool
 	messageType       domain.MessageType
+	voiceReply        bool
 	callID            string
 	memoryQuery       string
 	model             domain.ModelStream
@@ -172,13 +173,13 @@ func NewGenerations(store domain.GenerationStore, audio domain.VoiceAudioStorage
 	}
 }
 
-// Prepare validates a generation request, learns speaker names, stores the
-// optional WAV attachment and persists the streaming user/assistant pair.
+// Prepare checks generation state, learns speaker names, stores optional
+// voice or image attachments and persists the streaming user/assistant pair.
 // The returned generation is registered as the session's active generation;
 // the caller must run it exactly once.
 func (g *Generations) Prepare(sessionID string, req domain.GenerationRequest, model domain.ModelStream, modelName string, diagnosticContext domain.GenerationDiagnosticContext) (*PreparedGeneration, error) {
 	prompt := trimJSSpace(req.Content)
-	if prompt == "" {
+	if prompt == "" && len(req.Images) == 0 {
 		return nil, domain.NewRequestError(http.StatusBadRequest, "Content must not be blank")
 	}
 	if modelName == "" {
@@ -192,6 +193,9 @@ func (g *Generations) Prepare(sessionID string, req domain.GenerationRequest, mo
 		return nil, domain.NewRequestError(http.StatusBadRequest, "Invalid message type")
 	}
 	voice := messageType != domain.MessageTypeText
+	if len(req.Images) > 0 && (voice || req.AudioBase64 != "" || req.CallID != "" || req.SpeakerID != "" || req.SpeakerName != "") {
+		return nil, domain.NewRequestError(http.StatusBadRequest, "Images cannot be combined with voice messages")
+	}
 
 	// Hold the mutex across the active check, the duplicate-id check and the
 	// registration below: TS ran all of this synchronously without awaits.
@@ -251,7 +255,7 @@ func (g *Generations) Prepare(sessionID string, req domain.GenerationRequest, mo
 	previousUser := ""
 	for index := len(session.Messages) - 1; index >= 0; index-- {
 		if session.Messages[index].Role == "user" {
-			previousUser = session.Messages[index].Content
+			previousUser = histpkg.UserText(session.Messages[index].Content, len(session.Messages[index].Images))
 			break
 		}
 	}
@@ -259,7 +263,7 @@ func (g *Generations) Prepare(sessionID string, req domain.GenerationRequest, mo
 	if previousUser != "" {
 		queryParts = append(queryParts, previousUser)
 	}
-	queryParts = append(queryParts, prompt)
+	queryParts = append(queryParts, histpkg.UserText(prompt, len(req.Images)))
 	memoryQuery := tailUTF16(strings.Join(queryParts, "\n"), memoryQueryLimit)
 
 	var audio *domain.MessageAudio
@@ -277,7 +281,7 @@ func (g *Generations) Prepare(sessionID string, req domain.GenerationRequest, mo
 		}
 		audio = &saved
 	}
-	user, assistant, err := g.store.StartGeneration(sessionID, req.GenerationID, prompt, audio, req.SpeakerID, resolvedSpeakerName, req.CallID)
+	user, assistant, err := g.store.StartGeneration(sessionID, req.GenerationID, prompt, audio, req.SpeakerID, resolvedSpeakerName, req.CallID, req.Images...)
 	if err != nil {
 		// The WAV was stored but the turn was not: never leave an orphan file.
 		if audio != nil {
@@ -305,6 +309,7 @@ func (g *Generations) Prepare(sessionID string, req domain.GenerationRequest, mo
 		assistant:         assistant,
 		voice:             voice,
 		messageType:       messageType,
+		voiceReply:        req.VoiceReply,
 		callID:            req.CallID,
 		memoryQuery:       memoryQuery,
 		model:             model,
@@ -515,7 +520,11 @@ func (g *Generations) buildModelHistoryWithRuntime(sessionID string, messageType
 	// Metadata exists only in the model input: stored messages keep their raw
 	// text, compaction/memory use the content-only builder, and the UI never
 	// renders these prefixes.
-	conversation := histpkg.BuildConversationHistoryWithMetadata(recent, "\n", time.Local, speakers)
+	buildConversation := histpkg.BuildConversationHistoryWithMetadata
+	if messageType == domain.MessageTypeText {
+		buildConversation = histpkg.BuildTextChatHistory
+	}
+	conversation := buildConversation(recent, "\n", time.Local, speakers)
 	// appendMemoryBlock 只在历史之后追加召回内容：guidance 必须仍是紧贴当前用户
 	// 消息的那条 system 指令，所以记忆只能排在它前面；放在历史之后则是为了把每轮
 	// 都会变的内容挡在「稳定前缀」外面，让 upstream 的前缀缓存继续命中。
@@ -636,6 +645,7 @@ func (p *PreparedGeneration) Run(emit func(domain.ChatEvent) error) ([]domain.Me
 	if extensions := p.extensions; extensions != nil {
 		voiceResponsesAllowed = extensions.SupportsMessageType(string(domain.MessageTypeVoiceMessage))
 	}
+	forceVoiceReply := p.voiceReply && voiceResponsesAllowed && p.messageType != domain.MessageTypeVoiceCall
 	if p.messageType == domain.MessageTypeVoiceMessage || p.messageType == domain.MessageTypeVoiceCall {
 		replyMode = "voice"
 		replyModeSource = "message-type"
@@ -786,7 +796,7 @@ func (p *PreparedGeneration) Run(emit func(domain.ChatEvent) error) ([]domain.Me
 				replyMode = "voice"
 				replyModeSource = "voice-call"
 			}
-			if replyMode == "voice" {
+			if replyMode == "voice" || forceVoiceReply {
 				hintTone = state.Tone
 			}
 		}
@@ -805,6 +815,12 @@ func (p *PreparedGeneration) Run(emit func(domain.ChatEvent) error) ([]domain.Me
 			applyReplyHint()
 			if replyModeSent {
 				return nil
+			}
+			// 输入仍是原来的文本或语音条。各类模型提示在这里汇合，
+			// 在首个 delta 前统一确定播报形态，收尾也据此合并多段回复。
+			if forceVoiceReply {
+				replyMode = "voice"
+				replyModeSource = "request"
 			}
 			replyModeSent = true
 			mode := replyMode

@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 语言与运行时 | 后端 Go 1.26.0（`apps/server/go.mod`）；前端与工具链 TypeScript 6.0 严格模式、ESM、Node.js 24 LTS（基线 24.24.0） | 后端编译为原生可执行文件；Node 只用于前端、构建 helper、测试与启动脚本，不承担生产请求处理。npm workspaces + 单一根锁文件；Go 依赖由 `go.mod` / `go.sum` 锁定。 |
 | Web | React 19、Vite 8、React Router 8 | 客户端 SPA；Vite 构建静态资源，不做 SSR。 |
-| UI | Mantine 9：Core / Hooks / Form；CSS Modules + CSS 变量 | Mantine 是唯一通用组件库；统一管理微信风格的浅色/深色调色板、间距与字体。默认跟随系统，支持手动浅色/深色并本地记忆，颜色集中为主题 CSS 变量。不引入 Tailwind CSS，也不混搭其他通用组件库。 |
+| UI | Mantine 9：Core / Hooks / Form；CSS Modules + CSS 变量 | Mantine 是唯一通用组件库；统一管理颜色、间距与字体。只维护一套分区配色，颜色集中为主题 CSS 变量：`html` 和 Mantine 全局固定为 `light`，仅聊天主区的 `<main data-mantine-color-scheme="dark">` 使用深色。不跟随系统或旧偏好，不提供切换入口。不引入 Tailwind CSS，也不混搭其他通用组件库。 |
 | UI 动效 | Motion 15.0.3（`m` + `LazyMotion` / `domAnimation`） | 只负责页面入场、角色卡悬停与轻浮动、消息入场、弹层动效；根部用 `MotionConfig reducedMotion="user"` 尊重系统动效偏好。通用控件仍用 Mantine。 |
 | Web 状态 | TanStack Query 5 + React 本地状态 | Query 管 API 快照和失效；聊天出流、活跃会话和输入草稿由对应功能模块管理，首版不用全局状态库。 |
 | 消息渲染 | react-markdown 10 + remark-gfm 4 | 模型文本是不可信数据；不开原始 HTML，不默认加载远程媒体。 |

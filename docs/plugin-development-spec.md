@@ -206,8 +206,8 @@ weather-plugin/
 - 宿主用 `sandbox="allow-scripts"` 且**不带** `allow-same-origin`、不授予顶层导航，在独立 iframe 中加载。内容和脚本同源权限被浏览器隔离；插件不能用宿主登录态直接调 API。
 - 每个 iframe 有唯一 `MessageChannel`。宿主只接受自己创建且未销毁的端口消息，不接受任意 window message；插件只看到当前槽位、当前人物的公开上下文和主题变量，看不到其他人物/插件。
 - v1 公开槽位从管理面开始：`plugin.detail.view` 在人物插件详情里展示插件自己的页面；后续才增加聊天输入栏、消息旁、菜单等槽位。新槽位走规范小版本增加，不能靠猜 DOM 定位。
-- 宿主先送 `init`（slot、locale、theme、reducedMotion、尺寸、允许的 API 名），再送主题变化和 `dispose`。插件注册的监听、定时器、媒体和工作必须在 `dispose` 释放。
-- 界面通过端口调用自己的 `uiApis`，不直接使用宿主数据库或内部 HTTP 路由。颜色使用宿主传来的主题变量，必须适应浅色/深色、手机单栏和 reduced-motion。
+- 宿主先送 `init`（slot、locale、theme、reducedMotion、尺寸、允许的 API 名），仅在主题值变化时发送 `xder:theme`，卸载时发送 `dispose`。插件注册的监听、定时器、媒体和工作必须在 `dispose` 释放。
+- 界面通过端口调用自己的 `uiApis`，不直接使用宿主数据库或内部 HTTP 路由。这里的主题变量 `theme` 是字符串，不是 CSS 颜色变量：插件详情页固定为 `light`，聊天槽位固定为 `dark`。界面按该值自行配色，并适应手机单栏和 reduced-motion。
 - iframe 的安全隔离不等于网络隔离；作者仍必须自行保证没有恶意请求和资源泄漏。
 
 ## 7. 安装、升级与发布

@@ -1,6 +1,7 @@
 import type { Message } from "@xder/contracts";
 import { useEffect, useRef, useState } from "react";
 import { chatApi, streamGeneration } from "../../chatApi";
+import type { DesktopSpeech } from "../../desktopCompanionChannel";
 import { createGenerationId } from "../../useChat";
 import {
   fetchVoiceStatus,
@@ -148,6 +149,14 @@ function bytesToBase64(buffer: ArrayBuffer) {
   return btoa(binary);
 }
 
+function assistantText(messages: readonly Message[]) {
+  return messages
+    .filter((message) => message.role === "assistant")
+    .map((message) => message.content)
+    .join("\n")
+    .trim();
+}
+
 function mergeSamples(chunks: readonly Float32Array[], total: number) {
   const merged = new Float32Array(total);
   let offset = 0;
@@ -163,12 +172,17 @@ export function useVoiceChat(
   chat: ChatBridge,
   playback: VoicePlayback,
   micOptions: VoiceMicOptions = defaultVoiceMicOptions,
+  desktopAway = false,
 ) {
   const bridgeRef = useRef(chat);
   bridgeRef.current = chat;
+  // 识别期间可在两个窗口间切换，发送时再读取当前模式，不重建录音器。
+  const desktopAwayRef = useRef(desktopAway);
+  desktopAwayRef.current = desktopAway;
   const sessionRef = useRef(sessionId);
   const [phase, setPhaseState] = useState<VoicePhase>("off");
   const [notice, setNotice] = useState<string | null>(null);
+  const [speech, setSpeech] = useState<DesktopSpeech | null>(null);
   const [inputOpen, setInputOpenState] = useState(false);
   const [recording, setRecordingState] = useState(false);
 
@@ -177,6 +191,12 @@ export function useVoiceChat(
   const mountedRef = useRef(true);
   const inputOpenRef = useRef(false);
   const recordingRef = useRef(false);
+  // 一次录音模式对应一个启动令牌。旧权限弹窗或引擎请求返回时，不能操作下一次采集。
+  const setupRef = useRef<AbortController | null>(null);
+  const holdRef = useRef<{
+    ready: Promise<boolean>;
+    released: boolean;
+  } | null>(null);
   /** 本次录音的连续时间轴：每一帧都按顺序保存，停止时整段编码。 */
   const timelineRef = useRef<ContinuousAudioTimeline | null>(null);
   /** VAD 只负责判断「有没有人在说」，不参与音频取舍。 */
@@ -228,6 +248,24 @@ export function useVoiceChat(
   function setPhase(next: VoicePhase) {
     phaseRef.current = next;
     if (mountedRef.current) setPhaseState(next);
+  }
+
+  function publishSpeech(reply: ReplyState, text: string, durationMs?: number) {
+    if (
+      !text ||
+      !mountedRef.current ||
+      !activeRef.current ||
+      reply.turn.sessionId !== sessionRef.current ||
+      reply.turn.submitToken !== submitSeqRef.current
+    )
+      return;
+    setSpeech((previous) =>
+      previous?.id === reply.key &&
+      previous.text === text &&
+      previous.durationMs === durationMs
+        ? previous
+        : { id: reply.key, text, ...(durationMs ? { durationMs } : {}) },
+    );
   }
 
   function setInputOpen(next: boolean) {
@@ -338,11 +376,12 @@ export function useVoiceChat(
     replyKey: string,
     epoch: number,
   ) {
+    const reply = replyRef.current;
     if (
       !streamTurnActiveRef.current ||
       !activeRef.current ||
       epoch !== audioEpochRef.current ||
-      replyRef.current?.key !== replyKey ||
+      reply?.key !== replyKey ||
       samples.length === 0
     )
       return;
@@ -371,7 +410,10 @@ export function useVoiceChat(
       liveSourcesRef.current.delete(source);
       return;
     }
-    if (phaseRef.current === "thinking") setPhase("speaking");
+    if (phaseRef.current === "thinking") {
+      setPhase("speaking");
+      publishSpeech(reply, reply.sentSpeech);
+    }
   }
 
   function receiveStreamAudio(samples: Float32Array, sampleRate: number) {
@@ -424,6 +466,8 @@ export function useVoiceChat(
     speechStreamAvailableRef.current = false;
     speechStream.close();
     const reply = replyRef.current;
+    // 桌宠的连接与识别并行。若这轮已走整段合成，迟到的连接错误不能结束它。
+    if (holdRef.current && !reply?.streamed) return;
     if (reply?.streamed) {
       reply.streamed = false;
       streamTurnActiveRef.current = false;
@@ -438,18 +482,12 @@ export function useVoiceChat(
     }
   }
 
-  async function connectVoiceStream() {
+  async function connectVoiceStream(signal: AbortSignal) {
     try {
       await speechStream.connect(instructionRef.current, seedRef.current);
-      if (!activeRef.current) {
-        speechStream.close();
-        return false;
-      }
-      speechStreamAvailableRef.current = true;
-      return true;
+      if (!signal.aborted) speechStreamAvailableRef.current = true;
     } catch {
-      speechStreamAvailableRef.current = false;
-      return false;
+      if (!signal.aborted) speechStreamAvailableRef.current = false;
     }
   }
 
@@ -466,6 +504,7 @@ export function useVoiceChat(
     if (!suffix) return;
     speechStream.sendText(suffix);
     reply.sentSpeech = speech;
+    if (phaseRef.current === "speaking") publishSpeech(reply, speech);
   }
 
   function applyTurnInstruction(reply: ReplyState, tone: string) {
@@ -494,6 +533,9 @@ export function useVoiceChat(
   }
 
   function teardownPlayback() {
+    setupRef.current?.abort();
+    setupRef.current = null;
+    holdRef.current = null;
     cancelSpeechGeneration();
     autoPlaybackTokenRef.current += 1;
     speechStreamAvailableRef.current = false;
@@ -567,6 +609,17 @@ export function useVoiceChat(
     ]);
     if (reply.turn.submitToken !== submitSeqRef.current) return;
     if (cancelAutoplayRef.current) return;
+    // 整段合成在落库后才播放；纯文字降级也只取本轮助手交付的内容。
+    if (!reply.streamed && reply.finalStatus === "complete") {
+      const text = assistantText(messages);
+      publishSpeech(
+        reply,
+        audioSaved
+          ? toSpeakable(reply.rawSpeech.trim() || text)
+          : text || reply.rawSpeech.trim(),
+        audioSaved ? messages[0]?.audio?.durationMs : undefined,
+      );
+    }
     if (
       completedSamples &&
       completedSampleRate !== null &&
@@ -590,6 +643,8 @@ export function useVoiceChat(
             ? `保存语音消息失败：${error.message}`
             : "保存语音消息失败。",
         );
+      if (holdRef.current?.released && reply.turn.submitToken === submitSeqRef.current)
+        finishAfterReply();
     });
     finalizeRef.current = job;
     void job.then(() => {
@@ -811,28 +866,31 @@ export function useVoiceChat(
 
   /** Starts one tap-to-talk recording. Pauses do not end it; the next tap does. */
   async function startRecording() {
+    const signal = setupRef.current?.signal;
     if (
+      !signal ||
       !activeRef.current ||
       !inputOpenRef.current ||
       phaseRef.current !== "listening" ||
       recordingRef.current
     )
       return;
-    // This click is also the gesture that unlocks future reply playback.
-    playback.stop();
-    playback.unlock();
-    ensurePlaybackContext();
     setNotice(null);
     setPhase("starting");
+    await openMicrophone(signal);
+  }
+
+  async function openMicrophone(signal: AbortSignal) {
     try {
-      await startCapture();
-      if (!activeRef.current || !inputOpenRef.current) {
-        stopCapture();
-        if (activeRef.current) {
-          activeRef.current = false;
-          teardownPlayback();
-          setPhase("off");
-        }
+      if (!holdRef.current) {
+        playback.stop();
+        playback.unlock();
+        ensurePlaybackContext();
+      }
+      await startCapture(signal);
+      if (signal.aborted) return;
+      if (holdRef.current && !desktopAwayRef.current) {
+        cancelHold();
         return;
       }
       speechDetectedRef.current = false;
@@ -840,6 +898,11 @@ export function useVoiceChat(
       setRecording(true);
       setPhase("listening");
     } catch (error) {
+      if (signal.aborted) return;
+      if (holdRef.current) {
+        discardInput(micErrorMessage(error));
+        return;
+      }
       stopCapture();
       if (mountedRef.current) {
         setNotice(micErrorMessage(error));
@@ -848,9 +911,9 @@ export function useVoiceChat(
     }
   }
 
-  /** The second tap ends input and submits the whole recording for a normal reply. */
-  function finishRecording() {
-    if (!recordingRef.current) return;
+  /** 两种录音共用关麦、静音判断和连续时间轴，只在桌宠模式提示短按。 */
+  function takeRecording() {
+    if (!recordingRef.current) return "麦克风还没准备好，请按住稍久一点。";
     setRecording(false);
     // 先关麦再取时间轴：此刻不会再有新帧进来，这一整段就是全部录音。
     const timeline = timelineRef.current;
@@ -861,20 +924,89 @@ export function useVoiceChat(
     // 连续时间轴里是从开麦到关麦的每一帧：中间静音、停顿、接缝全都保留，
     // 不需要（也不会）再用 VAD 切片拼接。
     const samples = timeline ? timeline.merge() : new Float32Array(0);
-    if (!activeRef.current || samples.length < minSubmitSamples) return;
+    if (samples.length < minSubmitSamples) return "录音太短，请按住说话，松开发送。";
     // 整段没人说话就不送识别；但短促的一声（VAD 还没攒够确认时长）只要过了
     // 阈值也照送，避免「嗯」「好」这类短句被整段丢弃。
-    if (!voiced && voicePeakDb(samples) <= voiceVadConfig.thresholdDb) return;
+    if (!voiced && voicePeakDb(samples) <= voiceVadConfig.thresholdDb)
+      return "没有听清，再说一次吧。";
     // 丢帧统计记在时间轴对象上，这里连同音频一起交给诊断，别只报「一卡一卡」。
     const timelineStats: VoiceTimelineStats = {
       gapCount: timeline?.gapCount ?? 0,
       lostSamples: timeline?.lostSamples ?? 0,
       overflowed: timeline?.overflowed ?? false,
     };
-    void transcribeUtterance(samples, timelineStats);
+    return { samples, timelineStats };
+  }
+
+  /** The second tap ends input and submits the whole recording for a normal reply. */
+  function finishRecording() {
+    if (holdRef.current || !activeRef.current || !recordingRef.current) return;
+    const take = takeRecording();
+    if (typeof take !== "string")
+      void transcribeUtterance(take.samples, take.timelineStats);
+  }
+
+  function discardInput(message: string | null) {
+    activeRef.current = false;
+    setInputOpen(false);
+    setRecording(false);
+    stopCapture();
+    teardownPlayback();
+    setPhase("off");
+    if (mountedRef.current) setNotice(message);
+  }
+
+  // 桌宠按住即开麦，和模型预热并行；不进入主窗连续语音输入模式。
+  function startHold() {
+    if (!desktopAwayRef.current || activeRef.current || phaseRef.current !== "off")
+      return false;
+    const signal = beginVoiceSession(true);
+    const ready = prepareVoice(signal, true).catch((error) => {
+      if (!signal.aborted) discardInput(micErrorMessage(error));
+      return false;
+    });
+    holdRef.current = { ready, released: false };
+    void openMicrophone(signal);
+    return true;
+  }
+
+  function cancelHold() {
+    if (!holdRef.current || holdRef.current.released) return false;
+    discardInput(null);
+    return true;
+  }
+
+  function endHold() {
+    const hold = holdRef.current;
+    if (!hold || hold.released) return false;
+    if (!desktopAwayRef.current) return cancelHold();
+    // 松手同步关麦，绝不等引擎就绪后再补录。只允许本次松手消费一次音频。
+    const take = takeRecording();
+    if (typeof take === "string") {
+      discardInput(take);
+      return true;
+    }
+    hold.released = true;
+    setPhase("transcribing");
+    void hold.ready.then((ready) => {
+      if (ready && holdRef.current === hold)
+        void transcribeUtterance(take.samples, take.timelineStats);
+    });
+    return true;
+  }
+
+  function prepareCall() {
+    if (
+      activeRef.current &&
+      (!inputOpenRef.current || recordingRef.current || phaseRef.current !== "listening")
+    )
+      return false;
+    stopVoiceMode();
+    return true;
   }
 
   function stopVoiceMode() {
+    if (cancelHold()) return;
     if (!activeRef.current && phaseRef.current === "off") return;
     setInputOpen(false);
     // Ending voice input only closes the microphone. A reply that is already
@@ -898,19 +1030,19 @@ export function useVoiceChat(
     setPhase("off");
   }
 
-  async function waitForReadyEngine() {
-    let status = await fetchVoiceStatus();
+  async function waitForReadyEngine(signal: AbortSignal) {
+    let status = await fetchVoiceStatus(signal);
     let retriedPrepare = false;
     if (
       [status.breeze, status.asr].some((service) =>
         ["stopped", "error"].includes(service.state),
       )
     ) {
-      status = await prepareVoiceEngine();
+      status = await prepareVoiceEngine(signal);
       retriedPrepare = true;
     }
     for (;;) {
-      if (!activeRef.current) return undefined;
+      if (signal.aborted) return undefined;
       const problem = [status.breeze, status.asr].find(
         (service) => service.state === "missing" || service.state === "error",
       );
@@ -929,12 +1061,12 @@ export function useVoiceChat(
       await new Promise<void>((resolve) => {
         window.setTimeout(resolve, 700);
       });
-      if (!activeRef.current) return undefined;
-      status = await fetchVoiceStatus();
+      if (signal.aborted) return undefined;
+      status = await fetchVoiceStatus(signal);
     }
   }
 
-  async function startCapture() {
+  async function startCapture(signal: AbortSignal) {
     // 采集约束默认不带任何 WebRTC 处理（降噪 / 回声消除都关）：
     // APM 的降噪会把判定为噪声的 10 ms 帧整帧置成数字零，录音里就出现一卡一卡
     // 的空洞，识别也被切碎；SenseVoice 对底噪鲁棒，裸音频更利于识别。
@@ -942,7 +1074,7 @@ export function useVoiceChat(
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: buildCaptureConstraints(micOptionsRef.current),
     });
-    if (!activeRef.current) {
+    if (signal.aborted) {
       for (const track of stream.getTracks()) track.stop();
       return;
     }
@@ -950,8 +1082,9 @@ export function useVoiceChat(
     const context = new AudioContext({ sampleRate: 16000 });
     captureContextRef.current = context;
     await context.audioWorklet.addModule("/voice-capture-worklet.js");
-    if (!activeRef.current) return;
+    if (signal.aborted) return;
     await context.resume().catch(() => undefined);
+    if (signal.aborted) return;
     const source = context.createMediaStreamSource(stream);
     captureSourceRef.current = source;
     const node = new AudioWorkletNode(context, "xder-voice-capture");
@@ -981,8 +1114,18 @@ export function useVoiceChat(
     );
   }
 
-  async function startVoice() {
-    if (activeRef.current || phaseRef.current !== "off") return;
+  function beginVoiceSession(singleTake: boolean) {
+    const setup = new AbortController();
+    setupRef.current = setup;
+    activeRef.current = true;
+    setNotice(null);
+    setInputOpen(!singleTake);
+    setPhase("starting");
+    return setup.signal;
+  }
+
+  async function prepareVoice(signal: AbortSignal, singleTake: boolean) {
+    if (singleTake) playback.stop();
     playback.unlock();
     ensurePlaybackContext();
     const settings = readVoiceSettings();
@@ -990,28 +1133,22 @@ export function useVoiceChat(
     seedRef.current = settings.seed;
     silenceRef.current = settings.silenceMs;
     speedRef.current = settings.speed;
-    setNotice(null);
-    setInputOpen(true);
-    activeRef.current = true;
-    setPhase("starting");
+    const engine = await waitForReadyEngine(signal);
+    if (!engine || signal.aborted) return false;
+    // 按住录音时让流式连接与识别并行；连接未就绪仍可回退整段合成。
+    const connected = connectVoiceStream(signal);
+    if (!singleTake) await connected;
+    return !signal.aborted;
+  }
+
+  async function startVoice() {
+    if (activeRef.current || phaseRef.current !== "off") return;
+    const signal = beginVoiceSession(false);
     try {
-      const engine = await waitForReadyEngine();
-      if (!engine || !activeRef.current) return;
-      // Streaming speech is an enhancement. If its socket is unavailable,
-      // replies transparently fall back to whole-turn HTTP synthesis; do not
-      // alarm the user with a connection notice for a working fallback.
-      await connectVoiceStream();
-      if (!activeRef.current) return;
-      // Prepare models only; the mic opens for the first tap of each take.
-      setPhase("listening");
+      if ((await prepareVoice(signal, false)) && !signal.aborted)
+        setPhase("listening");
     } catch (error) {
-      if (!activeRef.current) return;
-      activeRef.current = false;
-      stopCapture();
-      teardownPlayback();
-      setInputOpen(false);
-      setPhase("off");
-      setNotice(micErrorMessage(error));
+      if (!signal.aborted) discardInput(micErrorMessage(error));
     }
   }
 
@@ -1062,6 +1199,9 @@ export function useVoiceChat(
         generationId: turn.generationId,
         content,
         messageType: turn.voiceReply ? "voice_message" : "text",
+        ...(desktopAwayRef.current || holdRef.current?.released
+          ? { voiceReply: true }
+          : {}),
         audioBase64,
         speakerId: turn.speakerId,
         speakerName: turn.speakerName,
@@ -1100,7 +1240,9 @@ export function useVoiceChat(
           if (event.type !== "delta" || !turn.voiceReply) return;
           if (turn.stopRequested || replyRef.current?.key !== reply.key) return;
           reply.rawSpeech += event.text;
-          if (reply.replyMode !== "text") pumpStreamSpeech(reply);
+          if (reply.replyMode === "text")
+            publishSpeech(reply, reply.rawSpeech.trim());
+          else pumpStreamSpeech(reply);
         },
       });
       reply.replies = replies;
@@ -1125,9 +1267,7 @@ export function useVoiceChat(
       } else if (status === "complete" && replyRef.current?.key === reply.key) {
         if (reply.replyMode !== "text") {
           const speech = toSpeakable(
-            reply.rawSpeech.trim()
-              ? reply.rawSpeech
-              : replies.map((message) => message.content).join("\n"),
+            reply.rawSpeech.trim() || assistantText(replies),
           );
           if (reply.streamed && streamTurnActiveRef.current) {
             if (!speech) {
@@ -1140,6 +1280,7 @@ export function useVoiceChat(
                 ? speech.slice(reply.sentSpeech.length)
                 : "";
               reply.sentSpeech = speech;
+              if (phaseRef.current === "speaking") publishSpeech(reply, speech);
               void speechStream
                 .endTurn(remainder)
                 .then(() => settleStreamTurn(reply));
@@ -1221,7 +1362,7 @@ export function useVoiceChat(
       let targetSession = sessionRef.current;
       if (!targetSession) {
         const created = await bridgeRef.current.createSession();
-        if (!created) return;
+        if (!created) throw new Error("无法创建会话，请稍后再试。");
         targetSession = created.id;
         sessionRef.current = targetSession;
         if (!activeRef.current || submitToken !== submitSeqRef.current) return;
@@ -1330,12 +1471,29 @@ export function useVoiceChat(
     vad.push(frame);
   }
 
+  // 先让无音频的短回复随交付提交一次快照，再清空；淡出由桌面气泡负责。
+  useEffect(() => {
+    if (speech && phase !== "speaking" && phase !== "thinking") setSpeech(null);
+  }, [speech, phase]);
+
+  // 只取消仍按住的桌宠录音；松手后识别、合成与播放仍由原来的生命周期收尾。
+  useEffect(() => {
+    if (!desktopAway) cancelHold();
+  }, [desktopAway]);
+
   useEffect(() => {
     if (sessionRef.current === sessionId) return;
+    setSpeech(null);
     const switching = activeRef.current;
     autoPlaybackTokenRef.current += 1;
     playback.stop();
     sessionRef.current = sessionId;
+    // 识别完成前切换了聊天，不能把上一会话的录音发给新会话。
+    if (holdRef.current && phaseRef.current === "transcribing") {
+      transcribeAbortRef.current?.abort();
+      discardInput(null);
+      return;
+    }
     if (switching) stopVoiceMode();
   }, [sessionId]);
 
@@ -1366,6 +1524,11 @@ export function useVoiceChat(
     inputOpen,
     recording,
     notice,
+    speech,
+    startHold,
+    endHold,
+    cancelHold,
+    prepareCall,
     startVoice,
     stopVoice: stopVoiceMode,
     startRecording,

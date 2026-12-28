@@ -6,10 +6,11 @@ import {
   type SessionDetail,
 } from "@xder/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { chatApi, streamGeneration } from "./chatApi";
 import { sessionHref } from "./companionRoutes";
+import { activeCharacter } from "./plugins/scope";
 import { nextReplyGapMs, waitForReplyGap } from "./replyPacing";
 
 export const sessionsKey = ["sessions"] as const;
@@ -51,6 +52,7 @@ export interface SpokenReplyDelivery {
  * 落库全部归插件。
  */
 export interface SpokenReplyStream {
+  readonly remainingMs?: number;
   /**
    * 传入到目前为止的**完整正文**，不是增量。插件自己 diff 出还没念过的部分——
    * 聊天层手里的正文会随服务端的权威结果被替换或回退，只有累积全文能对齐。
@@ -70,9 +72,11 @@ export type ChatPhase =
 
 interface Operation {
   controller: AbortController;
+  characterId: string;
   sessionId: string | null;
   phase: Exclude<ChatPhase, "idle">;
   generationId?: string;
+  pendingUser?: Message;
   pair?: [user: Message, assistant: Message];
   hiddenReplyIds?: Set<string>;
   replyMode?: "text" | "voice";
@@ -99,6 +103,13 @@ interface Notice {
   sessionId: string | null;
   text: string;
 }
+
+interface ChatDraft {
+  text: string;
+  images: string[];
+}
+
+const emptyDraft: ChatDraft = { text: "", images: [] };
 
 function hasUnfinishedMessage(
   detail: SessionDetail | undefined,
@@ -142,10 +153,11 @@ export function createGenerationId() {
 export function useChat(
   sessionId: string | null,
   spokenReply?: SpokenReplyDelivery,
-  options?: { proactiveActive?: boolean },
+  options?: { proactiveActive?: boolean; desktopAway?: boolean },
 ) {
   const queryClient = useQueryClient();
   const proactiveActive = options?.proactiveActive === true;
+  const desktopAway = options?.desktopAway === true;
   const navigate = useNavigate();
   const operation = useRef<Operation | null>(null);
   const pluginGenerationIds = useRef(new Set<string>());
@@ -158,7 +170,32 @@ export function useChat(
   const currentSession = useRef(sessionId);
   const [activity, setActivity] = useState<Operation | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [drafts, setDrafts] = useState(() => new Map<string | null, string>());
+  // 只记本次实际交付的消息，不能从历史列表末尾推断「正在说话」。
+  const [desktopReply, setDesktopReply] = useState<{
+    sessionId: string;
+    id: string;
+    text: string;
+    durationMs: number;
+  } | null>(null);
+  useEffect(() => {
+    if (!desktopReply) return;
+    if (!desktopAway || desktopReply.sessionId !== sessionId) {
+      setDesktopReply(null);
+      return;
+    }
+    // 整段合成的播放在交付后才开始；即使没有音频，也要让小窗收到最终文字。
+    const timer = window.setTimeout(
+      () => setDesktopReply(null),
+      Math.max(600, desktopReply.durationMs),
+    );
+    return () => window.clearTimeout(timer);
+  }, [desktopAway, desktopReply, sessionId]);
+  // 草稿只留在内存里。尚未建会话的 /new 也按当前角色隔离。
+  const characterId = activeCharacter();
+  const scopeFor = (id: string | null) => `${characterId}:${id ?? "new"}`;
+  const imageScope = scopeFor(sessionId);
+  const [drafts, setDrafts] = useState(() => new Map<string, ChatDraft>());
+  const currentDraft = drafts.get(imageScope) ?? emptyDraft;
   const unfinished = (data: SessionDetail | undefined) =>
     hasUnfinishedMessage(data, pluginGenerationIds.current);
 
@@ -193,10 +230,11 @@ export function useChat(
   });
 
   useLayoutEffect(() => {
-    if (currentSession.current === sessionId) return;
-    currentSession.current = sessionId;
     const previous = operation.current;
-    if (previous && previous.sessionId !== sessionId) {
+    const changedCharacter = previous && previous.characterId !== characterId;
+    if (currentSession.current === sessionId && !changedCharacter) return;
+    currentSession.current = sessionId;
+    if (previous && (changedCharacter || previous.sessionId !== sessionId)) {
       operation.current = null;
       previous.controller.abort();
       // 换会话：上一轮还在播的语音必须先静音，别把旧会话的声音带到新会话。
@@ -204,7 +242,7 @@ export function useChat(
       setActivity(null);
     }
     setNotice(null);
-  }, [sessionId]);
+  }, [characterId, sessionId]);
 
   useLayoutEffect(
     () => () => {
@@ -217,10 +255,13 @@ export function useChat(
     [],
   );
 
-  function setDraft(key: string | null, value: string) {
+  function updateDraft(key: string, update: (value: ChatDraft) => ChatDraft) {
     setDrafts((existing) => {
+      const current = existing.get(key) ?? emptyDraft;
+      const value = update(current);
+      if (value === current) return existing;
       const next = new Map(existing);
-      if (value) next.set(key, value);
+      if (value.text || value.images.length) next.set(key, value);
       else next.delete(key);
       return next;
     });
@@ -228,7 +269,9 @@ export function useChat(
 
   function isCurrent(task: Operation) {
     return (
-      operation.current === task && task.sessionId === currentSession.current
+      operation.current === task &&
+      task.sessionId === currentSession.current &&
+      task.characterId === activeCharacter()
     );
   }
 
@@ -238,12 +281,14 @@ export function useChat(
 
   function begin(phase: Operation["phase"]) {
     const task: Operation = {
+      characterId,
       sessionId: currentSession.current,
       phase,
       controller: new AbortController(),
     };
     operation.current = task;
     setNotice(null);
+    setDesktopReply(null);
     publish(task);
     return task;
   }
@@ -343,9 +388,17 @@ export function useChat(
     });
   }
 
-  async function send(draft: string) {
+  // 同步判定是否受理：小窗收到确认才清空自己的输入，不等待整轮回复。
+  function submit(draft: string, images: string[], fromDesktop: boolean) {
     const content = draft.trim();
-    if (!content || operation.current || unfinished(detail.data)) return;
+    if (
+      (!content && !images.length) ||
+      operation.current ||
+      unfinished(detail.data) ||
+      sessionId !== currentSession.current ||
+      characterId !== activeCharacter()
+    )
+      return;
     if (content.length > messageLimit) {
       setNotice({
         sessionId: currentSession.current,
@@ -353,6 +406,11 @@ export function useChat(
       });
       return;
     }
+    return sendAccepted(draft, images, fromDesktop);
+  }
+
+  async function sendAccepted(draft: string, images: string[], fromDesktop: boolean) {
+    const content = draft.trim();
     // Keep this synchronous with the tap/Enter that submitted the form. Some
     // mobile browsers only permit a later asynchronous reply to autoplay when
     // the same media element was already started by that user gesture.
@@ -360,16 +418,43 @@ export function useChat(
     const task = begin(
       currentSession.current === null ? "creating" : "submitting",
     );
+    // start 之前保留原草稿；之后若回复失败，只在输入框仍为空时恢复，
+    // 不覆盖用户在等待回复时为下一轮准备的文字或图片。
+    function restoreImageDraft(id: string) {
+      if (!images.length) return;
+      updateDraft(scopeFor(id), (current) =>
+        current === emptyDraft ? { text: draft, images } : current,
+      );
+    }
     try {
       const generationId = createGenerationId();
       if (!generationId)
         throw new Error("当前浏览器无法生成消息标识，请刷新页面后重试。");
       task.generationId = generationId;
+      if (images.length) {
+        // 上传前立即展示，临时消息不进查询缓存，start 到达后换成服务端的 id。
+        task.pendingUser = {
+          id: `pending-${generationId}`,
+          role: "user",
+          content,
+          images,
+          status: "complete",
+          createdAt: new Date().toISOString(),
+        };
+        publish(task);
+      }
       if (task.sessionId === null) {
         const session = await chatApi.createSession(task.controller.signal);
         if (!isCurrent(task)) return;
-        setDraft(session.id, draft);
-        setDraft(null, "");
+        setDrafts((existing) => {
+          const next = new Map(existing);
+          next.set(
+            scopeFor(session.id),
+            existing.get(imageScope) ?? (fromDesktop ? emptyDraft : { text: draft, images }),
+          );
+          next.delete(imageScope);
+          return next;
+        });
         task.phase = "submitting";
         adoptSession(task, session);
       }
@@ -380,20 +465,23 @@ export function useChat(
         sessionId: id,
         generationId,
         content,
+        ...(images.length ? { images } : {}),
         messageType: "text",
+        ...(desktopAway && spokenReply ? { voiceReply: true } : {}),
         signal,
         onEvent(event) {
           if (!isCurrent(task)) return;
           if (event.type === "start") {
+            delete task.pendingUser;
             task.pair = [event.user, event.assistant];
             task.phase = "streaming";
-            // New text typed while submitting belongs to the next message.
-            setDrafts((existing) => {
-              if (existing.get(id) !== draft) return existing;
-              const next = new Map(existing);
-              next.delete(id);
-              return next;
-            });
+            // 上传期间新输入的内容属于下一轮，只清除本次提交的部分。
+            if (!fromDesktop) {
+              updateDraft(scopeFor(id), (current) => ({
+                text: current.text === draft ? "" : current.text,
+                images: current.images === images ? [] : current.images,
+              }));
+            }
             void queryClient.invalidateQueries({ queryKey: sessionsKey });
             publish(task);
           } else if (event.type === "replyMode") {
@@ -455,6 +543,15 @@ export function useChat(
       const final = replies.at(-1);
       if (!first || !final) throw new Error("回复流缺少最终状态。");
       const later = replies.slice(1);
+      const caption = (durationMs = 0) => {
+        if (!desktopAway || final.status !== "complete") return;
+        setDesktopReply({
+          sessionId: id,
+          id: first.id,
+          text: replies.map((reply) => reply.content).join("\n"),
+          durationMs,
+        });
+      };
       if (
         task.replyMode === "voice" &&
         final.status === "complete" &&
@@ -493,6 +590,7 @@ export function useChat(
           commitMessages(id, [task.pair[0], voiced]);
           publish(task);
           setNotice(null);
+          caption(stream?.remainingMs ?? voiced.audio?.durationMs);
           // 流式路径的音频已经播过了，不能再 autoPlay 一遍；整段合成的老路径保持原样。
           if (!stream && voiced.audio) {
             void spokenReply.autoPlay(voiced).then((played) => {
@@ -509,6 +607,7 @@ export function useChat(
           if (!isCurrent(task)) return;
           task.hiddenReplyIds = new Set();
           commitMessages(id, [task.pair[0], ...replies]);
+          caption();
           publish(task);
           setNotice({
             sessionId: id,
@@ -518,6 +617,7 @@ export function useChat(
       } else {
         // 不是「语音 + 完整结束」的路径（纯文字、停止、失败）：这一轮不该留下还开着的语音流。
         cancelSpokenStream(task);
+        caption();
         if (later.length > 0)
           task.hiddenReplyIds = new Set(later.map((reply) => reply.id));
         commitMessages(id, [task.pair[0], first]);
@@ -535,6 +635,7 @@ export function useChat(
           }
         }
         if (final.status === "failed") {
+          restoreImageDraft(id);
           setNotice({
             sessionId: id,
             text: "回复未能完成。你可以继续发送消息。",
@@ -551,6 +652,7 @@ export function useChat(
       if (task.pair && id !== null) {
         const [user, assistant] = task.pair;
         commitMessages(id, [user, { ...assistant, status: "failed" }]);
+        restoreImageDraft(id);
       }
       setNotice({
         sessionId: id,
@@ -604,13 +706,23 @@ export function useChat(
     }
   }
 
-  const active = activity?.sessionId === sessionId ? activity : null;
+  const active =
+    activity?.sessionId === sessionId && activity.characterId === characterId
+      ? activity
+      : null;
   // 正在流式朗读的那一条助手消息必须放出来：音频已经边生成边响了，屏幕上不能空着，
   // 要交给 voice 插件的 renderMessage 画成「正在朗读」的无时长语音条。它同时被两条
   // 藏匿规则挡着（hiddenReplyIds 在 replyMode 那一刻就设好了），所以这里单独开口子。
   // 文字仍然不会露出来：renderMessage 认领了这条 id 就轮不到默认的气泡渲染。
   // 音频落库、句柄清掉之后就回到普通路径，换成带时长的真语音条。
   const speakingId = active?.spokenStream ? active.pair?.[1]?.id : undefined;
+  const speaking = active?.pair?.[1];
+  const desktopSpeech =
+    desktopAway && speaking?.content && (speakingId || active?.phase === "delivering")
+      ? { id: speaking.id, text: speaking.content }
+      : desktopAway && desktopReply && desktopReply.sessionId === sessionId
+        ? { id: desktopReply.id, text: desktopReply.text, durationMs: desktopReply.durationMs }
+        : null;
   // 两条藏匿规则对「服务端行」和「本地流式行」一视同仁：语音插件还没交付完的
   // 回复不能露文字，语音模式下也不能把文字先闪出来。
   const hiddenReply = (id: string) =>
@@ -638,6 +750,26 @@ export function useChat(
         (active?.replyMode !== "voice" && content.length > 0)
       );
     }) ?? [];
+  // 会话轮询可能比携带大图的 start 帧更早看到已落库的消息对。
+  const pendingUser = active?.pendingUser;
+  const lastPersistedUser = detail.data?.messages.findLast(
+    ({ role }) => role === "user",
+  );
+  const pendingUserPersisted =
+    pendingUser !== undefined &&
+    lastPersistedUser?.content === pendingUser.content &&
+    Date.parse(lastPersistedUser.createdAt) >= Date.parse(pendingUser.createdAt) &&
+    lastPersistedUser.images?.length === pendingUser.images?.length &&
+    lastPersistedUser.images?.every(
+      (image, index) => image === pendingUser.images?.[index],
+    ) === true;
+  if (
+    pendingUser &&
+    !pendingUserPersisted &&
+    !detail.data?.messages.some(({ id }) => id === active.generationId)
+  ) {
+    visiblePending.push(pendingUser);
+  }
   const messages = mergeMessages(settled, visiblePending);
   const phase: ChatPhase = active?.phase ?? "idle";
   const waitingForReply =
@@ -654,8 +786,16 @@ export function useChat(
     waitingForReply,
     awaitingSnapshot: active === null && unfinished(detail.data),
     notice: notice?.sessionId === sessionId ? notice.text : null,
-    draft: drafts.get(sessionId) ?? "",
-    setDraft: (value: string) => setDraft(sessionId, value),
+    draft: currentDraft.text,
+    setDraft: (text: string) =>
+      updateDraft(imageScope, (current) => ({ ...current, text })),
+    imageScope,
+    images:
+      active?.pendingUser?.images === currentDraft.images
+        ? emptyDraft.images
+        : currentDraft.images,
+    setImages: (images: string[]) =>
+      updateDraft(imageScope, (current) => ({ ...current, images })),
     clearNotice: () => setNotice(null),
     createSession,
     appendMessages: commitMessages,
@@ -669,7 +809,9 @@ export function useChat(
       queryClient.invalidateQueries({ queryKey: sessionKey(id) }),
     refreshSessions: () =>
       queryClient.invalidateQueries({ queryKey: sessionsKey }),
-    send,
+    send: async (draft: string, images: string[] = []) => submit(draft, images, false),
+    sendDesktop: (text: string) => desktopAway && submit(text, [], true) !== undefined,
+    desktopSpeech,
     stop,
     leave,
   };

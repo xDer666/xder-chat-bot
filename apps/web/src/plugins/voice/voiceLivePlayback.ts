@@ -146,6 +146,12 @@ export class LiveSpeechPlayer {
     return this.audible;
   }
 
+  /** 仍待播放的时长，已播放的部分不再计入字幕计时。 */
+  get remainingMs() {
+    const queued = this.context ? Math.max(0, this.nextTime - this.context.currentTime) : 0;
+    return Math.ceil((queued + this.pendingSeconds) * 1000);
+  }
+
   /** 本轮欠载次数：>0 说明这一轮被合成速度拖住过。 */
   get underruns() {
     return this.underrunCount;

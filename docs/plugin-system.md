@@ -51,11 +51,13 @@ plugin-packages/weather-bundle/
   "name": "天气与出行",
   "version": "1.0.0",
   "description": "天气 MCP 与角色出行建议技能。",
-  "config": [{ "key": "apiKey", "label": "天气 API Key", "type": "string", "secret": true, "group": "连接" }],
+  "config": [{ "key": "apiKey", "label": "天气 API Key", "type": "string", "secret": true, "default": "", "group": "连接" }],
   "mcpServers": [{
     "id": "weather",
     "command": "C:/tools/weather-mcp.exe",
-    "args": ["--key", "${config.apiKey}"]
+    "env": { "WEATHER_API_KEY": "${config.apiKey}" },
+    "hiddenTools": ["render_prompt"],
+    "toolRules": [{ "tool": "render_prompt", "hidden": true }]
   }],
   "skills": [{ "name": "trip-advice", "description": "按角色口吻给出出行建议", "path": "skills/trip-advice/SKILL.md" }],
   "systemPrompt": {
@@ -72,15 +74,15 @@ plugin-packages/weather-bundle/
 ```
 
 - `id` 为 2–32 位小写字母/数字/`_`/`-`；`voice`、`mcp-bridge` 为保留 id。也可将包目录放在源码示例或自行分发；应用从 `<dataDir>/plugin-packages/` 读取只读清单。
-- `kind` 可省略，根据贡献自动成为 `mcp`、`skills` 或 `bundle`。宿主只读清单和文件，不执行包内任意原生代码。
+- `kind` 可省略：有 MCP 且有技能时为 `bundle`，只有 MCP 时为 `mcp`，其它有效贡献（技能、动态提示词或 UI）为 `skills`。宿主只读清单和文件，不执行包内任意原生代码。
 - `ui` 可省略，声明插件自带的静态界面：`{ "entry": "ui/index.html", "title": "…", "description": "…", "slots": ["chat.stage"] }`。`entry` 必须是包内相对路径、且是 `.html`；宿主校验存在性与越界。`entry` 同时决定详情页有没有「界面」页签：声明式包的 `entry` 是必填（校验器直接拦），官方内置原生插件由后端序列化，`live2d` 只填 `slots`、`entry` 为空串，所以它没有那个页签。
   界面由 `GET /api/v1/characters/:cid/plugins/:pid/ui/<相对路径>` 提供（空路径返回 `entry`），只放行 `.html/.css/.js/.mjs/.json/.svg/.png/.webp/.jpg/.woff2/.ico`，并带 `nosniff` 与 CSP。
   详情页以 `<iframe sandbox="allow-scripts">`（无 `allow-same-origin`）加载，插件界面拿不到宿主 Cookie、localStorage 和 DOM；参数通过 `postMessage` 传入：`xder:init`（slot、locale、theme、characterId、pluginId、pluginName）、`xder:theme`、`xder:dispose`，插件页面回 `xder:ready`。
   `slots` 里的命名槽位（当前 `chat.stage` / `chat.background`，见 [plugin-authoring.md](plugin-authoring.md) 第 7 节）由 `apps/web/src/plugins/slots/packageContributions.tsx` 转成槽位声明，把**同一个 `ui.entry` 页面**再铺进聊天页对应位置，`xder:init` 的 `slot` 会带真实槽位名。那块是装饰层：容器 `aria-hidden` + `inert` + `pointer-events: none`，读屏跳过、键盘进不去、点击穿透；未知槽位名跳过并告警。只有 `state === "active"` 的包会参与，停用即从槽位消失。
 - 配置字段支持 `boolean`、`string`、`number`、`select`；可设默认值、分组、说明、高级折叠、min/max、`secret`。保存时校验，配置只存在人物的绑定记录里。
-- MCP 当前支持 stdio：`initialize → notifications/initialized → tools/list（分页）→ tools/call`。命令/参数/env/cwd 可用 `${config.key}` 插值。子进程只继承最小系统环境加显式 env，不启动 shell。
+- MCP 当前支持 stdio：`initialize → notifications/initialized → tools/list（分页）→ tools/call`。命令/参数/env/cwd 可用 `${character.id}`、`${character.dir}`、`${package.dir}` 与 `${config.key}` 插值。子进程只继承最小系统环境加显式 env，不启动 shell。
 - 技能从当前人物已安装插件包内的相对路径读取，128 KiB 上限、SHA-256 记录；注册只给该人物运行时。模型看到技能目录和 `plugin__<id>__load_skill` 工具，按需读取正文；技能不能安装插件、改权限或读取其他人物。
-- MCP 工具统一命名 `mcp__<包/服务器命名空间>__<工具>`，过长用确定性哈希避免模型工具名 64 字符限制；技能工具为 `plugin__<id>__load_skill`。声明式包还可在 `systemPrompt.sections` 中声明动态 system 段：宿主按每轮 assembly 调用指定的原始 MCP 工具，传入 `characterId/sessionId/trigger/messageType/modelName`，对返回文本执行 trim、字符上限、失败隔离和可选缓存；放进 `mcpServers[].hiddenTools` 的工具只给宿主调用，不会暴露给模型。
+- MCP 工具统一命名 `mcp__<包/服务器命名空间>__<工具>`，过长用确定性哈希避免模型工具名 64 字符限制；技能工具为 `plugin__<id>__load_skill`。`hiddenTools` 与 `toolRules.hidden` 只阻止模型暴露，不阻止宿主的动态提示词/诊断调用；`requireConfig` 按人物配置逐键深等门控；`exposeAs` 只有 Core/Official 宿主包可用，第三方会保留限定名。声明式包还可在 `systemPrompt.sections` 中声明动态 system 段：宿主按每轮 assembly 调用指定的原始 MCP 工具，传入 `characterId/sessionId/trigger/messageType/modelName`，对返回文本执行 trim、字符上限、失败隔离和可选缓存。
 
 ### 三种实现形态与 `Native` / `Kind` / `Core` 语义
 
@@ -96,6 +98,12 @@ plugin-packages/weather-bundle/
 - `Official` 表示来源是官方；`Core` 表示宿主生命周期策略（随每个含新建的人物自动安装、不可卸载、不可停用）。三者互不等价。
 - `Kind` 是给用户和前端看的包形态。磁盘包的 `Kind` 仍只允许 `mcp` / `skills` / `bundle`；`builtin` 只由 `builtinPackages()` 设置。
 - `ui.entry` 为空表示“没有页面文件、只声明槽位”（`live2d`），前端不会为它创建 iframe；这与 `Native` 无关。
+
+### 声明式内嵌 MCP 与真正原生例外
+
+`iterative-persona` 是一个重要的官方例外：资源通过 Go `embed` 编译进宿主，启动时释放到 `<dataDir>/builtin-plugins/iterative-persona/`，然后按普通 `plugin.json` + stdio MCP 运行。它的 `Kind=mcp`、`Native=false`，但宿主强制 `Official=true`、`Core=true`，所以它证明“随程序发布”不等于 Native；第三方包不能获得 Core/Official。
+
+真正的 `Native=true` 只有宿主在 `builtinPackages()` 登记并在 `Manager.buildRuntime` 按 ID 分派的 Go 插件：当前是 `voice`、保留绑定 ID `terminal`（实际能力是只读宿主状态与时间）和 `proactive`。它们可注册受信任的 HTTP/媒体/后台任务/原生面板等扩展点，不能用声明式清单复制。`core-chat` 与 `live2d` 是 `Native=false` 的 `Kind=builtin` 宿主内置条目；第三方 `plugin.json` 只能产生 `mcp`、`skills` 或 `bundle`。
 
 ## 3. 官方 `voice` 2.1 插件
 

@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, screen } from "electron";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   isDevelopmentShell,
@@ -9,13 +10,13 @@ import {
 } from "./server";
 import { createTray, type TrayHandle, type TrayState } from "./tray";
 import { runHotReloadProbe, runWindowSelfTest } from "./selftest";
+import type { DesktopPresence, PresenceSnapshot } from "./preload";
 import {
-  COMPANION_MIN_SIZE,
   companionBounds,
-  defaultForegroundBounds,
   FOREGROUND_MIN_SIZE,
   MORPH_DELAY_MS,
   restoreForegroundBounds,
+  shouldEnterCompanion,
   type Rect,
   type WindowMode,
 } from "./windowState";
@@ -23,7 +24,9 @@ import {
 const APP_ROOT = join(__dirname, "..", "..", "..");
 const ASSET_DIR = join(__dirname, "..", "assets");
 /** 开发外壳默认连 Vite（复用 npm run dev 的热更新），生产连宿主自己拉起的 Go 后端。 */
-const DEV_ORIGIN = "https://127.0.0.1:4311";
+const DEV_ORIGIN = process.env.XDER_VITE_HTTPS === "0"
+  ? "http://127.0.0.1:4311"
+  : "https://127.0.0.1:4311";
 /** 桌面入口直接进聊天页：陪伴应用的主要形态不是 Home。 */
 const CHAT_PATH = "/companions/dafeiyu";
 const BACKEND_PORT = 4310;
@@ -37,24 +40,31 @@ const TRUSTED_CERT_ERRORS = new Set([
 /** 无边框窗口顶部的拖拽带高度；太高会挡住页面自己的按钮。 */
 const DRAG_BAND_HEIGHT = 10;
 const MODE_CHANNEL = "desktop:window-mode-changed";
+const PRESENCE_CHANNEL = "desktop:presence-changed";
 
 let mainWindow: BrowserWindow | null = null;
+let companionWindow: BrowserWindow | null = null;
+let dragOffset: { x: number; y: number } | null = null;
+let lastCompanionBounds: ReturnType<typeof companionBounds> | null = null;
+/** 主窗几何：落盘记忆，重启后回到上次的位置；陪伴窗只在进程内记忆。 */
+let foregroundBounds: Rect | null = null;
+let boundsSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let trayHandle: TrayHandle | null = null;
 let backend: ServerHandle | null = null;
-let mode: WindowMode = "foreground";
-let foregroundBounds: Rect | null = null;
-let foregroundMaximized = false;
+// owner 是唯一可以持有舞台的窗口；交接中只通知它释放，目标窗口仍看到旧位置。
+let owner: DesktopPresence = "home";
+let handoff: Required<PresenceSnapshot> | null = null;
+let releaseSequence = 0;
+let releaseTimer: ReturnType<typeof setTimeout> | null = null;
+let startupUrl: string | null = null;
+let companionReady = false;
 let morphTimer: ReturnType<typeof setTimeout> | null = null;
-let morphReason: "blur" | "minimize" = "blur";
 let autoCompanion = true;
 let companionPaused = false;
-/** 当前页面是否有立绘可展示，由 Web 侧上报；false 时不做失焦自动变形。 */
+/** 仅主窗实际提供舞台的聊天页可以触发出门。 */
 let companionCapable = false;
 /** 启动后这段时间内的失焦不算数，避开 show() 造成的 focus/blur 抖动。 */
 let morphGraceUntil = 0;
-/** 变形过程中 restore()/再激活会触发 focus，这段时间内不把它当成「回到聊天」。 */
-let suppressFocusRestore = false;
-let dragRegionKey: string | null = null;
 let quitting = false;
 
 function describe(error: unknown): string {
@@ -83,15 +93,78 @@ function trustLocalCertificate(url: string, error: string, issuerName: string): 
 // --- 模式切换 ------------------------------------------------------------
 
 function trayState(): TrayState {
-  return { mode, autoCompanion, paused: companionPaused };
+  return {
+    mode: (handoff?.presence ?? owner) === "away" ? "companion" : "foreground",
+    capable: companionCapable,
+    autoCompanion,
+    paused: companionPaused,
+  };
 }
 
-function publishMode(): void {
-  const win = mainWindow;
-  if (win && !win.isDestroyed()) {
-    win.webContents.send(MODE_CHANNEL, mode);
+function ownerWindow(): BrowserWindow | null {
+  return owner === "home" ? mainWindow : companionWindow;
+}
+
+function presenceFor(sender: Electron.WebContents): PresenceSnapshot {
+  // 刷新页面时也遵守交接顺序，不能通过读取初值提前取得舞台。
+  if (handoff && sender === ownerWindow()?.webContents) return handoff;
+  return { presence: owner };
+}
+
+function showCompanionIfReady(): void {
+  const win = companionWindow;
+  if (owner === "away" && !handoff && companionReady && win && !win.isDestroyed()) {
+    win.showInactive();
   }
+}
+
+function clearHandoff(): void {
+  if (releaseTimer) clearTimeout(releaseTimer);
+  releaseTimer = null;
+  handoff = null;
+}
+
+function hideCompanion(): void {
+  const win = companionWindow;
+  if (win && !win.isDestroyed() && win.isVisible()) win.hide();
+}
+
+function commitPresence(next: DesktopPresence): void {
+  clearHandoff();
+  owner = next;
+  const win = ownerWindow();
+  if (win && !win.isDestroyed()) {
+    win.webContents.send(PRESENCE_CHANNEL, { presence: owner } satisfies PresenceSnapshot);
+  }
+  // 交接确认后才收起陪伴窗：它在确认前仍持有舞台，隐藏会造成后台节流。
+  if (next === "home") hideCompanion();
+  showCompanionIfReady();
   trayHandle?.update(trayState());
+}
+
+function requestPresence(next: DesktopPresence): void {
+  if ((handoff?.presence ?? owner) === next) return;
+  const current = ownerWindow();
+  if (next === owner || !current || current.isDestroyed()) {
+    // 反向操作撤销未完成的交接；另一侧尚未获准挂载。
+    commitPresence(next);
+    return;
+  }
+  const releaseId = ++releaseSequence;
+  handoff = { presence: next, releaseId };
+  current.webContents.send(PRESENCE_CHANNEL, handoff);
+  // 超时绝不视为已释放。主窗无响应就取消出门；陪伴窗无响应则在销毁后回家。
+  releaseTimer = setTimeout(() => {
+    if (handoff?.releaseId !== releaseId) return;
+    if (owner === "away" && !current.isDestroyed()) {
+      current.destroy();
+      return;
+    }
+    // 出门方向超时：主窗没有交出舞台，先回家再收掉这个没人用的陪伴窗。
+    commitPresence("home");
+    const companion = companionWindow;
+    if (companion && companion !== current && !companion.isDestroyed()) companion.destroy();
+  }, 8000);
 }
 
 function cancelScheduledCompanion(): void {
@@ -101,91 +174,167 @@ function cancelScheduledCompanion(): void {
 }
 
 function scheduleCompanion(reason: "blur" | "minimize"): void {
-  if (!autoCompanion || companionPaused) return;
-  if (!companionCapable) return;
-  if (mode !== "foreground") return;
-  if (Date.now() < morphGraceUntil) return;
+  if (!companionCapable || handoff || Date.now() < morphGraceUntil) return;
   const win = mainWindow;
   if (!win || win.isDestroyed()) return;
-  // 最小化时 isVisible() 已经是 false，但这时正是要变形的场景，不能据此返回；
-  // 真正收进托盘（hide）时 isVisible() 为 false 且没有最小化，才跳过。
-  if (!win.isVisible() && !win.isMinimized()) return;
-  morphReason = reason;
+  // 收到托盘时不触发；最小化时 isVisible() 已经是 false，但正是要变形的场景。
+  const visible = win.isVisible() || win.isMinimized();
+  const mode: WindowMode = (handoff?.presence ?? owner) === "away" ? "companion" : "foreground";
+  if (!shouldEnterCompanion({ mode, autoCompanion, paused: companionPaused, visible })) return;
   cancelScheduledCompanion();
   morphTimer = setTimeout(() => {
     morphTimer = null;
-    const current = mainWindow;
-    if (!current || current.isDestroyed() || mode !== "foreground") return;
-    // 这里不再复查 isFocused()/isMinimized()：窗口重新获得焦点或从小化恢复时，
-    // focus/restore 事件已经取消了定时器。再查一次会让手动触发和部分平台
-    // 的焦点状态卡住变形。
-    enterCompanion("auto");
+    // focus / restore 会取消计时器；期间切换页面也会撤销出门能力。
+    enterCompanion(reason);
   }, MORPH_DELAY_MS);
 }
 
-function enterCompanion(source: "auto" | "tray" | "ipc"): void {
-  const win = mainWindow;
-  if (!win || win.isDestroyed()) return;
-  cancelScheduledCompanion();
-  if (mode === "companion") return;
+function fitCompanion(
+  bounds: ReturnType<typeof companionBounds>,
+  area: ReturnType<typeof companionBounds>,
+) {
+  return {
+    ...bounds,
+    x: Math.max(area.x, Math.min(bounds.x, area.x + area.width - bounds.width)),
+    y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - bounds.height)),
+  };
+}
 
-  if (!win.isMinimized()) {
-    foregroundBounds = win.getNormalBounds();
-    foregroundMaximized = win.isMaximized();
+/**
+ * 拔掉显示器或改分辨率后把两个窗口拉回各自的 workArea。
+ * 只夹取位置和尺寸，不改变模式、置顶和焦点。
+ */
+function refitWindowsToDisplays(): void {
+  const companion = companionWindow;
+  if (companion && !companion.isDestroyed()) {
+    const current = companion.getBounds();
+    const next = fitCompanion(current, screen.getDisplayMatching(current).workArea);
+    lastCompanionBounds = next;
+    if (next.x !== current.x || next.y !== current.y) {
+      companion.setPosition(next.x, next.y, false);
+    }
   }
-  const wasMinimized = win.isMinimized();
-  // restore 会把窗口重新激活并触发 focus；那段 focus 不能被当成「用户回到聊天」，
-  // 否则刚变成立绘就立刻弹回前台。
-  suppressFocusRestore = true;
-  if (wasMinimized) win.restore();
-  if (win.isMaximized()) win.unmaximize();
+  const main = mainWindow;
+  if (!main || main.isDestroyed()) return;
+  const bounds = main.getBounds();
+  const area = screen.getDisplayMatching(bounds).workArea;
+  const width = Math.min(bounds.width, area.width);
+  const height = Math.min(bounds.height, area.height);
+  const x = Math.max(area.x, Math.min(bounds.x, area.x + area.width - width));
+  const y = Math.max(area.y, Math.min(bounds.y, area.y + area.height - height));
+  if (x === bounds.x && y === bounds.y && width === bounds.width && height === bounds.height) return;
+  main.setBounds({ x, y, width, height });
+  // 夹取后的几何同步进记忆，下次启动不再回到屏幕外。
+  if (!main.isMaximized() && !main.isMinimized()) foregroundBounds = { x, y, width, height };
+}
 
-  mode = "companion";
-  clearForegroundDragRegion();
-  // 立绘形态比前台小，先放开前台的最小尺寸再改 bounds，否则窗口会被抬到下限。
-  win.setMinimumSize(COMPANION_MIN_SIZE.width, COMPANION_MIN_SIZE.height);
-  win.setResizable(false);
-  win.setMaximizable(false);
-  win.setFullScreenable(false);
-
-  const workArea = screen.getDisplayMatching(win.getBounds()).workArea;
-  win.setBounds(companionBounds(workArea));
+function createCompanionWindow(): BrowserWindow | null {
+  const url = startupUrl;
+  const main = mainWindow;
+  if (!url || !main || main.isDestroyed()) return null;
+  dragOffset = null;
+  const display = screen.getDisplayMatching(
+    lastCompanionBounds ?? (main.isMinimized() ? main.getNormalBounds() : main.getBounds()),
+  );
+  const initial = companionBounds(display.workArea);
+  const bounds = lastCompanionBounds
+    ? fitCompanion({ ...initial, x: lastCompanionBounds.x, y: lastCompanionBounds.y }, display.workArea)
+    : initial;
+  if (companionWindow && !companionWindow.isDestroyed()) {
+    companionWindow.setBounds(bounds);
+    return companionWindow;
+  }
+  const win = new BrowserWindow({
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    show: false,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    backgroundColor: "#00000000",
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    title: "XDerChatBot · 桌面陪伴",
+    icon: join(ASSET_DIR, "tray.png"),
+    webPreferences: {
+      preload: join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+    },
+  });
+  companionWindow = win;
+  companionReady = false;
+  win.on("closed", () => {
+    if (companionWindow !== win) return;
+    dragOffset = null;
+    companionWindow = null;
+    companionReady = false;
+    if (!quitting && (owner === "away" || handoff)) {
+      // 已关闭的窗口无法确认释放，也不能再访问其 webContents。
+      commitPresence("home");
+      enterForeground("companion-closed");
+    }
+  });
+  win.webContents.on("did-finish-load", () => {
+    companionReady = true;
+    win.webContents.send(MODE_CHANNEL, "companion" satisfies WindowMode);
+    showCompanionIfReady();
+  });
+  win.webContents.on("render-process-gone", () => {
+    if (!win.isDestroyed()) win.destroy();
+  });
+  win.webContents.on("did-fail-load", (_event, code, description, _url, isMainFrame) => {
+    if (!isMainFrame || code === -3) return; // ERR_ABORTED：导航被替换
+    console.error(`[desktop] 陪伴窗加载失败 ${code} ${description}`);
+    if (!win.isDestroyed()) win.destroy();
+  });
   win.setAlwaysOnTop(true, "screen-saver");
-  win.showInactive();
-  // 从最小化恢复时焦点已经落到窗口上，主动还回去，用户再点才会触发 focus 回前台。
-  if (wasMinimized) win.blur();
-  setTimeout(() => {
-    suppressFocusRestore = false;
-  }, 350);
-  console.log(`[desktop] → 立绘形态（${source}）`);
-  publishMode();
+  void win.loadURL(url).catch((error: unknown) => {
+    if (win.isDestroyed()) return;
+    console.error(`[desktop] 陪伴窗加载失败：${describe(error)}`);
+    win.destroy();
+  });
+  return win;
+}
+
+function enterCompanion(source: "blur" | "minimize" | "tray" | "ipc"): void {
+  cancelScheduledCompanion();
+  if (quitting || !companionCapable || (handoff?.presence ?? owner) === "away") return;
+  try {
+    if (!createCompanionWindow()) return;
+  } catch (error) {
+    console.error(`[desktop] 无法打开陪伴窗：${describe(error)}`);
+    if (owner === "home" && companionWindow && !companionWindow.isDestroyed()) {
+      companionWindow.destroy();
+    }
+    return;
+  }
+  requestPresence("away");
+  console.log(`[desktop] → 桌面陪伴（${source}）`);
 }
 
 function enterForeground(source: string): void {
   const win = mainWindow;
-  if (!win || win.isDestroyed()) return;
+  if (quitting || !win || win.isDestroyed()) return;
   cancelScheduledCompanion();
-  if (mode === "foreground") {
-    win.show();
-    win.focus();
-    return;
+  requestPresence("home");
+  const companion = companionWindow;
+  // 交接中先别隐藏：舞台还在陪伴窗上，隐藏会让它的释放确认被后台节流。
+  if (companion && !companion.isDestroyed() && (handoff?.presence ?? owner) === "home") {
+    companion.hide();
   }
-
-  mode = "foreground";
-  win.setAlwaysOnTop(false);
-  win.setMinimumSize(FOREGROUND_MIN_SIZE.width, FOREGROUND_MIN_SIZE.height);
-  win.setResizable(true);
-  win.setMaximizable(true);
-  win.setFullScreenable(true);
-
-  const workArea = screen.getDisplayMatching(win.getBounds()).workArea;
-  win.setBounds(restoreForegroundBounds(foregroundBounds, workArea));
+  console.log(`[desktop] → 回到聊天（${source}）`);
+  if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
-  if (foregroundMaximized) win.maximize();
-  installForegroundDragRegion();
-  console.log(`[desktop] → 前台（${source}）`);
-  publishMode();
 }
 
 // --- 无边框窗口的拖拽带 ------------------------------------------------
@@ -196,35 +345,74 @@ const DRAG_BAND_CSS = [
   "-webkit-app-region:drag;z-index:2147483647;background:transparent;}",
 ].join("");
 
-/** 无边框窗口没有系统标题栏，在前台注入一条窄拖拽带，立绘形态再撤掉。 */
-function installForegroundDragRegion(): void {
-  const win = mainWindow;
-  if (!win || win.isDestroyed() || dragRegionKey) return;
-  void win.webContents
-    .insertCSS(DRAG_BAND_CSS)
-    .then((key) => {
-      dragRegionKey = key;
-    })
-    .catch((error: unknown) => {
-      console.warn(`[desktop] 拖拽带注入失败：${describe(error)}`);
-    });
+/** 只有无边框主聊天窗需要拖拽带；出门不会改变主窗几何或样式。 */
+function installForegroundDragRegion(win: BrowserWindow): void {
+  void win.webContents.insertCSS(DRAG_BAND_CSS).catch((error: unknown) => {
+    console.warn(`[desktop] 拖拽带注入失败：${describe(error)}`);
+  });
 }
 
-function clearForegroundDragRegion(): void {
-  const win = mainWindow;
-  const key = dragRegionKey;
-  dragRegionKey = null;
-  if (!win || win.isDestroyed() || !key) return;
-  void win.webContents.removeInsertedCSS(key).catch(() => {
-    // 页面已经卸载时 removeInsertedCSS 会失败，忽略即可。
-  });
+function setCompanionCapable(capable: boolean): void {
+  if (companionCapable === capable) return;
+  companionCapable = capable;
+  if (!capable) cancelScheduledCompanion();
+  trayHandle?.update(trayState());
+}
+
+// --- 主窗几何记忆 --------------------------------------------------------
+
+/** 落在 userData 下，和陪伴窗的进程内位置分开，避免两种口径互相覆盖。 */
+function windowStatePath(): string {
+  return join(app.getPath("userData"), "window-state.json");
+}
+
+function readForegroundBounds(): Rect | null {
+  try {
+    const raw = JSON.parse(readFileSync(windowStatePath(), "utf8")) as Partial<Rect> | null;
+    if (
+      raw &&
+      typeof raw.x === "number" &&
+      typeof raw.y === "number" &&
+      typeof raw.width === "number" &&
+      typeof raw.height === "number"
+    ) {
+      return { x: raw.x, y: raw.y, width: raw.width, height: raw.height };
+    }
+  } catch {
+    // 首次启动、文件损坏或没有写权限时退回默认尺寸。
+  }
+  return null;
+}
+
+function saveForegroundBounds(): void {
+  const bounds = foregroundBounds;
+  if (!bounds) return;
+  try {
+    mkdirSync(app.getPath("userData"), { recursive: true });
+    writeFileSync(windowStatePath(), JSON.stringify(bounds));
+  } catch (error) {
+    console.warn(`[desktop] 主窗位置保存失败：${describe(error)}`);
+  }
+}
+
+/** 拖动时攒到停手再落盘，避免每帧写文件；最大化/最小化不覆盖记忆值。 */
+function rememberForegroundBounds(win: BrowserWindow): void {
+  if (win.isDestroyed() || win.isMaximized() || win.isMinimized() || win.isFullScreen()) return;
+  foregroundBounds = win.getBounds();
+  if (boundsSaveTimer) clearTimeout(boundsSaveTimer);
+  boundsSaveTimer = setTimeout(() => {
+    boundsSaveTimer = null;
+    saveForegroundBounds();
+  }, 400);
 }
 
 // --- 窗口 ----------------------------------------------------------------
 
 function createMainWindow(): BrowserWindow {
-  const workArea = screen.getPrimaryDisplay().workArea;
-  const bounds = defaultForegroundBounds(workArea);
+  // 记忆值可能来自另一块显示器：先按它找到对应屏幕，再夹进那块 workArea。
+  const saved = readForegroundBounds();
+  const display = saved ? screen.getDisplayMatching(saved) : screen.getPrimaryDisplay();
+  const bounds = restoreForegroundBounds(saved, display.workArea);
   foregroundBounds = bounds;
 
   const win = new BrowserWindow({
@@ -233,8 +421,7 @@ function createMainWindow(): BrowserWindow {
     width: bounds.width,
     height: bounds.height,
     show: false,
-    // 透明度只能在创建时决定（没有 setTransparent），单窗口要同时支持前台和立绘形态，
-    // 所以从创建起就是无边框透明窗口；前台靠页面自己的背景铺满。
+    // 主窗保留原有无边框外观，出门时不再缩放、置顶或隐藏主窗。
     transparent: true,
     frame: false,
     hasShadow: false,
@@ -264,11 +451,12 @@ function createMainWindow(): BrowserWindow {
     console.log("[desktop] 事件：窗口最小化");
     scheduleCompanion("minimize");
   });
+  win.on("moved", () => rememberForegroundBounds(win));
+  win.on("resized", () => rememberForegroundBounds(win));
   win.on("focus", () => {
     console.log("[desktop] 事件：窗口获得焦点");
     cancelScheduledCompanion();
-    if (suppressFocusRestore) return;
-    if (mode === "companion") enterForeground("focus");
+    // 在主窗继续聊天不等于召回桌面上的角色。
   });
   win.on("restore", () => {
     console.log("[desktop] 事件：窗口恢复");
@@ -278,10 +466,16 @@ function createMainWindow(): BrowserWindow {
     if (quitting) return;
     // 常驻应用：关窗口只是收进托盘，不丢会话和草稿。
     event.preventDefault();
+    cancelScheduledCompanion();
     win.hide();
   });
   win.on("closed", () => {
     mainWindow = null;
+    companionCapable = false;
+  });
+  win.webContents.on("did-finish-load", () => {
+    win.webContents.send(MODE_CHANNEL, "foreground" satisfies WindowMode);
+    installForegroundDragRegion(win);
   });
   win.webContents.on("did-fail-load", (_event, code, description, failedUrl) => {
     console.error(`[desktop] 页面加载失败 ${code} ${description} ${failedUrl}`);
@@ -293,15 +487,48 @@ function createMainWindow(): BrowserWindow {
 // --- 启动 ----------------------------------------------------------------
 
 function registerIpc(): void {
-  ipcMain.handle("desktop:get-window-mode", () => mode);
-  ipcMain.handle("desktop:open-main", () => {
-    enterForeground("ipc");
+  // 只接收拖动阶段，不接受渲染端指定窗口或坐标；跨屏时使用系统 DIP。
+  ipcMain.on("desktop:drag-companion", (event, phase: unknown) => {
+    const win = companionWindow;
+    if (!win || win.isDestroyed() || event.sender !== win.webContents) return;
+    if (phase === "end" || handoff || owner !== "away" || quitting) {
+      dragOffset = null;
+      return;
+    }
+    const cursor = screen.getCursorScreenPoint();
+    const bounds = win.getBounds();
+    if (phase === "start") {
+      dragOffset = { x: cursor.x - bounds.x, y: cursor.y - bounds.y };
+      return;
+    }
+    if (phase !== "move" || !dragOffset) return;
+    const next = fitCompanion(
+      { ...bounds, x: cursor.x - dragOffset.x, y: cursor.y - dragOffset.y },
+      screen.getDisplayNearestPoint(cursor).workArea,
+    );
+    if (bounds.x === next.x && bounds.y === next.y) return;
+    win.setPosition(next.x, next.y, false);
+    lastCompanionBounds = next;
   });
-  ipcMain.handle("desktop:enter-companion", () => {
-    enterCompanion("ipc");
+  ipcMain.handle("desktop:get-window-mode", (event) => {
+    return event.sender === companionWindow?.webContents ? "companion" : "foreground";
   });
-  ipcMain.on("desktop:set-companion-capable", (_event, capable: unknown) => {
-    companionCapable = capable === true;
+  ipcMain.handle("desktop:get-presence", (event) => presenceFor(event.sender));
+  ipcMain.on("desktop:stage-released", (event, releaseId: unknown) => {
+    if (!handoff || handoff.releaseId !== releaseId || quitting) return;
+    if (event.sender !== ownerWindow()?.webContents) return;
+    commitPresence(handoff.presence);
+  });
+  ipcMain.handle("desktop:open-main", (event) => {
+    if (event.sender === mainWindow?.webContents || event.sender === companionWindow?.webContents) {
+      enterForeground("ipc");
+    }
+  });
+  ipcMain.handle("desktop:enter-companion", (event) => {
+    if (event.sender === mainWindow?.webContents) enterCompanion("ipc");
+  });
+  ipcMain.on("desktop:set-companion-capable", (event, capable: unknown) => {
+    if (event.sender === mainWindow?.webContents) setCompanionCapable(capable === true);
   });
 }
 
@@ -335,12 +562,12 @@ async function start(): Promise<void> {
         autoCompanion = enabled;
         if (enabled) companionPaused = false;
         cancelScheduledCompanion();
-        publishMode();
+        trayHandle?.update(trayState());
       },
       setCompanionPaused: (paused) => {
         companionPaused = paused;
         if (paused) cancelScheduledCompanion();
-        publishMode();
+        trayHandle?.update(trayState());
       },
       quit: () => {
         quitting = true;
@@ -350,10 +577,14 @@ async function start(): Promise<void> {
     trayState(),
   );
   registerIpc();
+  // display 相关 API 只有 app ready 之后才可用。
+  screen.on("display-removed", refitWindowsToDisplays);
+  screen.on("display-metrics-changed", refitWindowsToDisplays);
   console.log("[desktop] 托盘已创建");
 
   const target = await resolveStartupTarget();
   backend = target.server;
+  startupUrl = target.url;
   console.log(`[desktop] 加载 ${target.url}`);
   try {
     await mainWindow.loadURL(target.url);
@@ -361,7 +592,6 @@ async function start(): Promise<void> {
     console.error(`[desktop] 页面加载失败：${describe(error)}`);
   }
   mainWindow.show();
-  installForegroundDragRegion();
   morphGraceUntil = Date.now() + 1500;
 
   if (process.env.XDER_DESKTOP_PROBE === "1" && mainWindow) {
@@ -381,7 +611,7 @@ async function start(): Promise<void> {
     void runWindowSelfTest(win, {
       enterForeground,
       scheduleCompanion,
-      getMode: () => mode,
+      getMode: () => trayState().mode,
       isCompanionCapable: () => companionCapable,
     })
       .catch((error: unknown) => {
@@ -407,14 +637,34 @@ function registerAppHandlers(): void {
     callback(false);
   });
 
+  // 联合开发的父进程先请求正常退出，等单实例锁释放后再启动新版。
+  if (isDevelopmentShell() && process.env.XDER_DESKTOP_WATCH === "1" && process.send) {
+    const quitDev = () => {
+      if (!quitting) app.quit();
+    };
+    process.on("message", (message: unknown) => {
+      if (message === "xder:dev-quit") quitDev();
+    });
+    process.once("disconnect", quitDev);
+  }
+
   app.on("before-quit", () => {
     quitting = true;
     cancelScheduledCompanion();
+    clearHandoff();
+    // 还没落盘的窗口位置在退出前补一次。
+    if (boundsSaveTimer) {
+      clearTimeout(boundsSaveTimer);
+      boundsSaveTimer = null;
+    }
+    saveForegroundBounds();
   });
 
   app.on("will-quit", () => {
     backend?.dispose();
     backend = null;
+    if (companionWindow && !companionWindow.isDestroyed()) companionWindow.destroy();
+    companionWindow = null;
     trayHandle?.destroy();
     trayHandle = null;
   });

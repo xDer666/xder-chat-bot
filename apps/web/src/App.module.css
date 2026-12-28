@@ -43,6 +43,7 @@
   grid-template-rows: auto minmax(0, 1fr) auto;
   min-width: 0;
   min-height: 0;
+  /* 场景加载前也用聊天区的深色底，不透出外壳的浅色。 */
   background: var(--chat-bg);
 }
 
@@ -108,7 +109,11 @@
 }
 
 .workspace[data-layout="immersive"] {
-  --scene-top: calc(3.25rem + env(safe-area-inset-top));
+  /* 顶栏胶囊四周留白；顶栏高度 = 内容高度 + 上下留白，胶囊不再贴住窗口顶边。 */
+  --scene-bar-gap: var(--chat-space-2);
+  --scene-top: calc(
+    var(--chat-target) + 2 * var(--scene-bar-gap) + env(safe-area-inset-top)
+  );
   /* 键盘弹出时可视高度可能小于布局高度，优先保住输入区与当前对白。 */
   --scene-gap: clamp(0px, var(--visual-height, 100dvh) - 20rem, var(--chat-space-2));
   --scene-bottom: clamp(0px, var(--visual-height, 100dvh) - 20rem, clamp(0.75rem, 2vw, 1.5rem));
@@ -117,7 +122,6 @@
 .workspace[data-layout="immersive"] .main {
   --chat-rail-width: min(var(--chat-content-width), 50rem);
   --chat-rail-gutter: clamp(var(--chat-space-3), 3vw, var(--chat-space-6));
-  background: transparent;
 }
 
 .workspace[data-layout="immersive"] .controls {
@@ -128,10 +132,16 @@
   z-index: 1;
 }
 
+.workspace[data-layout="immersive"] .topbar,
+.workspace[data-desktop-presence="away"] .topbar {
+  grid-template-columns: calc(2 * var(--chat-target)) minmax(0, 1fr) calc(2 * var(--chat-target));
+}
+
 .workspace[data-layout="immersive"] .topbar {
   min-height: var(--scene-top);
-  grid-template-columns: calc(2 * var(--chat-target)) minmax(0, 1fr) calc(2 * var(--chat-target));
-  padding-inline: max(var(--chat-rail-gutter), env(safe-area-inset-left), env(safe-area-inset-right));
+  /* 与对白、输入栏共用同一条阅读列：宽屏时按钮落在内容列边缘，胶囊不再满屏铺开。 */
+  padding-inline: calc(var(--chat-rail-left) + var(--chat-space-2))
+    calc(var(--chat-rail-right) + var(--chat-space-2));
   border-color: transparent;
   background: transparent;
 
@@ -140,13 +150,13 @@
 
 .workspace[data-layout="immersive"] .topbar::before {
   position: absolute;
-  inset-block-start: env(safe-area-inset-top);
-  inset-block-end: var(--chat-space-2);
-  inset-inline-start: max(var(--chat-rail-gutter), env(safe-area-inset-left));
-  inset-inline-end: max(var(--chat-rail-gutter), env(safe-area-inset-right));
-  border: 1px solid color-mix(in srgb, var(--chat-line) 58%, transparent);
+  inset-block-start: calc(env(safe-area-inset-top) + var(--scene-bar-gap));
+  inset-block-end: var(--scene-bar-gap);
+  inset-inline-start: var(--chat-rail-left);
+  inset-inline-end: var(--chat-rail-right);
+  /* 无描边：只靠软投影和底色把胶囊从画面上托起来。 */
   border-radius: var(--chat-radius-lg);
-  background-color: color-mix(in srgb, var(--chat-scene-glass) 48%, transparent);
+  background-color: color-mix(in srgb, var(--chat-scene-glass) 16%, transparent);
   background-image: var(--chat-scene-sheen);
   box-shadow: var(--chat-shadow-float), var(--chat-scene-shadow);
   pointer-events: none;
@@ -171,7 +181,7 @@
 
 @media (max-height: 30rem) {
   .workspace[data-layout="immersive"] {
-    --scene-top: calc(var(--chat-target) + env(safe-area-inset-top));
+    --scene-bar-gap: var(--chat-space-1);
   }
 }
 
@@ -190,9 +200,13 @@
   color: var(--chat-text);
 }
 
+.topNav,
 .topActions {
   display: flex;
   align-items: center;
+}
+
+.topActions {
   justify-self: end;
 }
 
@@ -297,6 +311,34 @@
   min-height: 0;
 }
 
+.awayStatus {
+  display: block;
+  font-size: var(--chat-font-xs);
+  color: var(--chat-secondary);
+}
+
+/* 与对白共用中间轨道；底部为对白留出其最大高度，不覆盖输入栏。 */
+.awayPlaceholder {
+  grid-area: 2 / 1;
+  min-height: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) clamp(6rem, 32%, 15rem);
+  place-items: center;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--chat-text);
+  text-align: center;
+}
+
+.awayCard {
+  padding: var(--chat-space-2) var(--chat-space-4);
+  border-radius: var(--chat-radius-md);
+  background: var(--mantine-color-white);
+  color: var(--mantine-color-dark-8);
+  font-size: var(--chat-font-base);
+}
+
 /* 桌面宿主的立绘形态：窗口本身透明，只留角色。
    三项 scene 变量在这里归零，压过 immersive 的值，让角色铺满小窗。 */
 .workspace[data-desktop-mode="companion"] {
@@ -310,7 +352,13 @@
   background: transparent;
 }
 
-/* 场景底图（chat.background）在立绘形态下不参与，否则会透出室内背景。 */
-.workspace[data-desktop-mode="companion"] .scenery {
-  display: none;
+/* 桌面模型贴底且几乎占满舞台。留出气泡位置，避免说话时挡脸或改变取景。 */
+.workspace[data-desktop-mode="companion"] .stage {
+  top: 3rem;
+}
+
+@media (max-height: 379px) {
+  .workspace[data-desktop-mode="companion"] .stage {
+    top: 2rem;
+  }
 }

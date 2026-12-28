@@ -103,12 +103,8 @@ func TestEmbeddedMigrationsAreConsecutive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadEmbeddedMigrations() error = %v", err)
 	}
-	// 009_characters_plugins.sql and 010_voice_call_character.sql were added after
-	// this test was written, and 011_model_settings_per_character.sql moved model
-	// access onto the character card; the filename assertions below list them, so
-	// the expected count follows the embedded migration set.
-	if len(migrations) != 11 {
-		t.Fatalf("embedded migration count = %d, want 11", len(migrations))
+	if len(migrations) != 12 {
+		t.Fatalf("embedded migration count = %d, want 12", len(migrations))
 	}
 	for index, item := range migrations {
 		if item.version != index+1 {
@@ -118,8 +114,11 @@ func TestEmbeddedMigrationsAreConsecutive(t *testing.T) {
 			t.Fatalf("migration %s is empty", item.file)
 		}
 	}
-	if migrations[0].file != "001_initial.sql" || migrations[6].file != "007_voice_call_records.sql" || migrations[7].file != "008_call_clip_speakers.sql" || migrations[8].file != "009_characters_plugins.sql" || migrations[9].file != "010_voice_call_character.sql" || migrations[10].file != "011_model_settings_per_character.sql" {
-		t.Fatalf("unexpected migration filenames: %q .. %q", migrations[0].file, migrations[10].file)
+	if migrations[0].file != "001_initial.sql" || migrations[6].file != "007_voice_call_records.sql" ||
+		migrations[7].file != "008_call_clip_speakers.sql" || migrations[8].file != "009_characters_plugins.sql" ||
+		migrations[9].file != "010_voice_call_character.sql" || migrations[10].file != "011_model_settings_per_character.sql" ||
+		migrations[11].file != "012_message_images.sql" {
+		t.Fatalf("unexpected migration filenames: %q .. %q", migrations[0].file, migrations[11].file)
 	}
 }
 
@@ -214,14 +213,14 @@ func TestOpenUpgradesExistingDatabaseWithVerifiedBackup(t *testing.T) {
 	}
 	defer st.Close()
 
-	if got := queryIntColumn(t, st.db, "SELECT version FROM schema_migrations ORDER BY version"); len(got) != 11 || got[10] != 11 {
+	if got := queryIntColumn(t, st.db, "SELECT version FROM schema_migrations ORDER BY version"); len(got) != 12 || got[11] != 12 {
 		t.Fatalf("upgraded versions = %v", got)
 	}
 	detail, err := st.GetSession(sessionID)
 	if err != nil || detail == nil || len(detail.Messages) != 1 {
 		t.Fatalf("GetSession() after upgrade = %+v, %v", detail, err)
 	}
-	if detail.Messages[0].Status != "failed" || detail.Messages[0].Content != "partial old" {
+	if detail.Messages[0].Status != "failed" || detail.Messages[0].Content != "partial old" || detail.Messages[0].Images != nil {
 		t.Fatalf("startup recovery message = %+v", detail.Messages[0])
 	}
 	settings, err := st.GetSessionSettings(sessionID)

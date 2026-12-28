@@ -7,10 +7,19 @@ import type {
   VoiceCallStatus,
   VoiceStatus,
 } from "@xder/contracts";
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type Ref,
+} from "react";
 import { useNavigate } from "react-router";
 import { chatApi, streamGeneration } from "../../chatApi";
 import { sessionHref } from "../../companionRoutes";
+import type { DesktopCall, DesktopSpeech } from "../../desktopCompanionChannel";
 import { Icon } from "../../Icon";
 import { createGenerationId } from "../../useChat";
 import {
@@ -191,9 +200,19 @@ const engineStateText: Record<string, string> = {
   error: "出错",
 };
 
+export type VoiceCallControl = (action: "mute" | "interrupt" | "hangUp") => boolean;
+
+export interface VoiceCallSnapshot {
+  call: DesktopCall;
+  notice: string | null;
+  speech: DesktopSpeech | null;
+}
+
 interface VoiceCallProps {
   sessionId: string | null;
   onClose: () => void;
+  controlRef?: Ref<VoiceCallControl>;
+  onCallState?: (snapshot: VoiceCallSnapshot) => void;
   /**
    * 只显示设置、不拨号。**现在没有任何入口再传它**：语音设置已经归「插件管理 →
    * 语音」的面板（本机偏好与克隆音色都在那里），聊天菜单那条注入也撤掉了。
@@ -208,6 +227,8 @@ interface VoiceCallProps {
 export function VoiceCall({
   sessionId,
   onClose,
+  controlRef,
+  onCallState,
   settingsOnly = false,
   micOptions = defaultVoiceMicOptions,
 }: VoiceCallProps) {
@@ -1635,6 +1656,40 @@ export function VoiceCall({
                   ? "已静音"
                   : "在听你说…";
   const canInterrupt = phase === "speaking" || phase === "thinking";
+
+  // 复用本窗的拨号、挂断及录音清理流程，不让桌面窗另开一通电话。
+  useImperativeHandle(controlRef, (): VoiceCallControl => (action) => {
+    if (action === "hangUp") {
+      if (phaseRef.current === "ringing") cancelOutgoingCall();
+      else if (activeRef.current) hangUp();
+      else onClose();
+      return true;
+    }
+    if (!activeRef.current) return false;
+    if (action === "mute") {
+      toggleMute();
+      return true;
+    }
+    if (phaseRef.current !== "speaking" && phaseRef.current !== "thinking")
+      return false;
+    interruptByTap();
+    return true;
+  });
+
+  // turns 只在对应音频开始播放后追加字幕；不能回查上一轮或把用户转写传出去。
+  const latest = turns.at(-1);
+  const spoken =
+    phase === "speaking" && latest?.role === "assistant" && latest.text
+      ? latest
+      : null;
+  useLayoutEffect(() => {
+    onCallState?.({
+      call: { status: statusText, muted, canMute: startedAt !== null },
+      notice: phase === "declined" ? declineReply : notice,
+      speech: spoken ? { id: spoken.key, text: spoken.text } : null,
+    });
+  }, [onCallState, statusText, muted, startedAt, phase, declineReply, notice, spoken]);
+
   const fixedVoiceId = engine?.defaults.voiceId ?? null;
   const engineProblem =
     engineError ??

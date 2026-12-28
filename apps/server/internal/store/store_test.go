@@ -1,8 +1,13 @@
 package store
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/png"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,7 +47,7 @@ func TestOpenInitializesEmptyDatabase(t *testing.T) {
 	if err := st.db.QueryRow("PRAGMA journal_mode").Scan(&journalMode); err != nil || !strings.EqualFold(journalMode, "wal") {
 		t.Fatalf("journal_mode = %q, %v", journalMode, err)
 	}
-	if got := queryIntColumn(t, st.db, "SELECT version FROM schema_migrations ORDER BY version"); len(got) != 11 || got[0] != 1 || got[10] != 11 {
+	if got := queryIntColumn(t, st.db, "SELECT version FROM schema_migrations ORDER BY version"); len(got) != 12 || got[0] != 1 || got[11] != 12 {
 		t.Fatalf("schema versions = %v", got)
 	}
 	if backups := backupSnapshots(t, dataDir); len(backups) != 0 {
@@ -442,6 +447,69 @@ func TestStartAndFinishGeneration(t *testing.T) {
 	last := detail.Messages[len(detail.Messages)-1]
 	if last.ID != nextID || last.Content != "partial next" || last.Status != domain.MessageStatusStopped {
 		t.Fatalf("stopped generation message = %+v", last)
+	}
+}
+
+func TestGenerationImagesSurviveRestart(t *testing.T) {
+	pngURL := func(gray byte) string {
+		frame := image.NewGray(image.Rect(0, 0, 1, 1))
+		frame.Pix[0] = gray
+		var data bytes.Buffer
+		if err := png.Encode(&data, frame); err != nil {
+			t.Fatal(err)
+		}
+		return "data:image/png;base64," + base64.StdEncoding.EncodeToString(data.Bytes())
+	}
+	want := []string{pngURL(0), pngURL(255)}
+	for _, tc := range []struct{ content, title string }{
+		{"", "[图片]"},
+		{"看这两张图", "看这两张图"},
+	} {
+		t.Run(tc.title, func(t *testing.T) {
+			dataDir := t.TempDir()
+			st, err := Open(dataDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			session, err := st.CreateSession()
+			if err != nil {
+				t.Fatal(err)
+			}
+			images := slices.Clone(want)
+			user, assistant, err := st.StartGeneration(session.ID, "gen-1", tc.content, nil, "", "", "", images...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			images[0] = ""
+			if !slices.Equal(user.Images, want) || assistant.Images != nil || user.Content != tc.content {
+				t.Fatal("expected an independent copy of images only on the user message")
+			}
+			if _, _, err := st.StartGeneration(session.ID, "gen-2", "", nil, "", "", "", want...); err == nil {
+				t.Fatal("concurrent image turn must roll back")
+			}
+			if err := st.Close(); err != nil {
+				t.Fatal(err)
+			}
+			reopened, err := Open(dataDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reopened.Close()
+			detail, err := reopened.GetSession(session.ID)
+			if err != nil || detail == nil || len(detail.Messages) != 2 || detail.Session.Title != tc.title {
+				t.Fatalf("unexpected session after restart: %v", err)
+			}
+			if detail.Messages[0].Content != tc.content || !slices.Equal(detail.Messages[0].Images, want) ||
+				detail.Messages[1].Images != nil || detail.Messages[1].Status != domain.MessageStatusFailed {
+				t.Fatal("image turn changed during recovery")
+			}
+			positioned, err := reopened.GetSessionWithPositions(session.ID)
+			if err != nil || positioned == nil || len(positioned.Messages) != 2 ||
+				!slices.Equal(positioned.Messages[0].Images, want) || positioned.Messages[1].Images != nil {
+				t.Fatalf("positioned history lost or misplaced images: %v", err)
+			}
+		})
 	}
 }
 

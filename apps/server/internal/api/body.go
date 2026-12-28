@@ -68,7 +68,7 @@ func requestBodyLimitOverride(method, path string) int64 {
 		return 0
 	}
 	segments := strings.Split(strings.TrimPrefix(rest, "/"), "/")
-	if len(segments) == 4 && segments[0] == "sessions" && segments[2] == "generations" {
+	if len(segments) == 3 && segments[0] == "sessions" && segments[1] != "" && segments[2] == "generations" {
 		return generationBodyLimit
 	}
 	return 0
@@ -121,6 +121,9 @@ func preprocessRequestBody(request *http.Request) (*parsedBody, error) {
 	case "application/json":
 		kind = bodyJSON
 		parserLimit = defaultJSONBodyLimit
+		if override := requestBodyLimitOverride(request.Method, request.URL.Path); override > 0 {
+			parserLimit = override
+		}
 	case "text/plain":
 		kind = bodyText
 		parserLimit = defaultJSONBodyLimit
@@ -130,11 +133,7 @@ func preprocessRequestBody(request *http.Request) (*parsedBody, error) {
 	default:
 		return nil, unsupportedMediaType()
 	}
-	limit := parserLimit
-	if override := requestBodyLimitOverride(request.Method, request.URL.Path); override > 0 {
-		limit = override
-	}
-	raw, err := readBoundedBody(request, limit)
+	raw, err := readBoundedBody(request, parserLimit)
 	if err != nil {
 		return nil, err
 	}

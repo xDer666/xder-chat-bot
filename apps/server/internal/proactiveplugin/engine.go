@@ -29,6 +29,26 @@ type conversationFacts struct {
 	Active            bool
 }
 
+// sanitizeConversationDetail keeps the proactive model view content-only.
+// Image-only user turns become the normal [图片] placeholder so they still
+// count as real activity without exposing attachment data URLs.
+func sanitizeConversationDetail(detail *domain.SessionDetail) *domain.SessionDetail {
+	if detail == nil {
+		return nil
+	}
+	sanitized := *detail
+	sanitized.Messages = make([]domain.Message, len(detail.Messages))
+	for index, message := range detail.Messages {
+		imageOnly := message.Role == "user" && strings.TrimSpace(message.Content) == "" && len(message.Images) > 0
+		message.Images = nil
+		if imageOnly {
+			message.Content = "[图片]"
+		}
+		sanitized.Messages[index] = message
+	}
+	return &sanitized
+}
+
 func (p *Plugin) selectConversation(cfg Config) (*domain.SessionDetail, error) {
 	if cfg.TargetSessionID != "" {
 		detail, err := p.options.Store.GetSession(cfg.TargetSessionID)
@@ -38,7 +58,7 @@ func (p *Plugin) selectConversation(cfg Config) (*domain.SessionDetail, error) {
 		if detail == nil || detail.Session.CharacterID != p.options.CharacterID {
 			return nil, errors.New("target session is unavailable for this character")
 		}
-		return detail, nil
+		return sanitizeConversationDetail(detail), nil
 	}
 	sessions, err := p.options.Store.ListSessionsForCharacter(p.options.CharacterID)
 	if err != nil {
@@ -50,7 +70,7 @@ func (p *Plugin) selectConversation(cfg Config) (*domain.SessionDetail, error) {
 			return nil, err
 		}
 		if detail != nil && len(detail.Messages) > 0 {
-			return detail, nil
+			return sanitizeConversationDetail(detail), nil
 		}
 	}
 	return nil, nil

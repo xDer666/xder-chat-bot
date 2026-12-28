@@ -29,6 +29,9 @@ voice-messages/
 logs/
 data/
 
+# 打包产物（npm run package 输出，612MB 级，不入库）
+release/
+
 # 本地演示素材（仅本机使用，不入库）
 dafeiyu-clone-preview.wav
 Screenrecorder-2026-12-24-11-51-50-367.mp4

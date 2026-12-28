@@ -111,6 +111,8 @@
 
 「自带界面」不是第三种包类型，它是声明式包的一个可选字段；一个包可以同时提供 MCP 工具 + 技能 + 界面，也可以只提供其中一样。
 
+**真正的原生例外只由宿主维护。** `voice`、保留兼容 ID `terminal`（只读宿主状态/时间）和 `proactive` 是 `Native=true` 的 Go 运行时；`core-chat`、`live2d` 是 `Native=false`、`Kind=builtin` 的宿主内置条目。`iterative-persona` 虽然随程序发布并从 Go `embed` 释放，仍是 `Native=false` 的声明式 `Kind=mcp` 包。第三方不能通过 `plugin.json` 获得 `Native`、`Official` 或 `Core`，也不能注册原生 HTTP/后台任务/React 组件。
+
 声明式包的一切贡献都只对**安装了它的那个人物**生效。包目录本身是全局只读的，运行时实例按「人物 × 插件」分开。
 
 ### 2.3 官方核心插件与第三方插件
@@ -230,6 +232,7 @@
 | `mcpServers` | object[] | 否 | `[]` | stdio MCP 服务，见 4.3 |
 | `skills` | object[] | 否 | `[]` | 技能，见 4.4 |
 | `systemPrompt` | object | 否 | 无 | 动态系统提示词段，见 4.4.1 |
+| `diagnostics` | object | 否 | 无 | 由宿主调用 MCP 工具返回 JSON 诊断，见 4.4.2 |
 | `ui` | object | 否 | 无 | 自带界面，见 4.5 |
 
 **保留 id**：`voice`、`terminal`、`proactive`、`iterative-persona`、`mcp-bridge`。其中前四个是与内置包撞名的核心插件，`mcp-bridge` 是宿主内部桥；写了会被拒（或撞名导致整个目录加载失败）。
@@ -245,9 +248,9 @@
 | `mcpServers` + `skills` | `bundle` |
 | 只有 `mcpServers` | `mcp` |
 | 只有 `skills` | `skills` |
-| **只有 `ui`** | **`skills`**（这就是当前实现的怪癖） |
+| 没有 `mcpServers`，但有 `skills`、`systemPrompt` 或 `ui` | `skills` |
 
-写了 `kind` 但和贡献对不上时，宿主**不会**拒绝——`kind` 只影响插件中心的分类展示（列表里 `kind · v版本` 那行）。校验器对此给警告而不是错误，就是为了不偏离宿主真实行为。只有 `ui` 的包建议干脆不写 `kind`。
+写了 `kind` 但和贡献对不上时，宿主**不会**拒绝——`kind` 只影响插件中心的分类展示（列表里 `kind · v版本` 那行）。校验器对此给警告而不是错误，就是为了不偏离宿主真实行为。只有技能、动态提示词或 UI 的包建议省略 `kind` 让宿主推断为 `skills`。
 
 ### 4.2 `config`：类型化配置
 
@@ -297,14 +300,28 @@
 | `env` | object | 否 | `{}` | 字符串到字符串。只有这里声明的变量会额外传进去 |
 | `cwd` | string | 否 | 宿主进程工作目录 | 必须是绝对路径；不写等于继承宿主的工作目录 |
 | `hiddenTools` | string[] | 否 | `[]` | 工具原名列表；列出的工具仍可由宿主动态提示词调用，但不会注册给模型 |
+| `toolRules` | object[] | 否 | `[]` | 按工具原名控制隐藏、配置门槛与（仅官方）别名 |
 
-**宿主不解析包内相对路径。** `command` / `args` / `cwd` 原样交给操作系统，子进程的工作目录不会自动变成包目录。想让 `args` 里的 `mcp/server.mjs` 生效，就得把 `cwd` 写成包目录的绝对路径（`with-mcp` 模板就是这么做的，用 `__PACKAGE_DIR__` 占位提醒你替换）。
+**宿主不解析包内相对路径。** `command` / `args` / `cwd` 原样交给操作系统，子进程的工作目录不会自动变成包目录。想让 `args` 里的 `mcp/server.mjs` 生效，就得把 `cwd` 写成包目录的绝对路径（`with-mcp` 模板就是这么做的，用 `__PACKAGE_DIR__` 占位提醒你替换）。这不是 OS 沙箱；相对 `cwd` 实际按宿主进程工作目录解析。
 
-`${config.<key>}` 只会替换**已声明**的配置键；引用不存在的键时，那串字面量会原样传给子进程（校验器把这种引用判为错误）。
+模板变量会在 `command`、`args`、`env`、`cwd` 中展开：`${character.id}`（当前人物 UUID）、`${character.dir}`（当前人物数据目录）、`${package.dir}`（包目录绝对路径）和 `${config.<key>}`（已声明配置键）。变量只做字符串替换，不执行 shell。引用不存在的配置键或未知命名空间会被校验器报错；宿主本身对未知 `${...}` 只会原样传递。
+
+#### `hiddenTools` 与 `toolRules`
+
+`hiddenTools` 是一组 MCP `tools/list` 返回的**原始工具名**。隐藏工具仍可被 `systemPrompt.sections` 或宿主诊断调用，但不会注册给模型。`toolRules` 是更细的逐工具规则：
+
+| 字段 | 类型 | 作用 |
+| --- | --- | --- |
+| `tool` | string | 与 `tools/list` 中的原始工具名精确匹配；每个 server 内不得重复 |
+| `hidden` | bool | `true` 时不注册给模型 |
+| `requireConfig` | object | 仅当人物配置与对象逐键深等时才暴露；不匹配就跳过注册 |
+| `exposeAs` | string | 仅 `Core`/`Official` 宿主包可把工具改成精确名称；第三方包会忽略该别名并继续使用限定名 |
+
+第三方作者应把 `exposeAs` 视为不可用能力；第三方模型工具名始终是 `mcp__<package-id>__<server-id>__<sanitized-tool>`。规则不检查工具是否真的存在，必须让 `tools/list` 返回对应名称。
 
 ### 4.4.1 `systemPrompt`：动态系统提示词段
 
-声明式包可以让自己的 MCP 工具在每次提示词组装时生成一段文本，等价于 DSH 的动态 `ctx.systemPrompt.section()`。工具必须在对应 `mcpServers[].hiddenTools` 中声明，这样它只给宿主调用，不会暴露给模型：
+声明式包可以让自己的 MCP 工具在每次提示词组装时生成一段文本，等价于 DSH 的动态 `ctx.systemPrompt.section()`。建议把对应工具列入 `mcpServers[].hiddenTools`（或设置 `toolRules.hidden`），这样它只给宿主调用，不会暴露给模型；宿主不会自动替你隐藏：
 
 ```json
 {
@@ -336,7 +353,17 @@
 | `maxChars` | number | Unicode 字符上限，默认 12000；超出会截断并记 `plugin.prompt_tool_truncated` |
 | `cacheSeconds` | number | 按“人物 + section”缓存的秒数；包内任一 MCP 工具成功调用会使缓存失效 |
 
-宿主每次调用传入 JSON 参数 `characterId`、`sessionId`、`trigger`、`messageType`、`modelName`。工具返回的文本会先 `TrimSpace`；空文本表示本轮不注入该 section。section 失败不影响模型生成。
+宿主每次调用传入 JSON 参数 `characterId`、`sessionId`、`trigger`、`messageType`、`modelName`。工具返回的文本会先 `TrimSpace`；空文本表示本轮不注入该 section。section 失败不影响模型生成。`timeoutMs` 默认 1500、`maxChars` 默认 12000，允许范围分别为 0–120000 与 0–1000000；`cacheSeconds` 默认 0，缓存键是人物 + section，任意 MCP 工具成功调用都会失效。
+
+### 4.4.2 `diagnostics`：可选 JSON 诊断
+
+`diagnostics` 让插件中心在插件启用时调用一个 MCP 原始工具，把返回的 JSON 对象合并到宿主基础诊断中：
+
+```json
+{ "diagnostics": { "tool": "status", "timeoutMs": 1500, "cacheSeconds": 3 } }
+```
+
+工具必须返回一个 JSON 对象文本；非对象、超时或调用失败都会被忽略，插件仍保持可用。`timeoutMs` 范围 0–120000（默认 1500），`cacheSeconds` 范围 0–86400（默认 0）。建议把诊断工具放入 `hiddenTools` 或给 `toolRules` 设置 `hidden:true`；否则它也会暴露给模型。宿主基础字段包含 `characterId`、`package`、`kind`、`skills`、`mcpServers`、`tools` 与 `skillHashes`。
 
 ### 4.4 `skills`：技能
 
@@ -536,7 +563,7 @@ lines.on("line", (line) => {
 | --- | --- |
 | 路由与顶栏 | 页面结构、导航、菜单骨架 |
 | 聊天容器与输入框骨架 | 消息流滚动、输入框、发送按钮等**交互骨架** |
-| 主题变量 | 浅色 / 深色两套配色，由外壳统一下发；槽位拿到的是已解析的 `light` / `dark` |
+| 分区配色 | 聊天主区固定深色，插件设置等其他区域固定浅色；不跟随系统，也不提供主题切换 |
 | 命名槽位 | 外壳里预留的区域，由槽位注册表装配；插件没启用就没有内容，外壳也不塌 |
 
 「立绘」由官方 `live2d` 插件提供，宿主不写死模型组件。电脑和手机同时挂载 `chat.background`（场景）与 `chat.stage`（角色）：同一插件按 `mode` 分工，只有舞台层创建 Live2D 画布。宿主在舞台上叠放底部对白、完整对话与输入栏，切换窗口尺寸或展开记录不切换槽位。`live2d` 是 Core 插件（随程序常驻、不可停用），只声明 `ui.slots`、没有 `ui.entry`，因此插件详情页没有「界面」页签（见 4.5）。
@@ -586,7 +613,7 @@ lines.on("line", (line) => {
 | 失败降级 | 每条内容各自套错误边界 + `Suspense`：某一份加载或渲染失败只让**那一份**消失（`failed` 决定它的占位内容），同槽位其余内容和整个外壳照常可用；控制台留一条带插件 id 与槽位名的记录 |
 | 环境 | 宿主只给 `characterId` / `theme` / `layout`，外加 `slot` 与 `mode`；**不传聊天内容、草稿、会话 id** |
 | 生命周期 | 注册表按「当前人物已启用的插件 id」重建（`PluginSlotsProvider` 的 `enabled`），插件一停用，它的内容立刻从槽位消失 |
-| 主题 | `theme` 永远是已解析的 `light` / `dark`，不会是 `auto`；跟随系统与手动切换都由外壳解析完再下发 |
+| 主题 | `theme` 只取 `light` 或 `dark`，不会是 `auto`；当前 `chat.stage` 和 `chat.background` 都收到 `dark` |
 
 最小可抄版本：声明一次注入，在里面注册组件。
 
@@ -730,7 +757,7 @@ script-src 'self' 'unsafe-inline'; frame-ancestors 'self'
   pluginName: "示例界面包"
 }
 
-// 应用主题变化时（跟随系统或用户手动切换）
+// 宿主传给当前 iframe 的主题值发生变化时（保留兼容，当前各分区配色固定）
 { type: "xder:theme", theme: "light" | "dark" }
 
 // 切走页签、切换插件、卸载、组件卸载时（之后这个文档会被替换，不会复活）
@@ -748,7 +775,7 @@ script-src 'self' 'unsafe-inline'; frame-ancestors 'self'
 - 宿主用 `targetOrigin: "*"` 发送，但接收侧只认 `event.source === 该 iframe.contentWindow`。你在 `message` 监听里也要做方向校验：`if (event.source && window.parent && event.source !== window.parent) return;`。
 - 宿主只在 `onload` 之后发 `xder:init`；**先注册监听再发 `xder:ready`**，否则可能漏掉 init（模板里就是这个顺序）。
 - `xder:dispose` 是终态：移除监听、清定时器、停媒体，然后把界面改成「已关闭」。宿主会替换文档，下次进入重新握手。
-- `theme` 只给 `light` / `dark` 两个字符串；**宿主不传颜色变量**，浅色/深色配色由你自己维护（模板用 `:root[data-theme="dark"]` 覆盖一组 CSS 变量）。
+- `theme` 是字符串：插件详情页（`plugin.detail.view`）收到 `light`，聊天槽位（`chat.stage` / `chat.background`）收到 `dark`。**宿主不传颜色变量**，界面按收到的值自行配色（模板用 `:root[data-theme="dark"]` 覆盖一组 CSS 变量）。
 - `locale` 目前固定 `zh-CN`，用来设置 `<html lang>` 即可。
 
 ### 8.4 界面能做什么、不能做什么
@@ -757,7 +784,7 @@ script-src 'self' 'unsafe-inline'; frame-ancestors 'self'
 | --- | --- |
 | 渲染说明、状态、帮助文档、外链文字 | 调用宿主 API、读写配置、触发安装/启用 |
 | 自己算、自己存（内存里） | 用 `localStorage` / Cookie / IndexedDB 持久化 |
-| 跟随宿主主题切换 | 读父页面 DOM、路由或 React 状态 |
+| 按宿主传入的 `theme` 为当前区域配色 | 读父页面 DOM、路由或 React 状态 |
 | 用 `postMessage` 上报「我准备好了」 | 通过消息让宿主替你做事（没有这种消息） |
 | 用 `xder:init` 的 `slot` 判断自己被放在了哪（详情页 / `chat.stage` / `chat.background`） | — |
 | 放纯展示内容（立绘、水印、说明） | 在宿主命名槽位里要求交互：那里整块 `aria-hidden` + `inert` + `pointer-events: none`，读屏跳过、键盘进不去、点击穿透到聊天页 |
@@ -1046,7 +1073,7 @@ node scripts/validate-plugin.mjs <包目录>
 
 - 只读：不联网、不改文件、不执行包内任何代码。
 - 输出分「通过 / 警告 / 错误」三档；**有错误时退出码 1**，只有警告时退出码 0。
-- 静态检查覆盖清单字段、id 格式与保留列表、`kind`、配置类型与默认值、MCP 声明与 `${config.*}` 插值、技能文件、UI 入口与资产，以及目录卫生。
+- 静态检查覆盖清单字段（含 `diagnostics`）、id 格式与保留列表、`kind`、配置类型与默认值、MCP 声明、`hiddenTools`/`toolRules`、`${character.*}`/`${package.dir}`/`${config.*}` 插值、技能文件、UI 入口与资产，以及目录卫生。
 - 校验一次只读一个包，**不能发现与其他包的 id 冲突，也不会启动 MCP 或加载界面**。退出码 0 仍须查看警告：例如模板的 `cwd` 占位符不会自动替换，必须改成最终部署的包目录绝对路径。
 
 ### 15.2 手动验收（照这个顺序走）
@@ -1057,13 +1084,14 @@ node scripts/validate-plugin.mjs <包目录>
 | 2 | 安装（当前人物） | 成功；状态 `active`（不是 `error`） |
 | 3 | 看该条目的 `diagnostics` | `skills` / `mcpServers` / `tools` 与预期一致；`skillHashes` 有值 |
 | 4 | 看「日志」页 | 有 `plugin.mcp_ready` / `plugin.skills_ready` |
-| 5 | 聊天里让模型调用工具 | 工具名是 `mcp__<包>__<server>__<工具>`，返回内容正确 |
+| 5 | 聊天里让模型调用工具 | 工具名是 `mcp__<包>__<server>__<工具>`，返回内容正确；hidden/toolRules 门控符合预期 |
 | 6 | 发一句需要技能的话 | 模型先 `plugin__<包>__load_skill` 再回答 |
-| 7 | 有 `ui` 时打开「界面」页签 | 遮罩消失、握手字段填满、切深色跟随 |
-| 8 | 停用 → 再启用 | 工具消失后重新出现；子进程重启；界面仍可打开 |
-| 9 | 换一个人物看 | 该人物是「未安装」状态，看不到你的工具与技能 |
-| 10 | 卸载 | 工具与技能消失，包目录与日志还在 |
-| 11 | 装一个在 `ui.slots` 里声明了 `chat.stage` 的包 | 聊天页左栏出现那块界面（铺满父容器、点不到也聚焦不了），详情页「界面」页签加载的是同一份页面；停用该包后这块界面消失，聊天与输入照常 |
+| 7 | 声明 `systemPrompt` / `diagnostics` 时 | 隐藏工具可被宿主调用；动态 section 文本出现或失败时生成仍继续；diagnostics 返回对象能在插件中心看到 |
+| 8 | 有 `ui` 时打开「界面」页签 | 遮罩消失、握手字段填满、切深色跟随 |
+| 9 | 停用 → 再启用 | 工具消失后重新出现；子进程重启；界面仍可打开 |
+| 10 | 换一个人物看 | 该人物是「未安装」状态，看不到你的工具与技能 |
+| 11 | 卸载 | 工具与技能消失，包目录与日志还在 |
+| 12 | 装一个在 `ui.slots` 里声明了 `chat.stage` 的包 | 聊天页左栏出现那块界面（铺满父容器、点不到也聚焦不了），详情页「界面」页签加载的是同一份页面；停用该包后这块界面消失，聊天与输入照常 |
 
 ### 15.3 发布前清单
 

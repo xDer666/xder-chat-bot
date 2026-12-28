@@ -35,10 +35,10 @@
 [data-layout="immersive"] :is(.composer, .voiceArea) {
   gap: var(--chat-space-1);
   padding: var(--chat-space-1);
+  /* 保留透明边框占位，让 aria-invalid 的红框仍能生效；默认不画描边。 */
   border: 1px solid transparent;
-  border-color: color-mix(in srgb, var(--chat-line) 52%, transparent);
   border-radius: calc(var(--chat-target) / 2 + var(--chat-space-1) + 1px);
-  background-color: color-mix(in srgb, var(--chat-scene-glass) 58%, transparent);
+  background-color: color-mix(in srgb, var(--chat-scene-glass) 20%, transparent);
   background-image: var(--chat-scene-sheen);
   box-shadow: var(--chat-scene-shadow), var(--chat-shadow-float);
   -webkit-backdrop-filter: blur(20px) var(--chat-scene-filter);
@@ -47,7 +47,7 @@
 }
 
 [data-layout="immersive"] .composer:has(.input:focus) {
-  background-color: color-mix(in srgb, var(--chat-scene-glass) 58%, transparent);
+  background-color: color-mix(in srgb, var(--chat-scene-glass) 30%, transparent);
   box-shadow:
     var(--chat-scene-shadow),
     0 0 0 3px color-mix(in srgb, var(--chat-scene-focus) 15%, transparent),
@@ -72,7 +72,7 @@
   padding-inline: var(--chat-space-1);
 }
 
-[data-layout="immersive"] :is(.voiceToggle, .plusButton):not([data-open]) {
+[data-layout="immersive"] :is(.toolButton, .plusButton):not([data-open]) {
   border-color: transparent;
 }
 
@@ -95,8 +95,64 @@
   gap: var(--chat-space-2);
 }
 
+.composer {
+  grid-auto-flow: column;
+  grid-auto-columns: var(--chat-target);
+}
+
 .composer[data-voice-toggle] {
   grid-template-columns: var(--chat-target) minmax(0, 1fr) var(--chat-target);
+}
+
+.footer[data-dragging] .composer {
+  outline: 2px dashed var(--chat-accent);
+  outline-offset: 2px;
+}
+
+.thumbnails {
+  display: flex;
+  gap: var(--chat-space-2);
+  margin-bottom: var(--chat-space-2);
+  padding: var(--chat-space-1);
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+
+.thumbnail {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 clamp(3.5rem, 18vw, 4.5rem);
+  aspect-ratio: 1;
+  background: var(--chat-surface);
+  border: 1px solid var(--chat-line);
+  border-radius: var(--chat-radius-md);
+  color: var(--chat-error);
+}
+
+.thumbnail img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+
+.thumbnail .removeImage {
+  position: absolute;
+  inset-block-start: calc(-1 * var(--chat-space-1));
+  inset-inline-end: calc(-1 * var(--chat-space-1));
+  border-radius: 50%;
+  color: var(--chat-text);
+}
+
+.removeImage svg {
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--chat-surface);
+  box-shadow: var(--chat-shadow-float);
 }
 
 .voiceSlot:only-child {
@@ -179,8 +235,8 @@
   font-weight: 600;
 }
 
-/* 录音、加号、发送和停止始终与单行输入框等高，状态切换不挤动输入区。 */
-.voiceToggle,
+/* 录音、图片、加号、发送和停止始终与单行输入框等高。 */
+.toolButton,
 .plusButton,
 .send,
 .stop {
@@ -211,14 +267,14 @@
   color: var(--chat-accent-ink);
 }
 
-.voiceToggle:not(:disabled):hover,
+.toolButton:not(:disabled):hover,
 .plusButton:not(:disabled):hover,
 .stop:not(:disabled):hover {
   background: var(--chat-hover-bg);
   color: var(--chat-text);
 }
 
-.voiceToggle:disabled,
+.toolButton:disabled,
 .plusButton:disabled,
 .send:disabled,
 .stop:disabled {

@@ -86,7 +86,7 @@ export function CharacterPortrait({
         const next = new Live2DStage({
           runtime,
           model: model.model,
-          framing: "portrait",
+          framing: host.closest('[data-desktop-mode="companion"]') ? "desktop" : "portrait",
           expressions: model.expressions,
           idleGroup: model.idleGroup,
           // 装饰层：运行时故障记 warning，不往控制台刷 error。

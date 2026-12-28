@@ -1,5 +1,10 @@
 import type { Message, VoiceCallRecord } from "@xder/contracts";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type {
+  DesktopCall,
+  DesktopCommand,
+  DesktopSpeech,
+} from "../../desktopCompanionChannel";
 import type { useChat } from "../../useChat";
 import type { ChatPresentation, PluginChrome } from "../types";
 import {
@@ -8,7 +13,7 @@ import {
   VoiceLiveRow,
   VoiceMessageRow,
 } from "./ChatVoiceRows";
-import { useVoiceChat } from "./useVoiceChat";
+import { useVoiceChat, type VoicePhase } from "./useVoiceChat";
 import {
   primeLiveSpeechAudio,
   releaseLiveSpeechAudio,
@@ -18,7 +23,11 @@ import { useVoicePlayback } from "./voicePlayback";
 import { synthesizeVoiceReply } from "./voiceReply";
 import { createSpokenReplyStream } from "./voiceStreamReply";
 import { VoiceBar } from "./VoiceBar";
-import { VoiceCall } from "./VoiceCall";
+import {
+  VoiceCall,
+  type VoiceCallControl,
+  type VoiceCallSnapshot,
+} from "./VoiceCall";
 import { defaultVoiceMicOptions, type VoiceMicOptions } from "./voiceCapture";
 
 export const VOICE_PLUGIN_ID = "voice";
@@ -129,6 +138,15 @@ export function useVoicePresentation({
   }, [enabled, calls, playback, openCall, liveReplyId]);
 }
 
+export interface DesktopVoiceController {
+  voicePhase: VoicePhase;
+  recording: boolean;
+  call: DesktopCall | null;
+  notice: string | null;
+  speech: DesktopSpeech | null;
+  handle: (command: DesktopCommand) => boolean;
+}
+
 /**
  * The single extension hook consumed by CompanionChat. Disabled plugins return
  * an inert chrome so no voice controls, scripts, requests or overlays appear.
@@ -137,6 +155,7 @@ export function useVoiceChrome({
   enabled,
   allowMessages = true,
   allowCalls = true,
+  desktopAway = false,
   sessionId,
   chat,
   playback,
@@ -147,6 +166,7 @@ export function useVoiceChrome({
   enabled: boolean;
   allowMessages?: boolean;
   allowCalls?: boolean;
+  desktopAway?: boolean;
   sessionId: string | null;
   chat: ReturnType<typeof useChat>;
   playback: ReturnType<typeof useVoicePlayback>;
@@ -154,16 +174,20 @@ export function useVoiceChrome({
   chatUnavailable: boolean;
   /** voice 插件配置里的浏览器采集开关。 */
   micOptions?: VoiceMicOptions;
-}): PluginChrome {
-  const voice = useVoiceChat(sessionId, chat, playback, micOptions);
-  const [callMode, setCallMode] = useState<"call" | null>(null);
+}): PluginChrome & { desktop?: DesktopVoiceController } {
+  const voice = useVoiceChat(sessionId, chat, playback, micOptions, desktopAway);
+  const [callState, setCallState] = useState<VoiceCallSnapshot | null>(null);
+  const callControl = useRef<VoiceCallControl | null>(null);
+  const calling = useRef(false);
+  function closeCall() {
+    calling.current = false;
+    setCallState(null);
+  }
   useEffect(() => {
-    if (!enabled) {
-      voice.stopVoice();
-      setCallMode(null);
-    }
+    if (!enabled || !allowMessages) voice.stopVoice();
+    if (!enabled || !allowCalls) closeCall();
     // Only a plugin state transition should dispose a live voice session.
-  }, [enabled]);
+  }, [enabled, allowMessages, allowCalls]);
   if (!enabled || (!allowMessages && !allowCalls)) {
     return {
       composer: {
@@ -178,25 +202,88 @@ export function useVoiceChrome({
       blocksCoreInput: false,
     };
   }
+  const replying = voice.phase === "thinking" || voice.phase === "speaking";
   const voiceBusy =
     chatBusy ||
     voice.recording ||
     voice.phase === "starting" ||
     voice.phase === "transcribing" ||
-    voice.phase === "thinking" ||
-    voice.phase === "speaking";
+    replying;
+  const speechDisabled = chatUnavailable || chatBusy || voice.active || !!callState;
+  function startVoice() {
+    if (!calling.current) void voice.startVoice();
+  }
+  function startCall() {
+    // 跨窗连续到达的命令可能早于下一帧渲染，先锁定麦克风归属。
+    if (calling.current || !voice.prepareCall()) return false;
+    calling.current = true;
+    setCallState({
+      call: { status: "正在呼叫…", muted: false, canMute: false },
+      notice: null,
+      speech: null,
+    });
+    return true;
+  }
+
+  // 主窗是唯一的命令执行者。busy 只拦新入口，不拦停止、插话或挂断。
+  function handle({ type }: DesktopCommand): boolean {
+    if (calling.current || callState) {
+      if (type === "mute" || type === "interrupt" || type === "hangUp")
+        return callControl.current?.(type) ?? false;
+      return false;
+    }
+    switch (type) {
+      case "holdStart":
+        return allowMessages && !speechDisabled && voice.startHold();
+      case "holdEnd":
+        return voice.endHold();
+      case "holdCancel":
+        return voice.cancelHold();
+      case "voice":
+        if (!allowMessages || speechDisabled) return false;
+        startVoice();
+        return true;
+      case "call":
+        if (!allowCalls || chatUnavailable || voiceBusy) return false;
+        return startCall();
+      case "record":
+        if (!allowMessages || !voice.inputOpen || voice.recording) return false;
+        if (replying) voice.bargeIn();
+        else if (!chatBusy && !chatUnavailable && voice.phase === "listening")
+          void voice.startRecording();
+        else return false;
+        return true;
+      case "finish":
+        if (!voice.inputOpen || !voice.recording) return false;
+        voice.finishRecording();
+        return true;
+      case "leaveVoice":
+        if (!voice.inputOpen) return false;
+        voice.stopVoice();
+        return true;
+      case "interrupt":
+        if (!replying) return false;
+        voice.interrupt();
+        return true;
+      default:
+        return false;
+    }
+  }
   return {
+    desktop: {
+      voicePhase: voice.phase,
+      recording: voice.recording,
+      call: callState?.call ?? null,
+      notice: callState ? callState.notice : voice.notice,
+      speech: callState ? callState.speech : voice.speech,
+      handle,
+    },
     busy: voiceBusy,
     blocksCoreInput: voice.active,
     composer: {
       speechMode: allowMessages && voice.inputOpen,
-      onSpeechStart: allowMessages
-        ? () => {
-            setCallMode(null);
-            void voice.startVoice();
-          }
-        : undefined,
-      speechDisabled: chatUnavailable || chatBusy || voice.active,
+      onSpeechStart: allowMessages ? startVoice : undefined,
+      speechDisabled,
       speechBar:
         allowMessages && voice.inputOpen ? (
           <VoiceBar
@@ -220,8 +307,7 @@ export function useVoiceChrome({
               icon: "phone",
               disabled: voiceBusy,
               onSelect: () => {
-                voice.stopVoice();
-                setCallMode("call");
+                startCall();
               },
             },
           ]
@@ -232,12 +318,14 @@ export function useVoiceChrome({
     // 「插件管理 → 语音」的面板（含本机偏好与克隆音色）。这里再挂一个入口，
     // 就是规范第 16 条要消灭的那种「同一设置两处入口」。
     menuItems: [],
-    overlay: callMode ? (
+    overlay: callState ? (
       <VoiceCall
-        key={callMode}
+        key="call"
         sessionId={sessionId}
         micOptions={micOptions}
-        onClose={() => setCallMode(null)}
+        controlRef={callControl}
+        onCallState={setCallState}
+        onClose={closeCall}
       />
     ) : null,
   };

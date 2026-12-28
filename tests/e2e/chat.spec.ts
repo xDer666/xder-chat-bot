@@ -133,48 +133,68 @@ test("scene tap hides the controls, not the draft or the stage", async ({ page }
   await expect(input).toHaveValue("还没有发送的草稿");
 });
 
-test("follows the OS theme by default and remembers an explicit choice", async ({
+test("keeps Home light and chat dark regardless of system and legacy theme preferences", async ({
   page,
 }) => {
   const html = page.locator("html");
-  const body = page.locator("body");
+  const main = page.getByRole("main");
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "大肥鱼", level: 1 })).toBeVisible();
-  await expect(html).toHaveAttribute("data-mantine-color-scheme", "dark");
-  await expect(body).toHaveCSS("background-color", "rgb(17, 17, 17)");
-  await expect(
-    page.getByRole("button", { name: "界面主题：跟随系统" }),
-  ).toBeVisible();
-  await page.emulateMedia({ colorScheme: "light" });
   await expect(html).toHaveAttribute("data-mantine-color-scheme", "light");
-  await expect(body).toHaveCSS("background-color", "rgb(237, 237, 237)");
+  await expect(main).toHaveCSS("color-scheme", "light");
+  await expect(page.getByRole("button", { name: /界面主题/ })).toHaveCount(0);
+
+  const messages = page.getByRole("region", { name: "对话消息" });
+  const expectChatColors = async () => {
+    await expect(main).toHaveAttribute("data-mantine-color-scheme", "dark");
+    await expect(html).toHaveAttribute("data-mantine-color-scheme", "light");
+    await expect(messages).toHaveCSS("color-scheme", "dark");
+  };
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(newChatPath);
+  await expectChatColors();
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect(html).toHaveAttribute("data-mantine-color-scheme", "dark");
+  await expectChatColors();
 
-  await page.getByRole("button", { name: "界面主题：跟随系统" }).click();
-  await expect(
-    page.getByRole("menuitemradio", { name: "跟随系统" }),
-  ).toHaveAttribute("aria-checked", "true");
-  await page.getByRole("menuitemradio", { name: "浅色", exact: true }).click();
-  await expect(html).toHaveAttribute("data-mantine-color-scheme", "light");
-  await expect(body).toHaveCSS("background-color", "rgb(237, 237, 237)");
-  await expect(
-    page.getByRole("button", { name: "界面主题：浅色" }),
-  ).toBeVisible();
-  await page.reload();
-  await expect(html).toHaveAttribute("data-mantine-color-scheme", "light");
-  await expect(
-    page.getByRole("button", { name: "界面主题：浅色" }),
-  ).toBeVisible();
+  for (const preference of ["light", "dark"]) {
+    await page.evaluate((value) => {
+      localStorage.setItem("xder-chat-color-scheme", value);
+    }, preference);
+    await page.reload();
+    await expectChatColors();
+  }
+});
 
-  await page.getByRole("button", { name: "界面主题：浅色" }).click();
-  await page.getByRole("menuitemradio", { name: "深色", exact: true }).click();
-  await expect(html).toHaveAttribute("data-mantine-color-scheme", "dark");
-  await page.emulateMedia({ colorScheme: "light" });
-  await page.reload();
-  await expect(html).toHaveAttribute("data-mantine-color-scheme", "dark");
-  await expect(body).toHaveCSS("background-color", "rgb(17, 17, 17)");
+test("keeps inline history dark but chat menus, the session drawer and settings light", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(newChatPath);
+  await page.getByRole("button", { name: "展开对话" }).click();
+  const messages = page.getByRole("region", { name: "对话消息" });
+  await expect(messages).toHaveAttribute("data-view", "history");
+  await expect(messages).toHaveCSS("color-scheme", "dark");
+
+  const openMenu = page.getByRole("button", { name: "聊天菜单" });
+  await openMenu.click();
+  const menu = page.getByRole("menu");
+  await expect(menu).toHaveCSS("color-scheme", "light");
+  await expect(menu.getByText("界面主题")).toHaveCount(0);
+  await expect(
+    menu.getByRole("menuitemradio", { name: /^(跟随系统|浅色|深色)$/ }),
+  ).toHaveCount(0);
+
+  await menu.getByRole("menuitem", { name: "聊天记录", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "大肥鱼的聊天记录" });
+  await expect(drawer).toHaveCSS("color-scheme", "light");
+  await page.keyboard.press("Escape");
+  await expect(drawer).not.toBeVisible();
+
+  await openMenu.click();
+  await menu.getByRole("menuitem", { name: "插件管理" }).click();
+  const settings = page.getByRole("dialog", { name: "人物插件中心" });
+  await expect(settings).toHaveCSS("color-scheme", "light");
 });
 
 test("sends once, displays the reply and reloads saved history", async ({

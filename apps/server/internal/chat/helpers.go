@@ -13,6 +13,7 @@ import (
 	"unicode/utf16"
 
 	"xder-chat-bot/server/internal/domain"
+	"xder-chat-bot/server/internal/history"
 )
 
 // memoryQueryLimit mirrors String.prototype.slice(-2_000) from src/generations.ts.
@@ -208,6 +209,7 @@ func serviceTruncation(text string) any {
 // memoryUserText builds the user side of a remembered turn: speaker-attributed
 // messages carry the same label format used in model history.
 func memoryUserText(user domain.Message) string {
+	user.Content = history.UserText(user.Content, len(user.Images))
 	if user.SpeakerID == "" {
 		return user.Content
 	}

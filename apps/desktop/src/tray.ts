@@ -3,6 +3,7 @@ import type { WindowMode } from "./windowState";
 
 export interface TrayState {
   readonly mode: WindowMode;
+  readonly capable: boolean;
   readonly autoCompanion: boolean;
   readonly paused: boolean;
 }
@@ -37,15 +38,18 @@ export function createTray(
 
   const buildMenu = (state: TrayState) => {
     const template: MenuItemConstructorOptions[] = [
-      { label: "打开聊天", click: () => actions.openMain() },
       {
-        label: "回到立绘形态",
-        enabled: state.mode === "foreground",
+        label: state.mode === "companion" ? "让她回到聊天" : "打开聊天",
+        click: () => actions.openMain(),
+      },
+      {
+        label: "让她出门陪伴",
+        enabled: state.capable && state.mode === "foreground",
         click: () => actions.enterCompanion(),
       },
       { type: "separator" },
       {
-        label: "失焦后自动切换到立绘",
+        label: "失焦后自动出门",
         type: "checkbox",
         checked: state.autoCompanion,
         click: (item) => actions.setAutoCompanion(item.checked),
@@ -65,7 +69,7 @@ export function createTray(
 
   const apply = (state: TrayState) => {
     tray.setContextMenu(buildMenu(state));
-    tray.setToolTip(state.mode === "companion" ? "XDerChatBot · 立绘形态" : "XDerChatBot");
+    tray.setToolTip(state.mode === "companion" ? "XDerChatBot · 桌面陪伴" : "XDerChatBot");
   };
 
   apply(initialState);

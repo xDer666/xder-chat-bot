@@ -1,46 +1,28 @@
-# XDerChatBot 插件体系外挂化 · 交接单
-
-> 当前状态：A/B/C 已完成；C 阶段窄测试已通过。最终测试、提交与推送由当前会话执行；未执行 npm build/lint/test:e2e。
+# XDerChatBot · 桌面立绘交互交接
 
 ## 1. 任务目标与验收口径
+- 用户最新反馈：“报错了呀，你的子代理失败了”。已确认执行器发生 HTTP 429 限流；尚未收到桌面应用自身的报错文本或截图，不要混淆两类问题。
+- 平时仅立绘，靠近时出现右侧三枚圆形按钮；底部文字输入，按住录音、松开发送，通话只保留静音和挂断。大肥鱼语音回复，头顶逐句气泡。点击或拖动角色不回窗，通过主窗显式召回。
+- 保留上轮要求：默认全身贴底、聊天内近景，离场保留主窗聊天与草稿、回家控件。全程一个 Live2D 舞台、一套音频与会话，无屏幕采集。
 
-- 目标：把插件体系收敛为「默认外挂，原生是例外」；宿主只保留进程/生命周期、配置/权限、提示词/工具/路由注册、UI 槽位与沙箱，插件负责功能。
-- 验收：iterative-persona 作为宿主内置、随宿主发布的声明式 MCP 包；Core 生命周期保持；旧 Go 实现删除；行为等价、文档与测试同步。
-
-## 2. 已完成改动
-
-### A：Native / Kind / Core 语义
-- `apps/server/internal/pluginhost/packages.go`：`Native` 只表示编译进宿主的 Go 运行时；`core-chat`/`live2d` 为 `Kind=builtin` 且不设 Native；voice/terminal/proactive 保持 `Kind=native` + `Native=true`。
-- `apps/server/internal/pluginhost/manager.go`、`apps/web/src/plugins/PluginSettings.tsx`：UI/运行时不再把 Native 当作 official/core 或 iframe 判据。
-- `apps/server/internal/api/core_plugins_test.go`、`apps/server/internal/pluginhost/packages_test.go`：补充核心包形态与槽位断言。
-
-### B：声明式动态提示词与扩展
-- `apps/server/internal/pluginhost/declarative.go`、`declarative_extensions.go`、`packages.go`：支持 `systemPrompt.sections`、hiddenTools、toolRules、变量展开、诊断工具、缓存、失败隔离与请求取消。
-- `apps/server/internal/api/declarative_prompt_test.go`、`apps/server/internal/pluginhost/declarative_system_prompt_test.go`、`apps/server/internal/pluginhost/testdata/`：覆盖动态 system 段和 API 上游 system 段。
-- `docs/plugin-authoring.md`、`docs/plugin-system.md`、`scripts/validate-plugin.mjs`：同步声明式包契约。
-
-### C：iterative-persona 外挂化
-- `apps/server/internal/pluginhost/builtin.go`：`//go:embed` 内嵌 `builtin/iterative-persona`，启动时释放到 `<dataDir>/builtin-plugins/iterative-persona/`；覆盖前拒绝 symlink/non-directory 路径；强制 `Official=true`、`Core=true`、`Native=false`、`Kind=mcp`。
-- `apps/server/internal/pluginhost/builtin/iterative-persona/`：新增 `plugin.json` 与 Node MCP `server.mjs`、`state.mjs`、`prompt.mjs`、`tools.mjs`，保留状态文件、提示词、工具 schema、诊断和原子写行为。
-- `apps/server/internal/pluginhost/declarative.go`、`declarative_extensions.go`、`apps/server/internal/mcpbridge/client.go`：MCP 运行时接线；单请求超时只取消请求，不杀共享进程；Stop/Close 负责进程回收。
-- 删除 `apps/server/internal/iterativepersona/` 下旧 Go 实现与测试；`apps/server/internal/chat/generations.go`、`voice_call.go` 改为通过插件 runtime/resolver 获取能力。
-- 新增 `apps/server/internal/pluginhost/builtin_test.go`、`iterative_persona_test.go`，并更新 `core_plugins_test.go`；文档同步 iterative-persona 的声明式归属和测试路径。
+## 2. 已完成改动（已写入工作区，不代表通过验证）
+- `apps/desktop/src/main.ts`、`apps/desktop/src/preload.ts`、`apps/web/src/desktopBridge.ts`：保留双窗舞台交接；新增受来源限制的拖动 IPC、跨屏边界及进程内位置记忆。pet-drag 触发 429 未落地；主会话接管 task-13，实现并复核了上述三处差异。
+- `apps/web/src/App.tsx`、`App.module.css`：model-click 删除全窗点按召回；主会话接入现有主窗控制器、立绘面板、头顶留白和录音准入。`apps/web/src/desktopCompanionChannel.ts`：同源 BroadcastChannel 状态与命令，channel 中断后主会话接手，call-design 补录音命令与退出清理。
+- `apps/web/src/DesktopCompanion.tsx`、`DesktopCompanion.module.css`：panel 完成悬浮圆钮、精简输入、指针捕获、拖动、按住录音、通话和按句气泡。
+- `apps/web/src/plugins/voice/index.tsx`、`useVoiceChat.ts`、`VoiceCall.tsx`：call-design 完成主窗复用、长按录音与取消、通话控制及说话字幕。`voiceLivePlayback.ts`、`voiceStreamReply.ts`：主会话补流式剩余时长。
+- `apps/web/src/useChat.ts`、`chatApi.ts`、`packages/contracts/src/index.ts`、`apps/server/internal/domain/types.go`、`apps/server/internal/api/validation.go`、`apps/server/internal/chat/generations.go`：主会话接替限流任务，透传 voiceReply，在首段内容前固定语音交付，保留输入类型、普通窗口行为和主窗草稿。
 
 ## 3. 已验证状态
-
-- Node24：`E:\Env\node24\node.exe --test apps/server/internal/pluginhost/builtin/iterative-persona/mcp/state.test.mjs apps/server/internal/pluginhost/builtin/iterative-persona/mcp/stdio.test.mjs`：4 pass / 0 fail。
-- Go（从 `apps/server`，PATH 前置 `apps/server/bin`，`CGO_ENABLED=1`）：`go test ./internal/pluginhost ./internal/api -run 'Declarative|Builtin|Package|Iterative|Core' -count=1 -v`：pluginhost 与 api 全部通过；C 集成、资源释放、核心生命周期、动态提示词断言均通过。
-- `git diff --check`：无空白错误（Git 仅提示 Windows 工作树 LF/CRLF 转换警告）。
-- 未运行：`npm run build`、`npm run lint`、`npm run test:e2e`、完整 `go test ./...`、浏览器实机验收。
+- 本轮仅查看源码及 `git diff -U1 -- <涉及文件>`，核对任务板和成员状态；14 项任务均已记录完成，当前无运行中的子代理。任务完成不表示应用无错误。
+- 按项目约束，本轮未运行测试、类型检查、构建、格式检查、打包、启动或界面验证。没有可确认的应用编译错误或运行时异常证据。
+- 旧交接记录曾由用户授权启动 `npm run dev:desktop`（Vite 4311、Go 4310、Electron，旧作业 pwsh-ce8a63d96f744018）。当前是否仍在运行未核实，不要据此重复启动或停止。
 
 ## 4. 下一步立刻执行
-
-1. 当前 C 目标已完成；本次用户已要求执行最终测试、提交并推送。
-2. 若用户要求首版全量验收，再按 AGENTS.md 另行明确授权运行完整 Go/前端/浏览器验收；不要把当前窄测试扩大成默认全量验证。
+1. 先确认用户看到的是子代理 HTTP 429，还是桌面程序另有错误；如后者请获取首条原始错误、相关操作或脱敏截图，不自行采集屏幕。
+2. 对照反馈只读核对相关源码及工作区改动，定位后修复，不重做上面已交付的实现。若只是子代理限流，说明已接手的文件范围、未验证部分。
+3. 如用户明确授权验证，按其指定范围执行；可优先关注桌面与 Web 的类型兼容、按下后过早松手/失焦、拖动不召回、回复气泡与录音结束后的清理。若桌面开发服务仍在运行，勿重复启动。
 
 ## 5. 关键约束与已排雷事项
-
-- 不要恢复或重新引入 `apps/server/internal/iterativepersona/`；PersonaPanel 继续读取现有 diagnostics 字段和 `iterative_persona_edit` 工具名。
-- 不要改 `apps/desktop`，不改已发布 SQL 迁移；不要覆盖工作区已有 A/B 改动。
-- 第三方磁盘包不能声明 Core；`Core` 由宿主设置。官方 iterative-persona 资源内嵌但走统一 MCP 声明式运行路径。
-- Node 使用 Node24；Go 窄测试在 Windows 需要先把 `apps/server/bin` 放到 PATH 并设置 `CGO_ENABLED=1`。
+- 遵守工作区与项目 AGENTS.md。未明确授权不跑验证，不把开发热更当验收。运行中的联合服务只在用户明确要求时启停。
+- 既有工作区存在大量未提交改动（含前轮启动脚本、窗口状态机、立绘取景和各插件），勿覆盖、回退或改写旧迁移。临时材料仅放 E:/Codes/_tmp/。
+- 桌面和主聊天共用启动地址，小窗不能再建独立 useChat、麦克风或音频队列。语音功能受插件开关限制，缺少语音能力时保留文字。

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { desktopLaunch } from "./lib/desktop-launch.mjs";
 
 /*
  * 桌面宿主启动器。
@@ -14,16 +14,14 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const desktopDir = join(root, "apps", "desktop");
 const production = process.argv.includes("--prod");
 
-const requireFromDesktop = createRequire(join(desktopDir, "package.json"));
-let electronBinary;
+let launch;
 try {
-  electronBinary = requireFromDesktop("electron");
-} catch {
-  console.error(
-    "[desktop] 没有找到 electron。先在仓库根运行 npm install（会下载 Electron 运行时）。",
-  );
+  launch = desktopLaunch(desktopDir, process.env, production);
+} catch (error) {
+  console.error(`[desktop] ${error.message}`);
   process.exit(1);
 }
+const { electronBinary, env } = launch;
 
 // 先做一次增量编译，保证 dist/main.js 与源码一致。
 const tsc = join(root, "node_modules", "typescript", "bin", "tsc");
@@ -44,16 +42,6 @@ if (existsSync(tsc)) {
 if (!existsSync(join(desktopDir, "dist", "main.js"))) {
   console.error("[desktop] dist/main.js 不存在，先运行 npm run build --workspace @xder/desktop。");
   process.exit(1);
-}
-
-const env = { ...process.env };
-// 环境里预置了 ELECTRON_RUN_AS_NODE=1（供其他工具使用）。带着它启动 electron.exe
-// 会退化成纯 Node，require("electron") 拿不到 app / BrowserWindow，必须清掉。
-delete env.ELECTRON_RUN_AS_NODE;
-if (!production) {
-  env.XDER_DESKTOP_DEV = "1";
-  // 不替用户填 XDER_DESKTOP_URL：留空时主进程会自己补上聊天页路径。
-  if (!process.env.XDER_DESKTOP_URL) delete env.XDER_DESKTOP_URL;
 }
 
 console.log(`[desktop] ${production ? "生产" : "开发外壳"}模式：${desktopDir}`);

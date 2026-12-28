@@ -9,7 +9,6 @@ import {
   Tabs,
   Text,
   TextInput,
-  useComputedColorScheme,
 } from "@mantine/core";
 import { useMediaQuery, useReducedMotion } from "@mantine/hooks";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -1078,7 +1077,6 @@ function PluginDetail({
   compact: boolean;
 }) {
   const queryClient = useQueryClient();
-  const theme = useComputedColorScheme("light");
   const reduceMotion = useReducedMotion();
   const viewport = useRef<HTMLDivElement>(null);
   const submitting = useRef(false);
@@ -1229,7 +1227,7 @@ function PluginDetail({
                     pluginId={plugin.id}
                     pluginName={plugin.name}
                     uiTitle={ui.title}
-                    theme={theme}
+                    theme="light"
                   />
                 </Tabs.Panel>
               )}

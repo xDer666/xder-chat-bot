@@ -1,0 +1,209 @@
+/* 抓取层与控件、字幕平级：只有立绘和周围留白能拖动窗口。 */
+.companion {
+  position: absolute;
+  inset: 0;
+  color-scheme: light;
+  color: var(--hub-ink);
+  --chat-placeholder: var(--hub-muted);
+  --chat-error: var(--mantine-color-red-9);
+  --chat-error-soft: var(--mantine-color-red-0);
+  --gutter: var(--chat-space-2);
+  --orb: clamp(2rem, 12vw, var(--chat-target-sm));
+  --float-shadow: 0 2px 8px color-mix(in srgb, var(--hub-ink) 17%, transparent);
+}
+
+.grip {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.companion[data-mode="drag"] .grip { cursor: grabbing; }
+.companion[data-mode="drag"] section { visibility: hidden; }
+
+.actions {
+  position: absolute;
+  right: var(--gutter);
+  top: 52%;
+  transform: translateY(-50%);
+  display: grid;
+  gap: var(--chat-space-2);
+}
+
+.editor,
+.actions .control,
+.control::before,
+.badge,
+.speech {
+  border: 1px solid var(--hub-line);
+  border-radius: var(--chat-radius-pill);
+  background: color-mix(in srgb, var(--hub-paper) 96%, transparent);
+  box-shadow: var(--float-shadow);
+}
+
+.control {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--orb);
+  height: var(--orb);
+  color: var(--hub-accent);
+  border-radius: 50%;
+  touch-action: none;
+  user-select: none;
+  transition:
+    background-color var(--chat-motion), color var(--chat-motion),
+    opacity var(--chat-motion) var(--delay, 0s), transform var(--chat-motion) var(--delay, 0s);
+}
+
+/* 只改变透明度而不卸载入口，既可 Tab 聚焦，也不打断麦克风的指针捕获。 */
+.actions[data-idle] .control:nth-child(2) { --delay: 45ms; }
+.actions[data-idle] .control:nth-child(3) { --delay: 90ms; }
+
+.companion:not(:hover) .actions[data-idle]:not(:has(:focus-visible)) .control {
+  --delay: 250ms;
+  opacity: 0;
+  transform: translateX(var(--chat-space-1));
+  pointer-events: none;
+}
+
+.companion[data-mode="hold"] .control:not([data-tone="recording"]) {
+  visibility: hidden;
+}
+
+.control:focus-visible {
+  outline: 2px solid var(--hub-accent);
+  outline-offset: 2px;
+}
+
+.control[aria-disabled="true"] {
+  cursor: not-allowed;
+  color: var(--hub-muted);
+}
+
+.control[data-tone="primary"][aria-disabled="false"],
+.control[aria-disabled="false"]:hover {
+  background: var(--hub-accent);
+  color: var(--hub-accent-ink);
+}
+
+.control[data-tone="danger"],
+.control[data-tone="recording"] {
+  background: var(--chat-error-soft);
+  color: var(--chat-error);
+}
+
+.control[data-tone="danger"] svg { transform: rotate(135deg); }
+.control[data-tone="danger"]:hover,
+.companion[data-mode="hold"] .control[data-tone="recording"] {
+  background: var(--chat-error);
+  color: var(--hub-paper);
+}
+
+.control::before {
+  content: attr(data-tip);
+  position: absolute;
+  right: calc(100% + var(--chat-space-2));
+  width: max-content;
+  max-width: calc(100vw - var(--orb) - 3 * var(--gutter));
+  padding: var(--chat-space-1) var(--chat-space-2);
+  font-size: var(--chat-font-xs);
+  color: var(--hub-ink);
+  line-height: 1.35;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--chat-motion);
+}
+
+.companion:not([data-mode]) .control:is(:hover, :focus-visible)::before { opacity: 1; }
+
+.editor {
+  position: absolute;
+  inset-inline: var(--gutter);
+  bottom: var(--gutter);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 2px;
+  --orb: 1.875rem;
+}
+
+.editor:focus-within { border-color: var(--hub-accent); }
+.editor input {
+  height: var(--orb);
+  min-height: 0;
+  padding: 0 var(--chat-space-1);
+  color: var(--hub-ink);
+  font-size: var(--chat-font-sm);
+}
+
+.editor .control::before {
+  bottom: calc(100% + var(--chat-space-2));
+  right: 0;
+}
+
+.editor .control:first-child::before { left: 0; right: auto; }
+
+.badge,
+.speech {
+  position: absolute;
+  inset-inline: var(--gutter);
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--gutter));
+  margin-inline: auto;
+  padding: var(--chat-space-1) var(--chat-space-3);
+  font-size: var(--chat-font-xs);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.badge {
+  bottom: var(--gutter);
+  max-height: calc(2lh + var(--chat-space-2) + 2px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  border-radius: var(--chat-radius-md);
+}
+
+.badge[role="alert"] { color: var(--chat-error); }
+.badge[data-raised] { bottom: calc(2.25rem + 2 * var(--gutter)); }
+
+.speech {
+  top: var(--chat-space-1);
+  font-size: var(--chat-font-sm);
+  border-radius: var(--chat-radius-md);
+  background: var(--hub-paper);
+}
+
+.speech::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(45deg);
+  width: var(--chat-space-2);
+  height: var(--chat-space-2);
+  border-right: 1px solid var(--hub-line);
+  border-bottom: 1px solid var(--hub-line);
+  background: var(--hub-paper);
+}
+
+.speechText {
+  max-height: 2lh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  line-height: 1.4;
+}
+
+@media (max-height: 379px) {
+  .speech { font-size: var(--chat-font-xs); }
+  .speechText { max-height: 1lh; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .control, .control::before { transition: none; }
+}

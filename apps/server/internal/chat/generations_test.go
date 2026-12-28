@@ -84,6 +84,88 @@ func TestPrepareValidationAndRegistration(t *testing.T) {
 	}
 }
 
+func TestGenerationImagesStayOnRecentTextChatTurns(t *testing.T) {
+	store := newFakeStore()
+	store.addSession("s")
+	old := []string{"one", "two", "three", "four"}
+	store.appendMessage("s", domain.Message{Role: "user", Content: "说明", Images: old})
+	store.appendMessage("s", domain.Message{Role: "assistant", Content: "好"})
+	g := newTestGenerations(store, nil, nil, nil, nil)
+	model := newFakeModel(nil)
+	image := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	for _, req := range []domain.GenerationRequest{
+		{MessageType: domain.MessageTypeVoiceMessage}, {MessageType: domain.MessageTypeVoiceCall}, {AudioBase64: "audio"},
+	} {
+		req.Images = []string{image}
+		_, err := g.Prepare("s", req, model, "vision", domain.GenerationDiagnosticContext{})
+		requireRequestError(t, err, http.StatusBadRequest, "Images cannot be combined with voice messages")
+	}
+	req := domain.GenerationRequest{GenerationID: "gen-image", Content: "  ", Images: []string{image}}
+	p, err := g.Prepare("s", req, model, "vision", domain.GenerationDiagnosticContext{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var started *domain.Message
+	_, err = p.Run(func(event domain.ChatEvent) error {
+		if event.Type == "start" {
+			started = event.User
+		}
+		return nil
+	})
+	t.Cleanup(g.Shutdown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if started == nil || started.Content != "" || !reflect.DeepEqual(started.Images, req.Images) {
+		t.Fatal("the start event must preserve the stored image without a fabricated caption")
+	}
+	if p.memoryQuery != "说明\n[图片]" || memoryUserText(p.user) != "[图片]" {
+		t.Fatal("memory must only receive text and a placeholder for the image-only turn")
+	}
+	requests := model.state.requestsSnapshot()
+	if len(requests) == 0 {
+		t.Fatal("no chat completion requested")
+	}
+	var users []domain.ModelMessage
+	for _, message := range requests[0] {
+		if message.Role == "user" {
+			users = append(users, message)
+		}
+	}
+	if len(users) != 2 || !reflect.DeepEqual(users[0].Images, old[1:]) || !reflect.DeepEqual(users[1].Images, req.Images) {
+		t.Fatal("the four newest images must stay attached to their own turns in order")
+	}
+	if users[0].Content != "[图片]\n说明" || !strings.HasSuffix(users[1].Content, "\n[图片]") {
+		t.Fatal("expected the old caption and a timestamped placeholder for the latest image")
+	}
+	for _, kind := range []domain.MessageType{"", domain.MessageTypeVoiceCall, domain.MessageTypeVoiceMessage} {
+		built, err := g.buildModelHistory("s", kind, "", contextwin.DeriveBudget(domain.DefaultContextWindow))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, message := range built.Messages {
+			if len(message.Images) != 0 || strings.Contains(message.Content, image) {
+				t.Fatalf("images leaked to %q history", kind)
+			}
+		}
+	}
+}
+
+func TestToolAttachmentEchoIsBlocked(t *testing.T) {
+	history := []domain.ModelMessage{{Role: "user", Images: []string{"data:image/jpeg;base64,/9j/abc="}}}
+	var call domain.ModelToolCall
+	for _, argument := range []string{`{"text":"data:image/jpeg;base64,/9j/abc="}`, `{"text":"\/9j\/abc="}`} {
+		call.Function.Arguments = argument
+		if !echoesAttachment(call, history) {
+			t.Fatal("attachment echoed by the model would reach a plugin")
+		}
+	}
+	call.Function.Arguments = `{"text":"ok"}`
+	if echoesAttachment(call, history) {
+		t.Fatal("ordinary tool calls must still run on turns with images")
+	}
+}
+
 func TestPrepareAudioHandling(t *testing.T) {
 	store := newFakeStore()
 	store.addSession("session-a")

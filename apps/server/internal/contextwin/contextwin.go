@@ -101,9 +101,13 @@ func EstimateTokens(text string) int {
 	return tokens
 }
 
-// EstimateMessageTokens adds the four-token per-message overhead.
+// Image costs vary by model and detail level. Reserve a fixed allowance per
+// attachment, never tokenize its base64 transport encoding as prompt text.
+const estimatedImageTokens = 1024
+
+// EstimateMessageTokens adds the four-token overhead and any vision input.
 func EstimateMessageTokens(m domain.ModelMessage) int {
-	return EstimateTokens(m.Content) + 4
+	return EstimateTokens(m.Content) + 4 + len(m.Images)*estimatedImageTokens
 }
 
 // EstimateMessagesTokens sums EstimateMessageTokens over all messages.

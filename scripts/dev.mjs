@@ -51,6 +51,7 @@ let rebuildPending = false;
 let lastSourceSignature = "";
 let buildCounter = 0;
 let certs = null;
+let closeDesktop = null;
 
 function ensureDevCertificates() {
   const result = spawnSync(
@@ -266,6 +267,7 @@ function spawnManaged(command, args, options) {
     detached: process.platform !== "win32",
   });
   children.add(child);
+  child.once("close", () => children.delete(child));
   return child;
 }
 
@@ -284,6 +286,14 @@ async function stop(code) {
   if (helper) {
     helper.close();
     helper = null;
+  }
+  // 先让 Electron 正常关闭窗口和托盘，再兜底清理本次启动的进程树。
+  if (closeDesktop) {
+    try {
+      await closeDesktop();
+    } catch (error) {
+      console.warn(`[dev] 桌面退出异常：${error.message}`);
+    }
   }
   const running = [...children];
   await Promise.allSettled(
@@ -575,3 +585,23 @@ startBackend(initialOutputDirectory);
 startVite(viteEnv);
 startMemoryIfEnabled();
 sourceTimer = setInterval(pollSources, POLL_INTERVAL_MS);
+
+if (process.argv.includes("--desktop")) {
+  try {
+    const { watchDesktop } = await import("./lib/desktop-dev.mjs");
+    if (!stopping) {
+      closeDesktop = watchDesktop({
+        root,
+        viteEnv,
+        caCert: certs?.caCert,
+        spawnManaged,
+        waitForExit,
+        stopChild,
+        stop,
+      });
+    }
+  } catch (error) {
+    console.error(`[dev] 无法启动桌面开发：${error.message}`);
+    await stop(1);
+  }
+}

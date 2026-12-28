@@ -1,8 +1,8 @@
-import { ActionIcon, Drawer, useComputedColorScheme } from "@mantine/core";
+import { ActionIcon, Button, Drawer } from "@mantine/core";
 import { useMediaQuery, useReducedMotion } from "@mantine/hooks";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Link,
   Navigate,
@@ -14,6 +14,8 @@ import {
 } from "react-router";
 import { ChatPane } from "./ChatPane";
 import { ChatMenu } from "./ChatMenu";
+import { DesktopCompanion } from "./DesktopCompanion";
+import { useDesktopHost, type DesktopSnapshot } from "./desktopCompanionChannel";
 import {
   CharacterStageVisualProvider,
   type CharacterStageVisualState,
@@ -21,7 +23,9 @@ import {
 import { companionHref, sessionHref } from "./companionRoutes";
 import {
   readDesktopBridge,
+  useDesktopPresence,
   useDesktopWindowMode,
+  type DesktopPresence,
   type DesktopWindowMode,
 } from "./desktopBridge";
 
@@ -45,6 +49,7 @@ import {
   useVoicePresentation,
   useVoiceRuntime,
 } from "./plugins/voice";
+import type { useVoiceChat } from "./plugins/voice/useVoiceChat";
 import { readVoiceMicOptions } from "./plugins/voice/voiceCapture";
 import {
   useLiveSpeechRms,
@@ -115,19 +120,49 @@ export function App() {
         : PLUGIN_SLOT_CONTRIBUTIONS.map((contribution) => contribution.plugin),
     [plugins],
   );
-  // 桌面宿主：非前台时切立绘形态。透明必须在任何路由下都生效（Home 页也要），
-  // 所以属性写在 App 顶层，而不是只在聊天页里。
+  // 窗口身份固定。桌面首帧不能把尚未读到的身份或位置当作普通浏览器。
   const desktopMode = useDesktopWindowMode();
-  useEffect(() => {
-    if (desktopMode === "companion") {
-      document.documentElement.dataset.desktopMode = "companion";
-    } else {
-      delete document.documentElement.dataset.desktopMode;
-    }
+  const desktopPresence = useDesktopPresence();
+  useLayoutEffect(() => {
+    if (desktopMode !== "companion") return;
+    document.documentElement.dataset.desktopMode = "companion";
     return () => {
       delete document.documentElement.dataset.desktopMode;
     };
   }, [desktopMode]);
+  if (readDesktopBridge() && (desktopMode === null || desktopPresence === null)) {
+    return null;
+  }
+
+  // 立绘窗只发送操作、显示状态。会话、麦克风和播放仍由主聊天页持有。
+  if (desktopMode === "companion") {
+    if (desktopPresence !== "away") return null;
+    return (
+      <PluginSlotsProvider
+        characterId={DEFAULT_CHARACTER_ID}
+        theme="dark"
+        layout="immersive"
+        enabled={enabledPluginIds}
+        contributions={slotContributions}
+      >
+        <div
+          className={styles.workspace}
+          data-layout="immersive"
+          data-desktop-mode="companion"
+          data-desktop-presence={desktopPresence}
+        >
+          <main className={styles.main} data-mantine-color-scheme="dark">
+            <DesktopCompanion>
+              <div className={styles.stage} aria-hidden="true" inert>
+                <PluginSlot name="chat.stage" />
+              </div>
+            </DesktopCompanion>
+          </main>
+        </div>
+      </PluginSlotsProvider>
+    );
+  }
+
   return (
     <>
       <Routes>
@@ -142,6 +177,7 @@ export function App() {
             <CompanionChat
               onOpenPlugins={() => openPlugins()}
               desktopMode={desktopMode}
+              desktopPresence={desktopPresence}
               voiceEnabled={voiceEnabled}
               allowVoiceMessages={allowVoiceMessages}
               allowVoiceCalls={allowVoiceCalls}
@@ -175,6 +211,7 @@ function LegacySession() {
 function CompanionChat({
   onOpenPlugins,
   desktopMode,
+  desktopPresence,
   voiceEnabled,
   allowVoiceMessages,
   allowVoiceCalls,
@@ -186,6 +223,8 @@ function CompanionChat({
   onOpenPlugins: () => void;
   /** 桌面宿主的窗口形态；浏览器里是 null。 */
   desktopMode: DesktopWindowMode | null;
+  /** 单实体所在位置；浏览器里是 null。 */
+  desktopPresence: DesktopPresence | null;
   voiceEnabled: boolean;
   allowVoiceMessages: boolean;
   allowVoiceCalls: boolean;
@@ -201,10 +240,11 @@ function CompanionChat({
   const match = useMatch(`${companionHref}/sessions/:sessionId`);
   const sessionId = match?.params.sessionId ?? null;
   const navigate = useNavigate();
+  const companionAway = desktopPresence === "away";
   const { playback, spokenReply } = useVoiceRuntime(
     voiceEnabled && allowVoiceMessages,
   );
-  const chat = useChat(sessionId, spokenReply, { proactiveActive });
+  const chat = useChat(sessionId, spokenReply, { proactiveActive, desktopAway: companionAway });
   const liveSpeechRms = useLiveSpeechRms();
   const liveSpokenReplyId = useLiveSpokenReplyId();
   const stageVisual = useMemo<CharacterStageVisualState>(() => {
@@ -226,37 +266,38 @@ function CompanionChat({
   }, [chat.phase, liveSpeechRms, liveSpokenReplyId]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const isDesktop = useMediaQuery("(min-width: 48rem) and (pointer: fine)");
-  // 桌面宿主：前台是手机尺寸窗口；切到立绘形态时只保留角色。
-  const desktopCompanion = desktopMode === "companion";
   const isConversation = Boolean(newChat || match);
   // 有启用的舞台才使用沉浸对白。屏幕尺寸只影响排版，不切换或重建舞台。
   const immersive = slotContributions.some(
     ({ slot, plugin }) =>
       slot === "chat.stage" && enabledPluginIds.includes(plugin),
   );
+  const canGoOut = isConversation && immersive;
   const layout = immersive ? "immersive" : "stacked";
   const [sceneView, setSceneView] = useState<"dialogue" | "history" | "portrait">(
     "dialogue",
   );
   const transcriptToggle = useRef<HTMLButtonElement>(null);
   const expanded = immersive && sceneView === "history";
-  const portraitOnly = immersive && sceneView === "portrait";
+  const portraitOnly = immersive && !companionAway && sceneView === "portrait";
   const toggleLabel = expanded ? "收起对话" : "展开对话";
   useEffect(() => {
-    setSceneView(desktopCompanion ? "portrait" : "dialogue");
-  }, [sessionId, immersive, desktopCompanion]);
-  // 只有本页有立绘可展示时才允许主进程做失焦自动变形（Home 页就不会缩成空窗）。
+    setSceneView("dialogue");
+  }, [sessionId, immersive]);
+  useEffect(() => {
+    // 从纯立绘视图自动出门后，回家也要能继续输入；已展开的聊天记录则留在原处。
+    if (companionAway) {
+      setSceneView((view) => (view === "portrait" ? "dialogue" : view));
+    }
+  }, [companionAway]);
+  // 只看主聊天页是否提供舞台；离场不改变这项能力。
   useEffect(() => {
     const bridge = readDesktopBridge();
-    if (!bridge) return;
+    if (!bridge || !canGoOut) return;
     bridge.setCompanionCapable(true);
     return () => bridge.setCompanionCapable(false);
-  }, []);
+  }, [canGoOut]);
   const reduceMotion = useReducedMotion();
-  // 槽位拿到的主题必须是已解析的具体值：插件不该自己判断 auto。
-  const colorScheme = useComputedColorScheme("light", {
-    getInitialValueInEffect: false,
-  });
   const textArea = useRef<HTMLTextAreaElement>(null);
   const workspace = useRef<HTMLDivElement>(null);
   const waitingForReply = chat.waitingForReply;
@@ -268,23 +309,83 @@ function CompanionChat({
     !!entry ||
     chat.awaitingSnapshot ||
     (sessionId !== null && !chat.detail.data);
+  // 只交给语音插件需要的操作，不传图片草稿、消息列表或查询缓存。
+  const voiceBridge = {
+    createSession: chat.createSession,
+    appendMessages: chat.appendMessages,
+    hidePluginReplies: chat.hidePluginReplies,
+    releasePluginReplies: chat.releasePluginReplies,
+    refreshSession: chat.refreshSession,
+    refreshSessions: chat.refreshSessions,
+    trackPluginGeneration: chat.trackPluginGeneration,
+  } satisfies Parameters<typeof useVoiceChat>[1];
   const chrome = useVoiceChrome({
     enabled: voiceEnabled,
+    desktopAway: companionAway,
     allowMessages: allowVoiceMessages,
     allowCalls: allowVoiceCalls,
     sessionId,
-    chat,
+    // useVoiceChrome 的入口仍声明为完整控制器，实际转交给 useVoiceChat 的仅是上面的桥。
+    chat: voiceBridge as typeof chat,
     playback,
     chatBusy,
     chatUnavailable,
     micOptions: voiceMicOptions,
   });
+  // 立绘窗是同一会话的遥控器。进入语音或通话后，仍可打断、静音和挂断。
+  const remote = chrome.desktop;
+  const busy = chatBusy || chrome.busy || !!remote?.call;
+  const canText = !chatUnavailable && !busy && !chrome.blocksCoreInput;
+  const canVoice = canText && !!remote && voiceEnabled && allowVoiceMessages;
+  const canCall = canText && !!remote && voiceEnabled && allowVoiceCalls;
+  const speech = remote?.speech ?? chat.desktopSpeech;
+  const remoteSpeech = remote?.speech ?? null;
+  const call = remote?.call ?? null;
+  const recording = remote?.recording ?? false;
+  const voicePhase = remote?.voicePhase ?? "off";
+  const notice = remote?.notice ?? chat.notice;
+  // remote 每次渲染都是新对象，快照又直接进 BroadcastChannel；按字段记忆，
+  // 只在真的变了才广播，避免主窗每次渲染都推一帧给小窗。
+  const desktopSnapshot = useMemo<DesktopSnapshot>(
+    () => ({
+      canText,
+      canVoice,
+      canCall,
+      busy,
+      voicePhase,
+      recording,
+      call,
+      notice,
+      speech,
+      visual:
+        remoteSpeech && !stageVisual.talking
+          ? { ...stageVisual, state: "speaking", talking: true }
+          : stageVisual,
+    }),
+    [canText, canVoice, canCall, busy, voicePhase, recording, call, notice, speech, remoteSpeech, stageVisual],
+  );
+  useDesktopHost(companionAway && isConversation, desktopSnapshot, (command) => {
+    if (command.type === "text") return canText && chat.sendDesktop(command.text);
+    if ((command.type === "voice" || command.type === "holdStart") && !canVoice) return false;
+    if (command.type === "call" && !canCall) return false;
+    return remote?.handle(command) ?? false;
+  });
   const calls = chat.detail.data?.calls ?? emptyCalls;
-  const presentation = useVoicePresentation({
+  const voicePresentation = useVoicePresentation({
     enabled: voiceEnabled,
     calls,
     playback,
   });
+  const presentation = useMemo<typeof voicePresentation>(
+    () => ({
+      ...voicePresentation,
+      renderMessage: (message) =>
+        message.images?.length
+          ? null
+          : (voicePresentation.renderMessage?.(message) ?? null),
+    }),
+    [voicePresentation],
+  );
   // 触屏横屏也会弹出软键盘；入口重定向后才有可绑定的聊天容器。
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -343,7 +444,7 @@ function CompanionChat({
   return (
     <PluginSlotsProvider
       characterId={DEFAULT_CHARACTER_ID}
-      theme={colorScheme === "dark" ? "dark" : "light"}
+      theme="dark"
       layout={layout}
       enabled={enabledPluginIds}
       contributions={slotContributions}
@@ -353,6 +454,7 @@ function CompanionChat({
         ref={workspace}
         data-layout={layout}
         data-desktop-mode={desktopMode ?? undefined}
+        data-desktop-presence={desktopPresence ?? undefined}
         initial={reduceMotion ? false : { opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: reduceMotion ? 0 : 0.2, ease: "easeOut" }}
@@ -375,6 +477,7 @@ function CompanionChat({
         </Drawer>
         <main
           className={styles.main}
+          data-mantine-color-scheme="dark"
           onKeyDown={(event) => {
             // 忽略菜单、通话详情等 Portal 冒泡的按键，不干扰输入法或抽屉。
             if (
@@ -393,14 +496,21 @@ function CompanionChat({
           <div className={styles.scenery} aria-hidden="true" inert>
             <PluginSlot name="chat.background" />
           </div>
-          {immersive && (
+          {immersive && !companionAway && (
             <div className={styles.stage} aria-hidden="true" inert>
               <CharacterStageVisualProvider value={stageVisual}>
                 <PluginSlot name="chat.stage" />
               </CharacterStageVisualProvider>
             </div>
           )}
-          {immersive && !expanded && (
+          {companionAway && immersive && !expanded && (
+            <div className={styles.awayPlaceholder}>
+              <span className={styles.awayCard} role="status">
+                {companionName}正在桌面陪伴你
+              </span>
+            </div>
+          )}
+          {immersive && !expanded && !companionAway && (
             <button
               type="button"
               data-scene-surface
@@ -409,11 +519,6 @@ function CompanionChat({
               disabled={!portraitOnly && (chatBusy || chrome.busy || historyOpen)}
               onClick={(event) => {
                 event.currentTarget.focus({ preventScroll: true });
-                // 立绘形态下点击整窗的含义是「回到聊天」，不是切对话视图。
-                if (desktopCompanion) {
-                  void readDesktopBridge()?.openMain();
-                  return;
-                }
                 setSceneView(portraitOnly ? "dialogue" : "portrait");
               }}
             />
@@ -428,16 +533,35 @@ function CompanionChat({
             transition={{ duration: reduceMotion ? 0 : 0.18, ease: "easeOut" }}
           >
             <header className={styles.topbar}>
-              <ActionIcon
-                component={Link}
-                to="/"
-                size={40}
-                variant="subtle"
-                className={styles.navButton}
-                aria-label="返回 Home"
-              >
-                <Icon name="back" width="26" height="26" strokeWidth="2" />
-              </ActionIcon>
+              <div className={styles.topNav}>
+                <ActionIcon
+                  component={Link}
+                  to="/"
+                  size={40}
+                  variant="subtle"
+                  className={styles.navButton}
+                  aria-label="返回 Home"
+                >
+                  <Icon name="back" width="26" height="26" strokeWidth="2" />
+                </ActionIcon>
+                {desktopPresence !== null && (canGoOut || companionAway) && (
+                  <Button
+                    type="button"
+                    variant="subtle"
+                    size="compact-sm"
+                    className={styles.navButton}
+                    px={0}
+                    title={companionAway ? "让她回到聊天" : "让她出门陪伴"}
+                    onClick={() => {
+                      const bridge = readDesktopBridge();
+                      if (!bridge) return;
+                      void (companionAway ? bridge.openMain() : bridge.enterCompanionMode());
+                    }}
+                  >
+                    {companionAway ? "回家" : "出门"}
+                  </Button>
+                )}
+              </div>
               <div className={styles.heading}>
                 <h1 aria-live="polite">
                   {waitingForReply ? (
@@ -453,6 +577,9 @@ function CompanionChat({
                     companionName
                   )}
                 </h1>
+                {companionAway && (expanded || !immersive) && (
+                  <span className={styles.awayStatus} role="status">桌面陪伴中</span>
+                )}
               </div>
               <div className={styles.topActions}>
                 {immersive && (
@@ -499,6 +626,9 @@ function CompanionChat({
             <Composer
               inputRef={textArea}
               draft={chat.draft}
+              images={chat.images}
+              onImagesChange={chat.setImages}
+              imageScope={chat.imageScope}
               phase={chat.phase}
               blocked={
                 !!entry ||
@@ -511,7 +641,7 @@ function CompanionChat({
               onDraft={chat.setDraft}
               onSend={() => {
                 if (isDesktop) focusInput();
-                void chat.send(chat.draft);
+                void chat.send(chat.draft, chat.images);
               }}
               onStop={() => {
                 if (isDesktop) focusInput();

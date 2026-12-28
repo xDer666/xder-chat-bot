@@ -100,6 +100,24 @@ func TestEstimateTokens(t *testing.T) {
 	}
 }
 
+func TestImageBudgetAndSummaryAreIndependentOfEncodedSize(t *testing.T) {
+	current := domain.ModelMessage{Role: "user", Content: "[图片]", Images: []string{strings.Repeat("a", 10000)}}
+	short := current
+	short.Images = []string{"b"}
+	budget := EstimateMessageTokens(current)
+	if budget <= EstimateTokens(current.Content)+4 || EstimateMessageTokens(short) != budget {
+		t.Fatal("vision allowance should depend on image count, not transport size")
+	}
+	fitted := FitHistoryToBudget([]domain.ModelMessage{short, current}, budget)
+	if !reflect.DeepEqual(fitted, []domain.ModelMessage{current}) {
+		t.Fatal("emergency fit must keep the newest image with its user turn")
+	}
+	text := conversationText([]domain.PositionedMessage{{Message: domain.Message{Role: "user", Images: current.Images}}})
+	if text != "主人：[图片]" {
+		t.Fatal("summary input must be text-only")
+	}
+}
+
 func TestClipToTokenBudget(t *testing.T) {
 	tests := []struct {
 		name      string

@@ -40,6 +40,23 @@
   scroll-padding-block: var(--chat-space-2);
 }
 
+/* 内容超出对白可视高度时用渐隐收束，取代在上边缘硬切；正文仍完整保留，滚动即可读到。
+   遮罩只覆盖上（下）三分之一左右，中段保持实心，避免整段发虚。 */
+.pane[data-view="dialogue"] .scrollport[data-fade="top"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 38%);
+  mask-image: linear-gradient(to bottom, transparent, #000 38%);
+}
+
+.pane[data-view="dialogue"] .scrollport[data-fade="bottom"] {
+  -webkit-mask-image: linear-gradient(to top, transparent, #000 38%);
+  mask-image: linear-gradient(to top, transparent, #000 38%);
+}
+
+.pane[data-view="dialogue"] .scrollport[data-fade="both"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 38%, #000 62%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 38%, #000 62%, transparent);
+}
+
 .pane[data-view="dialogue"] :is(.transcript, .emptyPane) {
   min-height: 0;
   gap: var(--chat-space-2);
@@ -66,7 +83,7 @@
   border-radius: calc(0.5lh + var(--chat-space-3));
   background:
     var(--chat-scene-sheen),
-    color-mix(in srgb, var(--scene-tint, var(--chat-scene-glass)) 72%, transparent);
+    color-mix(in srgb, var(--scene-tint, var(--chat-scene-glass)) 32%, transparent);
 }
 
 .pane[data-view="dialogue"] :is(.loadError, .loading) {
@@ -223,6 +240,13 @@
 
 .userText {
   white-space: pre-wrap;
+}
+
+.userMessageContent {
+  display: grid;
+  gap: var(--chat-space-2);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .messageStatus,

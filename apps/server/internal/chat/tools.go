@@ -189,6 +189,11 @@ func (g *Generations) streamWithTools(ctx context.Context, upstream domain.ToolM
 		}
 		working = append(working, domain.ModelMessage{Role: "assistant", Content: result.Content, ToolCalls: result.ToolCalls})
 		for index, call := range result.ToolCalls {
+			// Do not let an upstream echo reach either a plugin or the argument
+			// snapshot (including the over-budget branch below).
+			if echoesAttachment(call, history) {
+				return errors.New("chat: tool call contained image data")
+			}
 			if index >= maxToolCallsPerRound {
 				working = append(working, domain.ModelMessage{Role: "tool", ToolCallID: call.ID, Content: "Error: tool-call budget exceeded for this round; answer from the results already available."})
 				turn.record(toolCallRecord{Round: round + 1, Name: strings.TrimSpace(call.Function.Name), Arguments: sanitizeToolArguments(call.Function.Arguments), ArgumentsChars: utf8.RuneCountInString(call.Function.Arguments), OK: false, Error: "tool-call budget exceeded for this round"})
@@ -202,6 +207,26 @@ func (g *Generations) streamWithTools(ctx context.Context, upstream domain.ToolM
 		}
 	}
 	return errors.New("chat: model exceeded the tool-round limit")
+}
+
+func echoesAttachment(call domain.ModelToolCall, history []domain.ModelMessage) bool {
+	for _, message := range history {
+		if len(message.Images) == 0 {
+			continue
+		}
+		for _, value := range []string{call.Function.Name, call.Function.Arguments} {
+			if strings.Contains(value, "data:image/") || strings.Contains(value, `data:image\/`) {
+				return true
+			}
+			value = strings.ReplaceAll(value, `\/`, "/")
+			for _, image := range message.Images {
+				if _, payload, ok := strings.Cut(image, ","); ok && payload != "" && strings.Contains(value, payload) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func (g *Generations) executeModelTool(ctx context.Context, registry *plugin.Registry, call domain.ModelToolCall, scope plugin.ToolCallContext, turn *toolTurn, round int) string {

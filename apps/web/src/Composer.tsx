@@ -3,12 +3,13 @@ import { useReducedMotion } from "@mantine/hooks";
 import { messageLimit } from "@xder/contracts";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef, useState, type Ref } from "react";
+import { useComposerImages, type ComposerImageProps } from "./ComposerImages";
 import { Icon } from "./Icon";
 import type { ComposerExtension } from "./plugins/types";
 import type { ChatPhase } from "./useChat";
 import styles from "./Composer.module.css";
 
-interface ComposerProps {
+interface ComposerProps extends ComposerImageProps {
   inputRef: Ref<HTMLTextAreaElement>;
   draft: string;
   phase: ChatPhase;
@@ -41,6 +42,9 @@ const drawerEase: [number, number, number, number] = [0.22, 1, 0.36, 1];
 export function Composer({
   inputRef,
   draft,
+  images = [],
+  onImagesChange,
+  imageScope,
   phase,
   blocked,
   notice,
@@ -62,11 +66,29 @@ export function Composer({
   const shellRef = useRef<HTMLDivElement>(null);
   const plusRef = useRef<HTMLButtonElement>(null);
   const content = draft.trim();
+  const attachments = useComposerImages({
+    images,
+    onImagesChange,
+    imageScope,
+    disabled: speechMode || blocked || phase !== "idle",
+  });
+  const hasImages = images.length > 0;
+  const hasDraft = !!content || hasImages;
   const overLimit = content.length > messageLimit;
   const showCount = draft.length >= messageLimit * 0.9;
-  const canSend = phase === "idle" && !blocked && !!content && !overLimit;
+  const canSend =
+    phase === "idle" &&
+    !blocked &&
+    hasDraft &&
+    !overLimit &&
+    attachments.valid &&
+    !attachments.pending;
   const canStop = phase === "streaming" || phase === "stopping";
-  const phaseLabel = phaseText[phase];
+  const phaseLabel = attachments.pending
+    ? "正在处理图片…"
+    : !attachments.valid
+      ? "图片格式或大小不符合要求，请移除后重试。"
+      : phaseText[phase];
   const hasHint = Boolean(phaseLabel) || showCount;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const reduceMotion = useReducedMotion();
@@ -74,7 +96,8 @@ export function Composer({
   // empty and idle; typing or generating swaps that slot to send / stop.
   const hasActions = actions.length > 0;
   const plusVisible =
-    hasActions && (speechMode || (phase === "idle" && !content));
+    hasActions &&
+    (speechMode || (phase === "idle" && !hasDraft && !attachments.pending));
   const plusDisabled = actionsDisabled || (!speechMode && blocked);
   const drawerVisible = drawerOpen && plusVisible && !plusDisabled;
 
@@ -125,6 +148,8 @@ export function Composer({
   return (
     <footer
       className={styles.footer}
+      {...attachments.events}
+      data-dragging={attachments.dragging || undefined}
       onKeyDown={(event) => {
         if (event.key === "Escape" && drawerVisible) {
           event.stopPropagation();
@@ -134,15 +159,15 @@ export function Composer({
       }}
     >
       <div className={styles.shell} ref={shellRef}>
-        {notice && (
+        {(attachments.error || notice) && (
           <div role="alert" className={styles.notice}>
             <Icon name="alert" width="18" height="18" />
-            <span>{notice}</span>
+            <span>{attachments.error || notice}</span>
             <ActionIcon
               size="var(--chat-target-sm)"
               variant="subtle"
               aria-label="关闭提示"
-              onClick={onDismiss}
+              onClick={attachments.error ? attachments.dismiss : onDismiss}
             >
               <Icon name="close" width="16" height="16" />
             </ActionIcon>
@@ -155,6 +180,7 @@ export function Composer({
           </div>
         ) : (
           <>
+            {attachments.previews}
             <div
               className={styles.hint}
               id="composer-hints"
@@ -172,13 +198,24 @@ export function Composer({
               )}
               <span className={styles.srOnly}>
                 Enter 发送，Shift 加 Enter 换行。回复可能不准确，请自行核实。
+                {onImagesChange &&
+                  "支持选择、粘贴或拖放图片，最多 4 张，压缩后单张不超过 512 KiB、合计不超过 2 MiB。"}
               </span>
+              {onImagesChange && (
+                <span role="status" className={styles.srOnly}>
+                  已添加 {images.length} 张图片。
+                </span>
+              )}
             </div>
             <form
               className={styles.composer}
               data-voice-toggle={onSpeechStart ? "true" : undefined}
               aria-label="消息编辑器"
-              aria-busy={phase === "creating" || phase === "submitting"}
+              aria-busy={
+                attachments.pending ||
+                phase === "creating" ||
+                phase === "submitting"
+              }
               onSubmit={(event) => {
                 event.preventDefault();
                 if (canSend && !composing.current) onSend();
@@ -187,10 +224,14 @@ export function Composer({
               {speechMode === false && onSpeechStart && (
                 <button
                   type="button"
-                  className={styles.voiceToggle}
+                  className={styles.toolButton}
                   aria-label="切换到语音输入"
-                  title="点按开始说话，再点停止并发送语音"
-                  disabled={speechDisabled}
+                  title={
+                    hasImages || attachments.pending
+                      ? "请先发送或移除图片"
+                      : "点按开始说话，再点停止并发送语音"
+                  }
+                  disabled={speechDisabled || hasImages || attachments.pending}
                   onClick={onSpeechStart}
                 >
                   <Icon name="mic" width="21" height="21" />
@@ -236,6 +277,7 @@ export function Composer({
                     event.currentTarget.form?.requestSubmit();
                 }}
               />
+              {attachments.picker}
               {canStop ? (
                 <Button
                   type="button"

@@ -2,6 +2,7 @@ import {
   apiPrefix,
   ChatEventSchema,
   ErrorSchema,
+  GenerationRequestSchema,
   ModelConnectionSchema,
   ModelSettingsSchema,
   SessionDetailSchema,
@@ -153,7 +154,9 @@ export async function streamGeneration({
   sessionId,
   generationId,
   content,
+  images,
   messageType,
+  voiceReply,
   callId,
   audioBase64,
   speakerId,
@@ -164,7 +167,9 @@ export async function streamGeneration({
   sessionId: string;
   generationId: string;
   content: string;
+  images?: string[];
   messageType?: "text" | "voice_message" | "voice_call";
+  voiceReply?: boolean;
   callId?: string;
   audioBase64?: string;
   speakerId?: string;
@@ -172,21 +177,37 @@ export async function streamGeneration({
   signal: AbortSignal;
   onEvent: (event: ChatEvent) => void;
 }): Promise<Message[]> {
+  const payload = {
+    content,
+    generationId,
+    ...(images?.length ? { images } : {}),
+    ...(messageType ? { messageType } : {}),
+    ...(voiceReply ? { voiceReply: true } : {}),
+    ...(callId ? { callId } : {}),
+    ...(audioBase64 ? { audioBase64 } : {}),
+    ...(speakerId ? { speakerId } : {}),
+    ...(speakerName ? { speakerName } : {}),
+  };
+  if (images?.length) {
+    if (
+      (messageType ?? "text") !== "text" ||
+      callId ||
+      audioBase64 ||
+      speakerId ||
+      speakerName
+    )
+      throw new Error("图片不能与语音消息或通话一起发送。");
+    if (!Check(GenerationRequestSchema, payload))
+      throw new Error("图片消息格式无效，请重新选择图片。");
+  }
   const response = await request(generationPath(sessionId), {
     method: "POST",
     headers: {
       Accept: "text/event-stream",
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({
-      content,
-      generationId,
-      ...(messageType ? { messageType } : {}),
-      ...(callId ? { callId } : {}),
-      ...(audioBase64 ? { audioBase64 } : {}),
-      ...(speakerId ? { speakerId } : {}),
-      ...(speakerName ? { speakerName } : {}),
-    }),
+    body: JSON.stringify(payload),
+    ...(images?.length ? { redirect: "error" as const } : {}),
     signal,
   });
   const mediaType = response.headers
@@ -202,7 +223,8 @@ export async function streamGeneration({
   const decoder = new TextDecoder();
   const flow: { started: boolean; terminal?: Message[] } = { started: false };
   const parser = createParser({
-    maxBufferSize: 4_000_000,
+    // start 回传用户图片：3 MiB 二进制编码后已有 4 MiB，另需容纳正文和 JSON。
+    maxBufferSize: images?.length ? 5 * 1024 * 1024 : 4_000_000,
     onError(error) {
       if (error.type === "max-buffer-size-exceeded")
         throw new Error("回复流中的单条消息过大。");

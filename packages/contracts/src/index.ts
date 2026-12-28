@@ -20,9 +20,16 @@ export const MessageAudioSchema = Type.Object({
   id: IdSchema,
   durationMs: Type.Integer({ minimum: 0 }),
 });
-export const MessageSchema = Type.Object({
+// The server checks the decoded size, dimensions, format and image data.
+export const MessageImagesSchema = Type.Array(
+  Type.String({
+    pattern: "^data:image/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$",
+    maxLength: "data:image/jpeg;base64,".length + 4 * Math.ceil((1 << 20) / 3),
+  }),
+  { minItems: 1, maxItems: 4 },
+);
+const MessageBaseSchema = Type.Object({
   id: IdSchema,
-  role: Type.Union([Type.Literal("user"), Type.Literal("assistant")]),
   content: Type.String(),
   status: MessageStatusSchema,
   createdAt: Type.String(),
@@ -31,6 +38,22 @@ export const MessageSchema = Type.Object({
   speakerName: Type.Optional(Type.String({ maxLength: 80 })),
   audio: Type.Optional(MessageAudioSchema),
 });
+// Image attachments are user input; assistant messages intentionally reject them.
+const UserMessageSchema = Type.Intersect([
+  MessageBaseSchema,
+  Type.Object({
+    role: Type.Literal("user"),
+    images: Type.Optional(MessageImagesSchema),
+  }),
+]);
+const AssistantMessageSchema = Type.Intersect([
+  MessageBaseSchema,
+  Type.Object({
+    role: Type.Literal("assistant"),
+    images: Type.Optional(Type.Never()),
+  }),
+]);
+export const MessageSchema = Type.Union([UserMessageSchema, AssistantMessageSchema]);
 export const VoiceCallStatusSchema = Type.Union([
   Type.Literal("ringing"),
   Type.Literal("active"),
@@ -223,9 +246,10 @@ export const ModelSettingsRequestSchema = Type.Union([
   ),
 ]);
 export const ModelConnectionSchema = Type.Object({ ok: Type.Literal(true) });
-export const GenerationRequestSchema = Type.Object(
+const generationWithoutImages = Type.Object(
   {
-    content: Type.String({ minLength: 1, maxLength: messageLimit }),
+    content: Type.String({ minLength: 1, maxLength: messageLimit, pattern: "\\S" }),
+    images: Type.Optional(Type.Never()),
     generationId: IdSchema,
     /** Message kind shown to the model: text, voice message (语音条), or live voice call. */
     messageType: Type.Optional(
@@ -235,6 +259,8 @@ export const GenerationRequestSchema = Type.Object(
         Type.Literal("voice_call"),
       ]),
     ),
+    /** Prefer spoken output without changing the type of the user message. */
+    voiceReply: Type.Optional(Type.Boolean()),
     /** Voice call bubble this call turn belongs to (voice_call messageType only). */
     callId: Type.Optional(IdSchema),
     /** A 16 kHz mono PCM WAV recording kept with the user message. */
@@ -246,6 +272,23 @@ export const GenerationRequestSchema = Type.Object(
   },
   { additionalProperties: false },
 );
+export const GenerationRequestSchema = Type.Union([
+  generationWithoutImages,
+  Type.Object(
+    {
+      content: Type.String({ maxLength: messageLimit }),
+      generationId: IdSchema,
+      images: MessageImagesSchema,
+      messageType: Type.Optional(Type.Literal("text")),
+      voiceReply: Type.Optional(Type.Boolean()),
+      callId: Type.Optional(Type.Never()),
+      audioBase64: Type.Optional(Type.Never()),
+      speakerId: Type.Optional(Type.Never()),
+      speakerName: Type.Optional(Type.Never()),
+    },
+    { additionalProperties: false },
+  ),
+]);
 export const StopResultSchema = Type.Object({ stopping: Type.Boolean() });
 export const VoiceEngineStateSchema = Type.Union([
   Type.Literal("missing"),

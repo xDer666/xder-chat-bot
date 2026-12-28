@@ -376,7 +376,22 @@ func (s *Server) handleGetSession(writer *responseRecorder, request *http.Reques
 		}
 	} else {
 		if runtime != nil {
-			runtime.DecorateSession(detail)
+			// Session decorators may enrich the public view, but attachments are
+			// host-owned data and must never enter a plugin callback. Decorate a
+			// clone without Images, then restore original images by message id.
+			imagesByID := make(map[string][]string, len(detail.Messages))
+			decorated := *detail
+			decorated.Messages = make([]domain.Message, len(detail.Messages))
+			for index, message := range detail.Messages {
+				imagesByID[message.ID] = message.Images
+				message.Images = nil
+				decorated.Messages[index] = message
+			}
+			runtime.DecorateSession(&decorated)
+			for index := range decorated.Messages {
+				decorated.Messages[index].Images = imagesByID[decorated.Messages[index].ID]
+			}
+			*detail = decorated
 		}
 	}
 	respondJSON(writer, http.StatusOK, detail)

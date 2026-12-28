@@ -150,6 +150,11 @@ class StreamedSpokenReply implements SpokenReplyStream {
     this.flush();
   }
 
+  get remainingMs() {
+    // 未排入 WebAudio 时走整段补播，按保存的音频时长计。
+    return liveSpeechPlayer.scheduledBlocks ? liveSpeechPlayer.remainingMs : undefined;
+  }
+
   finish(messageId: string): Promise<MessageAudio | null> {
     // 幂等：聊天层在停止/失败路径上可能再收一次尾，不要合成第二遍。
     this.finishing ??= this.settle(messageId);

@@ -7,7 +7,6 @@ import { companionHref } from "./companionRoutes";
 import { HomeSeascape, Shoal } from "./HomeSeascape";
 import { HomeSticker } from "./HomeSticker";
 import { Icon } from "./Icon";
-import { ThemeControl } from "./ThemeControl";
 import { sessionsKey } from "./useChat";
 import { companionName } from "./WhaleCompanion";
 import styles from "./Home.module.css";
@@ -47,19 +46,16 @@ export function Home({ onOpenPlugins }: { onOpenPlugins: () => void }) {
           <img src="/companion.svg" width="34" height="34" alt="" />
           XDerChatBot
         </div>
-        <div className={styles.tools}>
-          <Button
-            className={styles.settings}
-            variant="subtle"
-            aria-label="模型配置"
-            title={`配置${companionName}的对话模型`}
-            onClick={onOpenPlugins}
-          >
-            <Icon name="settings" width="19" height="19" />
-            <span className={styles.settingLabel}>模型配置</span>
-          </Button>
-          <ThemeControl />
-        </div>
+        <Button
+          className={styles.settings}
+          variant="subtle"
+          aria-label="模型配置"
+          title={`配置${companionName}的对话模型`}
+          onClick={onOpenPlugins}
+        >
+          <Icon name="settings" width="19" height="19" />
+          <span className={styles.settingLabel}>模型配置</span>
+        </Button>
       </header>
       <section className={styles.scene} aria-label="陪伴伙伴">
         <ul className={styles.people}>

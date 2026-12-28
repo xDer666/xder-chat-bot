@@ -103,13 +103,58 @@ var openAIClient = &http.Client{
 
 // chatCompletionRequest is the JSON body of one Chat Completions request.
 type chatCompletionRequest struct {
-	Model           string                `json:"model"`
-	Messages        []domain.ModelMessage `json:"messages"`
-	Stream          bool                  `json:"stream"`
-	StreamOptions   *streamOptions        `json:"stream_options,omitempty"`
-	ReasoningEffort string                `json:"reasoning_effort,omitempty"`
-	Tools           []chatCompletionTool  `json:"tools,omitempty"`
-	ToolChoice      string                `json:"tool_choice,omitempty"`
+	Model           string                  `json:"model"`
+	Messages        []chatCompletionMessage `json:"messages"`
+	Stream          bool                    `json:"stream"`
+	StreamOptions   *streamOptions          `json:"stream_options,omitempty"`
+	ReasoningEffort string                  `json:"reasoning_effort,omitempty"`
+	Tools           []chatCompletionTool    `json:"tools,omitempty"`
+	ToolChoice      string                  `json:"tool_choice,omitempty"`
+}
+
+// Only this wire representation may serialize images. ModelMessage stays
+// text-only in diagnostic snapshots and anywhere else it is marshaled.
+type chatCompletionMessage struct {
+	Role       string                 `json:"role"`
+	Content    any                    `json:"content"` // string or []contentPart
+	ToolCalls  []domain.ModelToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string                 `json:"tool_call_id,omitempty"`
+}
+
+type contentPart struct {
+	Type     string    `json:"type"`
+	Text     string    `json:"text,omitempty"`
+	ImageURL *imageURL `json:"image_url,omitempty"`
+}
+
+type imageURL struct {
+	URL string `json:"url"`
+}
+
+func requestMessages(messages []domain.ModelMessage) ([]chatCompletionMessage, error) {
+	out := make([]chatCompletionMessage, len(messages))
+	for i, message := range messages {
+		out[i] = chatCompletionMessage{Role: message.Role, Content: message.Content, ToolCalls: message.ToolCalls, ToolCallID: message.ToolCallID}
+		if message.Role != "user" || len(message.Images) == 0 {
+			continue
+		}
+		text := message.Content
+		if trimJSSpace(text) == "" {
+			text = "[图片]"
+		}
+		parts := make([]contentPart, 0, 1+len(message.Images))
+		parts = append(parts, contentPart{Type: "text", Text: text})
+		for _, image := range message.Images {
+			// Upload validation checks the actual bytes. Never turn a corrupt
+			// or non-uploaded history value into a provider-side URL fetch.
+			if !strings.HasPrefix(image, "data:image/png;base64,") && !strings.HasPrefix(image, "data:image/jpeg;base64,") {
+				return nil, errors.New("invalid chat image data URL")
+			}
+			parts = append(parts, contentPart{Type: "image_url", ImageURL: &imageURL{URL: image}})
+		}
+		out[i].Content = parts
+	}
+	return out, nil
 }
 
 // streamOptions is the stream_options object of one request. include_usage 让上游
@@ -167,13 +212,14 @@ const maxStreamAttempts = 3
 // normalized to an empty JSON array when nil, matching JSON.stringify of an
 // empty JS array. options 决定这次请求带哪些可选字段。
 func requestOpenAIWithTools(ctx context.Context, cfg config.ModelConfig, messages []domain.ModelMessage, options requestOptions, tools []domain.ModelToolSpec) (*http.Response, error) {
-	if messages == nil {
-		messages = []domain.ModelMessage{}
+	formattedMessages, err := requestMessages(messages)
+	if err != nil {
+		return nil, err
 	}
 	formattedTools, choice := requestTools(tools)
 	body := chatCompletionRequest{
 		Model:           cfg.Model,
-		Messages:        messages,
+		Messages:        formattedMessages,
 		Stream:          true,
 		ReasoningEffort: options.ReasoningEffort,
 		Tools:           formattedTools,
@@ -351,7 +397,28 @@ func streamOpenAI(ctx context.Context, cfg config.ModelConfig, messages []domain
 		return err
 	}
 	defer events.Close()
-	return readSSEStreamWithUsage(ctx, events, emit, sink)
+	return safeModelError(messages, readSSEStreamWithUsage(ctx, events, emit, sink))
+}
+
+// Providers may echo (even partially or escaped) a rejected input in HTTP
+// bodies or SSE error events. Keep the error type and status, not the body.
+func safeModelError(messages []domain.ModelMessage, err error) error {
+	if err == nil {
+		return nil
+	}
+	for _, message := range messages {
+		if len(message.Images) == 0 {
+			continue
+		}
+		switch e := err.(type) {
+		case *ModelResponseError:
+			return &ModelResponseError{Status: e.Status, MediaType: e.MediaType}
+		case *UpstreamEventError:
+			return &UpstreamEventError{}
+		}
+		break
+	}
+	return err
 }
 
 // openCompletionStream 完成「发请求 → 按上游兼容性逐项降级 → 确认这确实是 SSE」
@@ -401,7 +468,7 @@ func openCompletionStream(ctx context.Context, cfg config.ModelConfig, messages 
 				continue
 			}
 		}
-		return nil, &ModelResponseError{Status: status, MediaType: mediaTypeValue(mediaType), BodyExcerpt: excerpt}
+		return nil, safeModelError(messages, &ModelResponseError{Status: status, MediaType: mediaTypeValue(mediaType), BodyExcerpt: excerpt})
 	}
 }
 

@@ -1,7 +1,7 @@
 /*
  * 聊天右上角菜单的约定（改之前先读完）：
  *
- * 这里只放宿主自己的界面能力：聊天记录、界面主题、插件管理。
+ * 这里只放宿主自己的界面能力：聊天记录、插件管理。
  * 任何「与某个插件有关」的功能入口都必须出现在「插件管理 → 该插件详情页」里，由插件自己的
  * 面板承载（注册表见 plugins/panels/registry.ts）；需要挂到聊天里的按钮请走插件的 chrome
  * 扩展（extra menu items / composer actions），那是插件在运行时提供的，不是写死在这里。
@@ -10,18 +10,11 @@
  * 体系之外：插件停用时用户看不出这些功能属于谁，也没法把它们当成插件的一部分去维护。
  * 现在它们统一由 core-chat「基础对话」插件的面板提供，请不要再加回来。
  */
-import { ActionIcon, Menu, useMantineColorScheme } from "@mantine/core";
-import type { MantineColorScheme } from "@mantine/core";
+import { ActionIcon, Menu } from "@mantine/core";
 import { useReducedMotion } from "@mantine/hooks";
 import { Icon } from "./Icon";
 import type { MenuExtensionItem } from "./plugins/types";
 import styles from "./ChatMenu.module.css";
-
-const themes = {
-  auto: { icon: "system", label: "跟随系统" },
-  light: { icon: "sun", label: "浅色" },
-  dark: { icon: "moon", label: "深色" },
-} as const;
 
 interface ChatMenuProps {
   onOpenHistory: () => void;
@@ -35,7 +28,6 @@ export function ChatMenu({
   extensionItems = [],
   onOpenPlugins,
 }: ChatMenuProps) {
-  const { colorScheme, setColorScheme } = useMantineColorScheme();
   const reduceMotion = useReducedMotion();
 
   return (
@@ -84,21 +76,6 @@ export function ChatMenu({
             插件管理
           </Menu.Item>
         )}
-        <Menu.Divider className={styles.divider} />
-        <Menu.Label className={styles.label}>界面主题</Menu.Label>
-        <Menu.RadioGroup
-          value={colorScheme}
-          onChange={(value) => setColorScheme(value as MantineColorScheme)}
-        >
-          {(Object.keys(themes) as MantineColorScheme[]).map((value) => (
-            <Menu.RadioItem key={value} value={value} className={styles.item}>
-              <span className={styles.itemContent}>
-                <Icon name={themes[value].icon} width="18" height="18" />
-                <span>{themes[value].label}</span>
-              </span>
-            </Menu.RadioItem>
-          ))}
-        </Menu.RadioGroup>
       </Menu.Dropdown>
     </Menu>
   );

@@ -46,8 +46,8 @@ export function defaultForegroundBounds(workArea: Rect): Rect {
 }
 
 /**
- * 立绘形态的位置：当前显示器 workArea 的右下角，保留 COMPANION_MARGIN。
- * workArea 比基准尺寸还小时，先缩到 workArea 尺寸并把边距压到四分之一以内。
+ * 陪伴窗右侧保留边距，下边缘对齐工作区底边（底部任务栏的上沿）。
+ * 工作区过小时优先保证窗口完整可见。
  */
 export function companionBounds(workArea: Rect): Rect {
   const width = Math.max(1, Math.min(COMPANION_SIZE.width, workArea.width));
@@ -55,8 +55,8 @@ export function companionBounds(workArea: Rect): Rect {
   const marginLimit = Math.floor(Math.min(workArea.width, workArea.height) / 4);
   const margin = clamp(COMPANION_MARGIN, 0, marginLimit);
   return {
-    x: workArea.x + workArea.width - width - margin,
-    y: workArea.y + workArea.height - height - margin,
+    x: workArea.x + workArea.width - width - Math.min(margin, workArea.width - width),
+    y: workArea.y + workArea.height - height,
     width,
     height,
   };

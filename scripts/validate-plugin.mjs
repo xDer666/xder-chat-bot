@@ -30,10 +30,12 @@ const PLACEHOLDER = /__[A-Z][A-Z0-9_]*__/;
 
 // plugin.json 允许的字段，与 pluginhost.Package / DeclarativeMCPServer / DeclarativeSkill / PackageUI / plugin.ConfigField
 // 的 json tag 一一对应。DisallowUnknownFields 对嵌套对象同样生效，所以每一层都要查。
-const MANIFEST_FIELDS = new Set(["id", "name", "version", "description", "kind", "official", "native", "config", "mcpServers", "skills", "systemPrompt", "ui"]);
+const MANIFEST_FIELDS = new Set(["id", "name", "version", "description", "kind", "official", "native", "config", "mcpServers", "skills", "systemPrompt", "diagnostics", "ui"]);
 const CONFIG_FIELDS = new Set(["key", "label", "description", "type", "default", "options", "group", "advanced", "secret", "restartRequired", "min", "max", "placeholder"]);
 const OPTION_FIELDS = new Set(["value", "label"]);
-const SERVER_FIELDS = new Set(["id", "command", "args", "env", "cwd", "hiddenTools"]);
+const SERVER_FIELDS = new Set(["id", "command", "args", "env", "cwd", "hiddenTools", "toolRules"]);
+const TOOL_RULE_FIELDS = new Set(["tool", "exposeAs", "hidden", "requireConfig"]);
+const DIAGNOSTICS_FIELDS = new Set(["tool", "timeoutMs", "cacheSeconds"]);
 const SYSTEM_PROMPT_FIELDS = new Set(["sections"]);
 const PROMPT_SECTION_FIELDS = new Set(["name", "order", "tool", "timeoutMs", "maxChars", "cacheSeconds"]);
 const SKILL_FIELDS = new Set(["name", "description", "path"]);
@@ -57,8 +59,9 @@ function isObject(value) {
 
 function isAbsoluteish(target) {
   if (path.isAbsolute(target)) return true;
-  // Windows 盘符相对路径（C:foo）与 UNC：宿主按绝对路径处理时应当先被拦住。
-  if (/^[A-Za-z]:/.test(target)) return true;
+  // Windows 盘符只有 C:/... 或 C:\\... 是绝对路径；C:foo 是相对路径。
+  if (/^[A-Za-z]:[\\/]/.test(target)) return true;
+  // POSIX / UNC paths.
   const first = target.charCodeAt(0);
   const second = target.charCodeAt(1);
   return (first === BACKSLASH || first === SLASH) && (second === BACKSLASH || second === SLASH);
@@ -179,20 +182,15 @@ function checkKind(manifest) {
   let inferred = null;
   if (servers > 0 && skills > 0) inferred = "bundle";
   else if (servers > 0) inferred = "mcp";
-  else if (skills > 0) inferred = "skills";
+  else inferred = "skills";
 
   const declared = manifest.kind;
   if (declared === undefined || declared === null || declared === "") {
-    if (inferred === null) warn("只有 ui 的包会被宿主推断成 kind=skills（仅影响分类展示）；以后加技能或 MCP 时记得显式写 kind");
-    else pass("kind 省略，由宿主推断为 " + inferred);
+    pass("kind 省略，由宿主推断为 " + inferred);
     return;
   }
   if (typeof declared !== "string" || !KINDS.has(declared)) {
     fail("kind \"" + String(declared) + "\" 不合法：只能是 mcp / skills / bundle");
-    return;
-  }
-  if (inferred === null) {
-    warn("kind=\"" + declared + "\" 与贡献（只有 ui）对不上；宿主不校验一致性，只影响分类展示");
     return;
   }
   if (declared !== inferred) {
@@ -200,6 +198,33 @@ function checkKind(manifest) {
     return;
   }
   pass("kind 与贡献一致：" + declared);
+}
+
+function validToolName(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > 64) return false;
+  return /^[A-Za-z_-][A-Za-z0-9_-]*$/.test(value);
+}
+
+// The host expands these four namespaces in command/args/env/cwd. Unknown
+// placeholders are left literal by the host, so report them before publishing.
+function checkTemplateVariables(label, value, configKeys) {
+  if (typeof value !== "string") return true;
+  let clean = true;
+  for (const match of value.matchAll(/\$\{([^}]+)\}/g)) {
+    const token = match[1];
+    if (token === "character.id" || token === "character.dir" || token === "package.dir") continue;
+    if (token.startsWith("config.")) {
+      const key = token.slice("config.".length);
+      if (!configKeys.includes(key)) {
+        fail(label + " 引用了未声明的配置项 ${" + token + "}：宿主会把它原样传给子进程");
+        clean = false;
+      }
+      continue;
+    }
+    fail(label + " 含未知变量 ${" + token + "}：仅支持 ${character.id}、${character.dir}、${package.dir} 与 ${config.<key>}");
+    clean = false;
+  }
+  return clean;
 }
 
 // ───────────────────────────── config ─────────────────────────────
@@ -358,9 +383,10 @@ function checkServers(manifest, configKeys) {
       clean = false;
     } else {
       const slashedCommand = toSlash(command.trim());
+      if (!checkTemplateVariables(label + ".command", command, configKeys)) clean = false;
       if (PLACEHOLDER.test(slashedCommand)) {
         warn(label + " 的 command 含占位符，记得替换成真实可执行文件：" + command);
-      } else if (slashedCommand.includes("/")) {
+      } else if (slashedCommand.includes("/") && !/\$\{[^}]+\}/.test(slashedCommand)) {
         if (!isAbsoluteish(slashedCommand)) {
           fail(label + " 的 command 看起来是路径但不是绝对路径（\"" + command + "\"）。宿主不经过 shell、也不解析包内相对路径，请写绝对路径或 PATH 里的可执行名");
           clean = false;
@@ -382,12 +408,7 @@ function checkServers(manifest, configKeys) {
           } else if (toSlash(value).includes("/")) {
             warn(label + ".args[" + argIndex + "] 是相对路径（\"" + value + "\"）：它按 cwd 解析，确认 cwd 写了包目录的绝对路径");
           }
-          for (const match of value.matchAll(/\$\{config\.([A-Za-z0-9_]+)\}/g)) {
-            if (!configKeys.includes(match[1])) {
-              fail(label + ".args[" + argIndex + "] 引用了未声明的配置项 ${config." + match[1] + "}：宿主只会替换已声明的 key，剩下的会原样传给子进程");
-              clean = false;
-            }
-          }
+           if (!checkTemplateVariables(label + ".args[" + argIndex + "]", value, configKeys)) clean = false;
         });
       }
     }
@@ -402,6 +423,7 @@ function checkServers(manifest, configKeys) {
             fail(label + ".env." + envKey + " 的值必须是字符串");
             clean = false;
           }
+          if (!checkTemplateVariables(label + ".env." + envKey, envValue, configKeys)) clean = false;
           if (/secret|token|password|key/i.test(envKey) && typeof envValue === "string" && envValue !== "" && !PLACEHOLDER.test(envValue) && !envValue.includes("${config.")) {
             warn(label + ".env." + envKey + " 看起来是密钥，却明文写在清单里；改用 \"${config.<key>}\" 插值，让密钥只留在人物配置里");
           }
@@ -409,13 +431,15 @@ function checkServers(manifest, configKeys) {
       }
     }
 
-    if (server.cwd !== undefined && server.cwd !== null) {
+      if (server.cwd !== undefined && server.cwd !== null) {
       if (typeof server.cwd !== "string") {
         fail(label + " 的 cwd 必须是字符串");
         clean = false;
       } else if (PLACEHOLDER.test(server.cwd)) {
         warn(label + " 的 cwd 还是占位符 \"" + server.cwd + "\"：请填最终部署的包目录绝对路径（含包名，用正斜杠），不是草稿目录或 plugin-packages 父目录");
-      } else if (!isAbsoluteish(toSlash(server.cwd))) {
+      } else if (!checkTemplateVariables(label + ".cwd", server.cwd, configKeys)) {
+        clean = false;
+      } else if (!/\$\{[^}]+\}/.test(server.cwd) && !isAbsoluteish(toSlash(server.cwd))) {
         fail(label + " 的 cwd 必须是绝对路径（\"" + server.cwd + "\"）；相对路径会按宿主进程的工作目录解析");
         clean = false;
       }
@@ -430,6 +454,40 @@ function checkServers(manifest, configKeys) {
         clean = false;
       } else {
         pass(label + " 的 hiddenTools 仅供宿主提示词调用，不会暴露给模型");
+      }
+    }
+
+    if (server.toolRules !== undefined) {
+      if (!Array.isArray(server.toolRules)) {
+        fail(label + " 的 toolRules 必须是数组");
+        clean = false;
+      } else {
+        const ruleNames = new Set();
+        server.toolRules.forEach((rule, ruleIndex) => {
+          const ruleLabel = label + ".toolRules[" + ruleIndex + "]";
+          if (!isObject(rule)) { fail(ruleLabel + " 必须是对象"); clean = false; return; }
+          if (unknownKeys(rule, TOOL_RULE_FIELDS, ruleLabel).length > 0) clean = false;
+          if (typeof rule.tool !== "string" || rule.tool.trim() === "") {
+            fail(ruleLabel + " 缺少非空 tool（tools/list 返回的原始工具名）"); clean = false;
+          } else if (ruleNames.has(rule.tool)) {
+            fail(label + " 的 toolRules 不能重复 tool：" + rule.tool); clean = false;
+          } else ruleNames.add(rule.tool);
+          if (rule.exposeAs !== undefined && (typeof rule.exposeAs !== "string" || !validToolName(rule.exposeAs))) {
+            fail(ruleLabel + " 的 exposeAs 必须是 1–64 字符、以字母/下划线/连字符开头的工具名"); clean = false;
+          }
+          if (rule.hidden !== undefined && typeof rule.hidden !== "boolean") {
+            fail(ruleLabel + " 的 hidden 必须是布尔值"); clean = false;
+          }
+          if (rule.requireConfig !== undefined) {
+            if (!isObject(rule.requireConfig)) {
+              fail(ruleLabel + " 的 requireConfig 必须是对象"); clean = false;
+            } else {
+              for (const key of Object.keys(rule.requireConfig)) {
+                if (!configKeys.includes(key)) { fail(ruleLabel + " requireConfig 引用了未声明配置项：" + key); clean = false; }
+              }
+            }
+          }
+        });
       }
     }
   });
@@ -549,6 +607,10 @@ function checkSystemPrompt(manifest) {
       fail(label + " 缺少非空 tool（tools/list 返回的原始 MCP 工具名）");
       clean = false;
     }
+    if (section.order !== undefined && !Number.isInteger(section.order)) {
+      fail(label + " 的 order 必须是整数");
+      clean = false;
+    }
     for (const [key, max] of [["timeoutMs", 120000], ["maxChars", 1000000], ["cacheSeconds", 86400]]) {
       if (section[key] !== undefined && (!Number.isInteger(section[key]) || section[key] < 0 || section[key] > max)) {
         fail(label + " 的 " + key + " 必须是 0 到 " + max + " 的整数");
@@ -557,6 +619,26 @@ function checkSystemPrompt(manifest) {
     }
   });
   if (clean) pass("systemPrompt：" + sections.length + " 个动态 section 声明通过检查");
+}
+
+function checkDiagnostics(manifest, hiddenTools, hiddenRuleTools) {
+  if (manifest.diagnostics === undefined || manifest.diagnostics === null) return;
+  if (!isObject(manifest.diagnostics)) {
+    fail("diagnostics 必须是对象 {\"tool\",\"timeoutMs\",\"cacheSeconds\"}");
+    return;
+  }
+  if (unknownKeys(manifest.diagnostics, DIAGNOSTICS_FIELDS, "diagnostics").length > 0) return;
+  const tool = manifest.diagnostics.tool;
+  if (typeof tool !== "string" || tool.trim() === "") fail("diagnostics.tool 必须是非空的 MCP 原始工具名");
+  for (const [key, max] of [["timeoutMs", 120000], ["cacheSeconds", 86400]]) {
+    if (manifest.diagnostics[key] !== undefined && (!Number.isInteger(manifest.diagnostics[key]) || manifest.diagnostics[key] < 0 || manifest.diagnostics[key] > max)) {
+      fail("diagnostics." + key + " 必须是 0 到 " + max + " 的整数");
+    }
+  }
+  if (typeof tool === "string" && Array.isArray(hiddenTools) && Array.isArray(hiddenRuleTools) && !hiddenTools.includes(tool) && !hiddenRuleTools.includes(tool)) {
+    warn("diagnostics.tool \"" + tool + "\" 没有列在 hiddenTools；它会同时暴露给模型，除非 toolRules 另行隐藏");
+  }
+  pass("diagnostics：工具与超时/缓存范围通过检查");
 }
 
 // ───────────────────────────── ui ─────────────────────────────
@@ -880,6 +962,9 @@ function main() {
   checkServers(manifest, configKeys);
   checkSkills(manifest, root);
   checkSystemPrompt(manifest);
+  const hiddenTools = Array.isArray(manifest.mcpServers) ? manifest.mcpServers.flatMap((server) => Array.isArray(server.hiddenTools) ? server.hiddenTools : []) : [];
+  const hiddenRuleTools = Array.isArray(manifest.mcpServers) ? manifest.mcpServers.flatMap((server) => Array.isArray(server.toolRules) ? server.toolRules.filter((rule) => isObject(rule) && rule.hidden === true && typeof rule.tool === "string").map((rule) => rule.tool) : []) : [];
+  checkDiagnostics(manifest, hiddenTools, hiddenRuleTools);
   checkUi(manifest, root);
   checkHygiene(root);
 

@@ -196,6 +196,87 @@ func TestProbeMockSucceeds(t *testing.T) {
 	}
 }
 
+func TestOpenAIImagePartsSurviveRetryAndToolContinuation(t *testing.T) {
+	recorder := &upstreamRecorder{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		recorder.add(readCapturedRequest(t, r))
+		if len(recorder.all()) == 1 {
+			http.Error(w, "unsupported reasoning_effort", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		writeDeltaFrame(t, w, "ok")
+		writeDone(w)
+	}))
+	defer server.Close()
+	stream := New(openAIConfig(server), 0)
+	images := []string{"data:image/png;base64,YQ==", "data:image/jpeg;base64,Yg=="}
+	messages := []domain.ModelMessage{{Role: "user", Content: "说明", Images: images}}
+	tools := []domain.ModelToolSpec{{Name: "example"}}
+	if _, err := stream.(domain.ToolModelStream).StreamWithTools(t.Context(), messages, tools, nil); err != nil {
+		t.Fatal(err)
+	}
+	call := domain.ModelToolCall{ID: "c1", Type: "function"}
+	call.Function.Name, call.Function.Arguments = "example", "{}"
+	continued := append(messages, domain.ModelMessage{Role: "assistant", ToolCalls: []domain.ModelToolCall{call}}, domain.ModelMessage{Role: "tool", Content: "result", ToolCallID: call.ID})
+	if err := stream.Stream(t.Context(), continued, nil); err != nil {
+		t.Fatal(err)
+	}
+	requests := recorder.all()
+	if len(requests) != 3 {
+		t.Fatalf("expected retry and continuation, got %d requests", len(requests))
+	}
+	want := map[string]any{"role": "user", "content": []any{
+		map[string]any{"type": "text", "text": "说明"},
+		map[string]any{"type": "image_url", "image_url": map[string]any{"url": images[0]}},
+		map[string]any{"type": "image_url", "image_url": map[string]any{"url": images[1]}},
+	}}
+	for i, request := range requests {
+		wire, ok := request.Body["messages"].([]any)
+		if !ok || len(wire) == 0 || !reflect.DeepEqual(wire[0], want) {
+			t.Fatalf("incorrect multimodal parts in attempt %d", i+1)
+		}
+		if i == 2 && (len(wire) != 3 || wire[1].(map[string]any)["tool_calls"] == nil || wire[2].(map[string]any)["tool_call_id"] != call.ID) {
+			t.Fatal("continuation lost tool metadata")
+		}
+	}
+	if snapshot, err := json.Marshal(messages); err != nil || strings.Contains(string(snapshot), "data:image") {
+		t.Fatal("generic message serialization must not include image payloads")
+	}
+	if err := stream.Stream(t.Context(), []domain.ModelMessage{{Role: "user", Content: "next"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	requests = recorder.all()
+	plain := []any{map[string]any{"role": "user", "content": "next"}}
+	if !reflect.DeepEqual(requests[len(requests)-1].Body["messages"], plain) {
+		t.Fatal("a fresh text request must not inherit images from the previous request")
+	}
+}
+
+func TestOpenAIImageErrorsOmitProviderEcho(t *testing.T) {
+	image := "data:image/png;base64,YQ=="
+	messages := []domain.ModelMessage{{Role: "user", Images: []string{image}}}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if readCapturedRequest(t, r).Body["tools"] == nil {
+			http.Error(w, image, http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "event: error\ndata: %s\n\n", image)
+	}))
+	defer server.Close()
+	stream := New(openAIConfig(server), 0)
+	var responseErr *ModelResponseError
+	if err := stream.Stream(t.Context(), messages, nil); !errors.As(err, &responseErr) || responseErr.Status != http.StatusBadGateway || responseErr.BodyExcerpt != "" {
+		t.Fatal("image request HTTP errors must retain status but discard the echoed body")
+	}
+	_, err := stream.(domain.ToolModelStream).StreamWithTools(t.Context(), messages, []domain.ModelToolSpec{{Name: "example"}}, nil)
+	var eventErr *UpstreamEventError
+	if !errors.As(err, &eventErr) || eventErr.UpstreamEvent != "" {
+		t.Fatal("image request SSE errors must discard the echoed event")
+	}
+}
+
 func TestOpenAIStreamSendsRequestAndReportsAttempt(t *testing.T) {
 	recorder := &upstreamRecorder{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

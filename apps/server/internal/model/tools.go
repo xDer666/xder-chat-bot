@@ -51,7 +51,7 @@ func streamOpenAITools(ctx context.Context, cfg config.ModelConfig, messages []d
 		return emit(delta)
 	}, pending, sink)
 	if err != nil {
-		return domain.ToolStreamResult{}, err
+		return domain.ToolStreamResult{}, safeModelError(messages, err)
 	}
 	indexes := make([]int, 0, len(pending))
 	for index := range pending {

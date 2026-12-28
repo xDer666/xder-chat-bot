@@ -55,18 +55,6 @@
   --chat-home-glint: #ffffff;
   --chat-home-sheen: #ffffffd9;
   --chat-home-halo: #a5e2de70;
-  /* 卧室原片左侧是暖色书桌，右侧是蓝紫窗景。底色在首帧加载前可见。 */
-  --chat-portrait-bg:
-    radial-gradient(ellipse at 72% 32%, #a4b7ec, transparent 42%),
-    linear-gradient(130deg, #f5c7b3, #edb0bd 53%, #b58ca8);
-  --chat-bedroom-top: transparent;
-  --chat-bedroom-light: linear-gradient(#ffeced0d 48%, #4d284829);
-  --chat-scene-glass: #fff9f8;
-  --chat-scene-outgoing: #baeadb;
-  --chat-scene-sheen: linear-gradient(155deg, #ffffff42, #ffffff05 55%, #fff0dc14);
-  --chat-scene-shadow: inset 0 1px 0 #ffffffb3, inset 0 0 0 1px #ffffff40, 0 3px 12px -8px #54332947;
-  --chat-scene-filter: saturate(108%) brightness(1.04);
-  --chat-scene-focus: #75485c;
   --chat-typing-dot: #6da58a;
   --chat-input-bg: #ffffff;
   --chat-placeholder: #686868;
@@ -112,12 +100,13 @@
   --chat-motion: 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-:root[data-mantine-color-scheme="dark"] {
+/* 聊天主区固定深色。抽屉、菜单等门户留在浅色外壳中。 */
+main[data-mantine-color-scheme="dark"] {
   color-scheme: dark;
+  color: var(--chat-text);
   --chat-bg: #111111;
   --chat-surface: #2c2c2c;
   --chat-chrome: #1e1e1e;
-  --chat-sidebar: #181818;
   --chat-raised: #262626;
   --chat-text: #ededed;
   --chat-secondary: #c8c8c8;
@@ -135,37 +124,19 @@
   --chat-ok: #8bdbb1;
   --chat-error: #ffb2ba;
   --chat-error-soft: #3d2529;
-  --chat-shadow-bubble: none;
   --chat-shadow-float: 0 24px 54px -26px #000000b8, 0 3px 10px #00000040;
-  --chat-shadow-composer: none;
   --chat-glass-bg: #1e1e1eeb;
   --chat-hairline: #ffffff0d;
+  --chat-hover-bg: #ffffff0f;
   --chat-control-bg: #2c2c2c;
-  --chat-control-shadow: 0 2px 10px -6px #000000a6;
-  --chat-control-hover-shadow: 0 6px 16px -8px #000000b3;
   --chat-avatar-bg: #2c2c2c;
-  --chat-avatar-ring: inset 0 0 0 1px #ffffff14;
-  --chat-card-bg: #1f1f1f;
   --chat-card-border: #373737;
-  --chat-card-shadow-hover: 0 24px 52px -25px #000000c2, 0 4px 12px #0000004a;
   --chat-hover-border: #528a6f;
   --chat-accent-border: #35634c;
   --chat-accent-border-strong: #4b9a75;
   --chat-accent-soft-hover: #254b39;
   --chat-focus-ring: #72d6a12b;
-  --chat-mode-openai-bg: #1a382a;
-  --chat-mode-openai-border: #35634c;
-  --chat-mode-warning-border: #67502d;
-  --chat-mode-error-border: #663740;
-  --chat-home-bg: linear-gradient(155deg, #0b1a23 6%, #102b37 61%, #103144);
-  --chat-home-water: #246072;
-  --chat-home-depth: #327c8f;
-  --chat-home-line: #73c5cf;
-  --chat-home-ink: #edfdfb;
-  --chat-home-muted: #abd0d5;
-  --chat-home-glint: #ddfffc;
-  --chat-home-sheen: #85d7e17a;
-  --chat-home-halo: #18576880;
+  /* 场景首帧底色、卧室遮罩和玻璃仅在聊天中使用。 */
   --chat-portrait-bg:
     radial-gradient(ellipse at 72% 32%, #46578a, transparent 42%),
     linear-gradient(130deg, #634354, #423149 53%, #201c33);
@@ -174,22 +145,21 @@
   --chat-scene-glass: #191722;
   --chat-scene-outgoing: #204b42;
   --chat-scene-sheen: linear-gradient(155deg, #fff6e80f, #ffffff00 55%, #c3b5ff08);
-  --chat-scene-shadow: inset 0 1px 0 #ffffff33, inset 0 0 0 1px #ffffff0f, 0 3px 12px -8px #09071780;
+  --chat-scene-shadow: inset 0 1px 0 #ffffff33, 0 3px 12px -8px #09071780;
   --chat-scene-filter: saturate(115%) brightness(0.68);
   --chat-scene-focus: #f2cede;
   --chat-typing-dot: #78cfa4;
   --chat-input-bg: #2b2b2b;
   --chat-placeholder: #adadad;
-  --chat-send-shadow: none;
-  --chat-modal-bg: #1e1e1e;
-  --chat-modal-border: #ffffff14;
-  --chat-modal-ring: #00000059;
-  --chat-modal-header-bg: #242424;
   --chat-divider: #333333;
-  --chat-panel-bg: #191919;
-  --chat-panel-border: #333333;
-  --chat-current-bg: linear-gradient(90deg, #193228, #1a2620);
-  --chat-hover-bg: #ffffff0f;
+
+  /* Mantine 的内置状态色只在 :root 初始化，聊天控件不能继承浅色值。 */
+  --mantine-color-scheme: dark;
+  --mantine-color-bright: var(--mantine-color-white);
+  --mantine-color-error: var(--mantine-color-red-8);
+  --mantine-color-disabled: var(--mantine-color-dark-6);
+  --mantine-color-disabled-color: var(--mantine-color-dark-3);
+  --mantine-color-disabled-border: var(--mantine-color-dark-4);
 }
 
 *,
@@ -212,6 +182,9 @@ body {
   background-color: var(--chat-bg);
   color: var(--chat-text);
   font-family: var(--chat-sans);
+  line-height: var(--chat-leading);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   text-rendering: optimizeLegibility;
 }
 button,
@@ -241,8 +214,9 @@ html[data-desktop-mode="companion"] body {
   background-color: transparent;
 }
 
-/* Mantine 与业务组件共享同一表面、焦点和反馈色，门户也继承这里的定义。 */
-body {
+/* var() 在声明处解析；两处分别绑定，避免聊天控件继承 body 已解析的浅色。 */
+body,
+main[data-mantine-color-scheme="dark"] {
   --mantine-color-body: var(--chat-surface);
   --mantine-color-text: var(--chat-text);
   --mantine-color-dimmed: var(--chat-muted);
@@ -258,9 +232,6 @@ body {
   --mantine-primary-color-light-color: var(--chat-accent);
   --mantine-primary-color-light-hover: var(--chat-accent-soft-hover);
   --mantine-color-anchor: var(--chat-accent);
-  line-height: var(--chat-leading);
-  -webkit-text-size-adjust: 100%;
-  text-size-adjust: 100%;
 }
 
 :where(.mantine-Button-root, .mantine-ActionIcon-root) {
@@ -339,7 +310,7 @@ body {
   }
 }
 
-/* 陪伴应用外壳。只在主屏和独立窗口内生效，聊天、记录抽屉和输入栏沿用原主题。 */
+/* 主屏及独立弹窗使用浅色的陪伴应用外壳。 */
 [data-companion-ui] {
   --hub-ink: #233c59;
   --hub-muted: #536987;
@@ -390,23 +361,4 @@ body {
   --mantine-primary-color-light-hover: var(--hub-pressed);
   --mantine-color-anchor: var(--hub-accent);
   font-family: "SF Pro Rounded", "Hiragino Maru Gothic ProN", var(--chat-sans);
-}
-
-[data-mantine-color-scheme="dark"] [data-companion-ui] {
-  --hub-ink: #e4f2ff;
-  --hub-muted: #b0c5d7;
-  --hub-accent: #87dce7;
-  --hub-accent-ink: #0d2a39;
-  --hub-hover: #afe9ef;
-  --hub-soft: #244759;
-  --hub-paper: #1c3041;
-  --hub-wash: #132535;
-  --hub-line: #385569;
-  --hub-divider: #30495b;
-  --hub-pressed: #365d71;
-  --hub-focus: #81dfe42e;
-  --hub-shadow: 0 14px 52px #03101f59;
-  --hub-foam: #182c3c;
-  --hub-marker: #f8ac9b;
-  --hub-on: #74dcc1;
 }
