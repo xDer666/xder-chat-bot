@@ -35,6 +35,12 @@ type Paths struct {
 	BreezeLog    string
 	ASRModel     string
 	ASRTokens    string
+	// 唤醒词模型的四个文件：编码器、解码器、连接器与音素表。
+	// 用 chunk-8 版本（约 160ms 判定延迟），代价是精度略低于 chunk-16。
+	KWSEncoder string
+	KWSDecoder string
+	KWSJoiner  string
+	KWSTokens  string
 }
 
 // isECMAScriptWhitespace matches the whitespace removed by String.prototype.trim
@@ -96,6 +102,10 @@ func ResolvePaths(root string) Paths {
 	if asrDirectory == "" {
 		asrDirectory = filepath.Join(root, "asr", "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09")
 	}
+	kwsDirectory := trimJS(os.Getenv("XDER_KWS_MODEL_DIR"))
+	if kwsDirectory == "" {
+		kwsDirectory = filepath.Join(root, "kws", "sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20")
+	}
 	return Paths{
 		Root:         root,
 		BreezeServer: breezeServer,
@@ -104,5 +114,9 @@ func ResolvePaths(root string) Paths {
 		BreezeLog:    filepath.Join(root, "breeze", "breeze-server.log"),
 		ASRModel:     filepath.Join(asrDirectory, "model.int8.onnx"),
 		ASRTokens:    filepath.Join(asrDirectory, "tokens.txt"),
+		KWSEncoder:   filepath.Join(kwsDirectory, "encoder-epoch-13-avg-2-chunk-8-left-64.int8.onnx"),
+		KWSDecoder:   filepath.Join(kwsDirectory, "decoder-epoch-13-avg-2-chunk-8-left-64.onnx"),
+		KWSJoiner:    filepath.Join(kwsDirectory, "joiner-epoch-13-avg-2-chunk-8-left-64.int8.onnx"),
+		KWSTokens:    filepath.Join(kwsDirectory, "tokens.txt"),
 	}
 }

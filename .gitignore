@@ -39,3 +39,7 @@ Screenrecorder-2026-12-24-11-51-50-367.mp4
 # 内部记录：本地开发自用，不随仓库公开
 PROJECT-CARDS.md
 AGENTS.md
+
+# 本地语音引擎动态库与临时编译产物
+apps/server/*.dll
+apps/server/*.exe

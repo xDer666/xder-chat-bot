@@ -26,6 +26,12 @@ const SpokenReplyRules = "语音回复时不要使用 Markdown、标题、列表
 	"\n\n" +
 	"语音回复时把数字、英文和符号表达成方便中文朗读的样子。"
 
+// SpeechInputGuidance tells the model that the user's words came from speech
+// recognition, which mishears homophones and drops fragments. It is short on
+// purpose: it rides in the stable prompt prefix, so knowing the meaning matters
+// more than describing the failure modes.
+const SpeechInputGuidance = "主人的话是语音转写来的，可能有同音字或断句错误；按上下文理解他的本意，不要纠正他的用词，也别因为错字改变你的回应。"
+
 // BubbleDelimiterGuidance is the default bubble prompt users may edit in the
 // prompt settings. It no longer mentions the reply-mode JSON header: the
 // separator only concerns text replies, and a voice bubble is never split.
@@ -67,6 +73,8 @@ const VoiceCallGuidance = "现在你们正在进行实时语音通话：主人�
 	"\n\n" +
 	"像打电话一样自然地口语交流，按自己的情绪和此刻想说的来说；对方明确要求详细解释时再展开。" +
 	"\n\n" +
+	SpeechInputGuidance +
+	"\n\n" +
 	SpokenReplyRules +
 	"\n\n" +
 	TimeMetadataGuidance +
@@ -78,6 +86,8 @@ const VoiceCallGuidance = "现在你们正在进行实时语音通话：主人�
 // answer with either text or a synthesized voice bubble. Like text chat, the
 // voice bubble is requested through the voice_send_message tool.
 const VoiceMessageGuidance = "你收到的是主人刚才录下的一条语音消息，不是实时通话，对方不一定在线；可以回文字，也可以回语音条，语音条会合成后发出。" +
+	"\n\n" +
+	SpeechInputGuidance +
 	"\n\n" +
 	"想用语音条回复就先调用 voice_send_message，再直接写要念出来的正文，工具会说明语音条正文该怎么写；用文字回复就直接写正文，像平时用微信聊天那样，按自己的情绪和此刻想说的来说。" +
 	"\n\n" +
@@ -92,6 +102,8 @@ const VoiceMessageGuidance = "你收到的是主人刚才录下的一条语音�
 // implements it: the model only writes the body, which saves a whole extra
 // upstream round on every spoken turn.
 const VoiceMessageForcedGuidance = "现在你收到的是主人发来的一条语音消息，而且这一轮已经确定用语音条回复：直接写要念出来的正文，不要调用 voice_send_message，也不要写文字气泡。主人此刻不一定在线听，语音会合成好再发出去。" +
+	"\n\n" +
+	SpeechInputGuidance +
 	"\n\n" +
 	SpokenReplyRules +
 	"\n\n" +
