@@ -45,6 +45,7 @@ import {
   publishCaptureDiagnostics,
   readCaptureMessage,
   voiceSilenceOptions,
+  voicePeakDb,
   voiceVadConfig,
   type VoiceMicOptions,
   type VoiceTimelineStats,
@@ -1348,8 +1349,13 @@ export function VoiceCall({
     }
   }
 
+  // 她正在说话时，只有明显更近、更响的声音才打断：远处电视和旁人聊天够不着这个门限。
+  const interruptGateDbRef = useRef(voiceVadConfig.thresholdDb + 10);
+  const hotMsRef = useRef(0);
+
   function handleCapturedFrame(frame: Float32Array, frameIndex?: number) {
     if (!activeRef.current || mutedRef.current) return;
+    judgeInterrupt(frame);
     const vad = vadRef.current;
     const timeline = timelineRef.current;
     if (!vad || !timeline) return;
@@ -1360,6 +1366,32 @@ export function VoiceCall({
     timeline.push(frame, frameIndex);
     const utterance = vad.push(frame);
     if (utterance) queueSegment();
+  }
+
+  // judgeInterrupt 决定这一帧要不要掐掉她正在说的话。
+  // 判定用的是「比平时说话更响」，而不是「有没有声音」：环境里的电视、旁人对话
+  // 通常比凑近说话低十来个 dB，抬高门限就能挡住它们，同时保留「一开口就停」的即时性——
+  // 不用等转写、也不用等上下文判断。
+  function judgeInterrupt(frame: Float32Array) {
+    const phase = phaseRef.current;
+    if (phase !== "thinking" && phase !== "speaking") {
+      hotMsRef.current = 0;
+      return;
+    }
+    // 她正在出声时，只有浏览器确认开了回声消除才允许打断，
+    // 否则外放的她自己会被当成打断者，变成自己掐自己。
+    if (phase === "speaking" && !echoCancellationActiveRef.current) {
+      hotMsRef.current = 0;
+      return;
+    }
+    if (voicePeakDb(frame) < interruptGateDbRef.current) {
+      hotMsRef.current = 0;
+      return;
+    }
+    hotMsRef.current += (frame.length / 16000) * 1000;
+    if (hotMsRef.current < 160) return;
+    hotMsRef.current = 0;
+    interruptPlayback();
   }
 
   /** VAD 报出一个片段：记下它在时间轴上的区间，未提交的部分会合并成一段连续音频。 */
@@ -1458,19 +1490,9 @@ export function VoiceCall({
           onSegmentStart: (startSample) => {
             segmentStartRef.current = startSample;
           },
-          onSpeechConfirmed: () => {
-            const current = phaseRef.current;
-            // 一开口就停：打断必须是立刻的，等「确认这句话是不是在跟我说」再停，
-            // 体感就是根本打不断。判断只决定后面要不要回应，不决定停不停。
-            // thinking 阶段还没有 TTS 回采，可以直接打断上一轮请求。
-            // speaking 阶段只有在浏览器确认启用了 AEC 时才自动打断，否则外放的
-            // 她自己的声音会被麦克风再送进 VAD，导致她把自己的回复掐掉。
-            if (
-              current === "thinking" ||
-              (current === "speaking" && echoCancellationActiveRef.current)
-            )
-              interruptPlayback();
-          },
+          // 打断不走 VAD：VAD 的门限问的是「有没有人在说话」，用它切断播放太敏感，
+          // 电视和旁人都能命中。打断改由 judgeInterrupt 用更高的门限单独判断。
+          onSpeechConfirmed: () => undefined,
         },
         { dispatchSilenceMs: silenceRef.current },
       );
