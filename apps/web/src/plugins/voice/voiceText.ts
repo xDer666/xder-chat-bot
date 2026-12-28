@@ -1,5 +1,3 @@
-const sentenceBreak = /[。！？!?…]+[」』）】)”’]*|\n+/g;
-const pauseBreak = /[，,、：:；;\s]/g;
 const captionBoundary = new Set(Array.from("，。！？；：、…～—,.!?;:~．〜"));
 
 function isProtectedCaptionPunctuation(
@@ -49,65 +47,4 @@ export function toSpeakable(text: string) {
     .replace(/\s+/g, " ")
     .trim();
   return /[\p{L}\p{N}]/u.test(speakable) ? speakable : "";
-}
-
-export interface SpeechChunker {
-  push(delta: string): string[];
-  flush(): string[];
-  reset(): void;
-}
-
-/** Turns streamed reply deltas into short, speakable sentences. */
-export function createSpeechChunker(): SpeechChunker {
-  let buffer = "";
-  const softLimit = 26;
-
-  function drain() {
-    const chunks: string[] = [];
-    for (;;) {
-      sentenceBreak.lastIndex = 0;
-      const match = sentenceBreak.exec(buffer);
-      if (!match) break;
-      const end = match.index + (match[0] ?? "").length;
-      const piece = buffer.slice(0, end);
-      buffer = buffer.slice(end);
-      const speakable = toSpeakable(piece);
-      if (speakable) chunks.push(speakable);
-    }
-    for (;;) {
-      if (buffer.length <= softLimit) break;
-      const window = buffer.slice(0, softLimit + 1);
-      let cut = -1;
-      pauseBreak.lastIndex = 0;
-      for (
-        let match = pauseBreak.exec(window);
-        match;
-        match = pauseBreak.exec(window)
-      ) {
-        cut = match.index + (match[0] ?? "").length;
-      }
-      if (cut < 8) break;
-      const piece = buffer.slice(0, cut);
-      buffer = buffer.slice(cut);
-      const speakable = toSpeakable(piece);
-      if (!speakable) continue;
-      chunks.push(speakable);
-    }
-    return chunks;
-  }
-
-  return {
-    push(delta) {
-      buffer += delta;
-      return drain();
-    },
-    flush() {
-      const speakable = toSpeakable(buffer);
-      buffer = "";
-      return speakable ? [speakable] : [];
-    },
-    reset() {
-      buffer = "";
-    },
-  };
 }

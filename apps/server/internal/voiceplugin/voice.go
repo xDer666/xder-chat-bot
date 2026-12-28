@@ -551,18 +551,7 @@ func (p *Plugin) handleVoiceTranscribe(writer responseRecorder, request *http.Re
 			result.SpeakerName = "熟悉的声音"
 		}
 	}
-	// 通话模式多问一句：这句话是不是跟她说的。
-	// 语音条由用户自己按开关，不带 gate 参数，行为完全不变。
-	gated := false
-	gateReason := ""
-	if request.URL.Query().Get("gate") == "1" {
-		deliver, reason := p.judge(result.Text, speaker)
-		result.Addressed = &deliver
-		result.GateReason = reason
-		gated = true
-		gateReason = reason
-	}
-	p.logInfo("voice.transcribed", diagnostics.Fields{"empty": false, "elapsedMs": result.ElapsedMs, "speakerMatched": speaker != nil, "speakerNew": speaker != nil && speaker.IsNew, "voiceprintEnabled": voiceprintEnabled, "gated": gated, "addressed": gated && result.Addressed != nil && *result.Addressed, "mergedPrefix": result.PrefixMerged, "gateReason": gateReason})
+	p.logInfo("voice.transcribed", diagnostics.Fields{"empty": false, "elapsedMs": result.ElapsedMs, "speakerMatched": speaker != nil, "speakerNew": speaker != nil && speaker.IsNew, "voiceprintEnabled": voiceprintEnabled, "mergedPrefix": result.PrefixMerged})
 	respondJSON(writer, http.StatusOK, result)
 	return nil
 }

@@ -1279,18 +1279,8 @@ export function VoiceCall({
       publishCaptureDiagnostics(prepared.diagnostics);
       const wav = prepared.wav;
       const recording = new Blob([wav], { type: "audio/wav" });
-      // gate 交给服务端判断这句话是不是冲她说的：叫了名字、在问她、
-      // 接着她的话头才算；别人聊天、电视里的声音都安静丢掉。
-      const result = await transcribeWav(recording, controller.signal, {
-        gate: true,
-      });
+      const result = await transcribeWav(recording, controller.signal);
       if (!activeRef.current || controller.signal.aborted) return;
-      if (result.addressed === false) {
-        // 不是在跟她说话：不提示、不提交，麦克风继续听着。
-        // 她可能已经被这一声打断了，那也只能认了——打断的即时性比少断一次更重要。
-        setPhase("listening");
-        return;
-      }
       const text = result.text.trim();
       if (!text) {
         setNotice("没有听清，再说一次吧。");

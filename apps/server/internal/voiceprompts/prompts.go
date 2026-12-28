@@ -65,15 +65,6 @@ const TextMessageGuidance = "当前消息类型是文字消息：主人用文字
 	"\n\n" +
 	BubbleDelimiterGuidance
 
-// CallAddressGuidance 教她在通话里先听懂、再决定要不要出声。
-//
-// 通话时麦克风一直开着，进来的东西有一半不是跟她说的：家人在聊天、电视在响。
-// 每句都答比不出声更糟，所以给她一个明确的「不出声」出口，而不是让她硬憋着回。
-// 这段文字是稳定的，放在历史之前命中前缀缓存，不按轮次重复计费。
-const CallAddressGuidance = "主人的话来自语音转写，可能有同音字或断句错误。先在心里把它还原成他真正想说的意思，再结合刚才的对话判断：这句是不是在跟你说、接不接得上。" +
-	"如果明显是在跟别人说话，或者只是电视、背景里的声音，就不要出声：第一行的控制对象里加 \"silent\":true，例如 {\"mode\":\"voice\",\"tone\":\"平静\",\"silent\":true}，后面不要再写任何正文，也不用解释。" +
-	"拿不准的时候按「是在跟你说」处理，正常回应；只有确实不像在跟你说话时才不出声。"
-
 // VoiceCallGuidance is the extra instruction for live, full-screen voice calls.
 // It is sent only to the model and never stored; calls are always spoken.
 const VoiceCallGuidance = "现在你们正在进行实时语音通话：主人正在电话那头在线听你说话，你的回复会被实时朗读出来，主人可以随时打断你；通话中始终用语音回复。" +
@@ -83,8 +74,6 @@ const VoiceCallGuidance = "现在你们正在进行实时语音通话：主人�
 	"像打电话一样自然地口语交流，按自己的情绪和此刻想说的来说；对方明确要求详细解释时再展开。" +
 	"\n\n" +
 	SpeechInputGuidance +
-	"\n\n" +
-	CallAddressGuidance +
 	"\n\n" +
 	SpokenReplyRules +
 	"\n\n" +

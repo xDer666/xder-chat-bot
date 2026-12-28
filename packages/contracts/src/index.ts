@@ -320,10 +320,7 @@ export const VoiceTranscriptionSchema = Type.Object({
   // 只回有信息量的值：中性语气和普通的「在说话」不回。
   emotion: Type.Optional(Type.String({ maxLength: 24 })),
   event: Type.Optional(Type.String({ maxLength: 24 })),
-  // 通话模式才返回：这段该不该交给她。语音条自己按开关，不带这两个字段。
-  addressed: Type.Optional(Type.Boolean()),
   prefixMerged: Type.Optional(Type.Boolean()),
-  gateReason: Type.Optional(Type.String({ maxLength: 80 })),
 });
 export const VoiceSpeechRequestSchema = Type.Object(
   {

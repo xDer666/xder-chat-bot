@@ -98,15 +98,12 @@ export async function endVoiceCall(
   return value;
 }
 
-// gate 只在通话里开：让服务端判断这段是不是在跟她说话。
-// 语音条是用户自己按着说的，永远不带 gate，行为保持原样。
 export async function transcribeWav(
   audio: Blob,
   signal: AbortSignal,
-  options: { gate?: boolean; asked?: boolean } = {},
+  options: { asked?: boolean } = {},
 ): Promise<VoiceTranscription> {
   const query = new URLSearchParams();
-  if (options.gate) query.set("gate", "1");
   if (options.asked) query.set("asked", "1");
   const suffix = query.size > 0 ? `?${query.toString()}` : "";
   const response = await jsonRequest(`/voice/transcribe${suffix}`, {
