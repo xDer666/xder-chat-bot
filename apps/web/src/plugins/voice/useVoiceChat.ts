@@ -12,21 +12,18 @@ import {
 } from "./voiceApi";
 import {
   buildCaptureConstraints,
-  ContinuousAudioTimeline,
   defaultVoiceMicOptions,
-  EnergyVad,
   encodeWavMono,
   prepareCaptureAudio,
   publishCaptureDiagnostics,
-  readCaptureMessage,
   voiceCaptureSampleRate,
   voiceMinSubmitMs,
-  voicePeakDb,
   voiceSilenceOptions,
   voiceVadConfig,
   type VoiceMicOptions,
   type VoiceTimelineStats,
 } from "./voiceCapture";
+import { VoiceSession } from "./voiceSession";
 import { toSpeakable } from "./voiceText";
 import type { VoicePlayback } from "./voicePlayback";
 import { VoiceStreamClient } from "./voiceStream";
@@ -197,20 +194,13 @@ export function useVoiceChat(
     ready: Promise<boolean>;
     released: boolean;
   } | null>(null);
-  /** 本次录音的连续时间轴：每一帧都按顺序保存，停止时整段编码。 */
-  const timelineRef = useRef<ContinuousAudioTimeline | null>(null);
-  /** VAD 只负责判断「有没有人在说」，不参与音频取舍。 */
-  const speechDetectedRef = useRef(false);
+  /** 当前这次开麦的采集会话：时间轴、门限判定都在里面，关麦才算结束。 */
+  const micSessionRef = useRef<VoiceSession | null>(null);
   const instructionRef = useRef(defaultVoiceInstruction);
   const seedRef = useRef(fallbackSeed);
   const silenceRef = useRef(voiceVadConfig.dispatchSilenceMs);
   const speedRef = useRef<VoiceSpeed>(defaultVoiceSpeed);
 
-  const streamRef = useRef<MediaStream | null>(null);
-  const captureContextRef = useRef<AudioContext | null>(null);
-  const captureSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
-  const captureNodeRef = useRef<AudioWorkletNode | null>(null);
-  const vadRef = useRef<EnergyVad | null>(null);
   const transcribeAbortRef = useRef<AbortController | null>(null);
 
   // 采集开关跟着插件配置走；用 ref 读，避免 getUserMedia 拿到某次渲染的旧值。
@@ -310,35 +300,9 @@ export function useVoiceChat(
   }
 
   function stopCapture() {
-    const node = captureNodeRef.current;
-    captureNodeRef.current = null;
-    if (node) {
-      node.port.onmessage = null;
-      try {
-        node.disconnect();
-      } catch {
-        // Already disconnected.
-      }
-    }
-    const source = captureSourceRef.current;
-    captureSourceRef.current = null;
-    if (source) {
-      try {
-        source.disconnect();
-      } catch {
-        // Already disconnected.
-      }
-    }
-    const stream = streamRef.current;
-    streamRef.current = null;
-    if (stream) for (const track of stream.getTracks()) track.stop();
-    const context = captureContextRef.current;
-    captureContextRef.current = null;
-    if (context) void context.close().catch(() => undefined);
-    vadRef.current?.reset();
-    vadRef.current = null;
-    // 时间轴随麦克风一起结束；需要整段音频的调用方在关麦前先拿到引用。
-    timelineRef.current = null;
+    // 时间轴随麦克风一起结束；需要整段音频的调用方在关麦前先 takeAll。
+    micSessionRef.current?.close();
+    micSessionRef.current = null;
   }
 
   function ensurePlaybackContext() {
@@ -893,8 +857,6 @@ export function useVoiceChat(
         cancelHold();
         return;
       }
-      speechDetectedRef.current = false;
-      vadRef.current?.reset();
       setRecording(true);
       setPhase("listening");
     } catch (error) {
@@ -915,27 +877,17 @@ export function useVoiceChat(
   function takeRecording() {
     if (!recordingRef.current) return "麦克风还没准备好，请按住稍久一点。";
     setRecording(false);
-    // 先关麦再取时间轴：此刻不会再有新帧进来，这一整段就是全部录音。
-    const timeline = timelineRef.current;
-    const voiced = speechDetectedRef.current;
-    speechDetectedRef.current = false;
-    // Only the time between the start and stop taps holds the microphone.
+    // 先关麦再取音频：此刻不会再有新帧进来，这一整段就是全部录音。
+    const session = micSessionRef.current;
+    const take = session ? session.takeAll() : null;
     stopCapture();
-    // 连续时间轴里是从开麦到关麦的每一帧：中间静音、停顿、接缝全都保留，
-    // 不需要（也不会）再用 VAD 切片拼接。
-    const samples = timeline ? timeline.merge() : new Float32Array(0);
-    if (samples.length < minSubmitSamples) return "录音太短，请按住说话，松开发送。";
-    // 整段没人说话就不送识别；但短促的一声（VAD 还没攒够确认时长）只要过了
+    if (!take || take.samples.length < minSubmitSamples)
+      return "录音太短，请按住说话，松开发送。";
+    // 整段没人说话就不送识别；但短促的一声（门限还没攒够确认时长）只要过了
     // 阈值也照送，避免「嗯」「好」这类短句被整段丢弃。
-    if (!voiced && voicePeakDb(samples) <= voiceVadConfig.thresholdDb)
-      return "没有听清，再说一次吧。";
-    // 丢帧统计记在时间轴对象上，这里连同音频一起交给诊断，别只报「一卡一卡」。
-    const timelineStats: VoiceTimelineStats = {
-      gapCount: timeline?.gapCount ?? 0,
-      lostSamples: timeline?.lostSamples ?? 0,
-      overflowed: timeline?.overflowed ?? false,
-    };
-    return { samples, timelineStats };
+    if (take.voiced || take.peakDb > voiceVadConfig.thresholdDb)
+      return { samples: take.samples, timelineStats: take.stats };
+    return "没有听清，再说一次吧。";
   }
 
   /** The second tap ends input and submits the whole recording for a normal reply. */
@@ -1067,50 +1019,15 @@ export function useVoiceChat(
   }
 
   async function startCapture(signal: AbortSignal) {
-    // 采集约束默认不带任何 WebRTC 处理（降噪 / 回声消除都关）：
-    // APM 的降噪会把判定为噪声的 10 ms 帧整帧置成数字零，录音里就出现一卡一卡
-    // 的空洞，识别也被切碎；SenseVoice 对底噪鲁棒，裸音频更利于识别。
-    // 两项都能在 voice 插件面板里打开（外放时值得开回声消除）。
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: buildCaptureConstraints(micOptionsRef.current),
-    });
-    if (signal.aborted) {
-      for (const track of stream.getTracks()) track.stop();
-      return;
-    }
-    streamRef.current = stream;
-    const context = new AudioContext({ sampleRate: 16000 });
-    captureContextRef.current = context;
-    await context.audioWorklet.addModule("/voice-capture-worklet.js");
-    if (signal.aborted) return;
-    await context.resume().catch(() => undefined);
-    if (signal.aborted) return;
-    const source = context.createMediaStreamSource(stream);
-    captureSourceRef.current = source;
-    const node = new AudioWorkletNode(context, "xder-voice-capture");
-    captureNodeRef.current = node;
-    // 麦克风一打开就开始记录：从 startCapture 返回到真正进入 listening 之间
-    // 的那几百毫秒也留在时间轴最前面，这就是按键后的 pre-roll。
-    timelineRef.current = new ContinuousAudioTimeline();
-    node.port.onmessage = (event: MessageEvent<unknown>) => {
-      const message = readCaptureMessage(event.data);
-      if (message) handleCapturedFrame(message.samples, message.frame);
-    };
-    const sink = context.createGain();
-    sink.gain.value = 0;
-    source.connect(node);
-    node.connect(sink);
-    sink.connect(context.destination);
-    // Pausing only ends the current input segment. Replies are interrupted
-    // exclusively by the explicit "打断" button, never by VAD.
-    vadRef.current = new EnergyVad(
+    // 语音条用 push 模式：麦克风由按钮开关，开麦到关麦之间的整段一起送识别。
+    // 采集约束、时间轴、门限判定都在 VoiceSession 里，和实时通话共用同一份。
+    micSessionRef.current = await VoiceSession.open(
       {
-        // VAD 仍然全程运行，但只负责判断「有没有人在说」；音频一律由时间轴提供。
-        onSpeechConfirmed: () => {
-          speechDetectedRef.current = true;
-        },
+        mode: "push",
+        mic: micOptionsRef.current,
+        silenceMs: silenceRef.current,
       },
-      { dispatchSilenceMs: silenceRef.current },
+      signal,
     );
   }
 
@@ -1459,17 +1376,6 @@ export function useVoiceChat(
     }
   }
 
-  function handleCapturedFrame(frame: Float32Array, frameIndex?: number) {
-    // 只要麦克风还开着就先写进连续时间轴：VAD 的判断不再决定音频的去留，
-    // 因此片段之间的静音不会被挖空，也不存在被硬拼的接缝。
-    timelineRef.current?.push(frame, frameIndex);
-    if (!activeRef.current || !recordingRef.current) return;
-    if (phaseRef.current !== "listening") return;
-    const vad = vadRef.current;
-    if (!vad) return;
-    // VAD 继续吃帧，只用于确认有人说话（整段静音的点击不送识别）。
-    vad.push(frame);
-  }
 
   // 先让无音频的短回复随交付提交一次快照，再清空；淡出由桌面气泡负责。
   useEffect(() => {

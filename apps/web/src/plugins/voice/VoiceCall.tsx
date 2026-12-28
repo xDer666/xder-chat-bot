@@ -36,20 +36,17 @@ import {
   updateVoiceCall,
 } from "./voiceApi";
 import {
-  buildCaptureConstraints,
   defaultVoiceMicOptions,
-  EnergyVad,
   encodeWavMono,
-  ContinuousAudioTimeline,
   prepareCaptureAudio,
   publishCaptureDiagnostics,
-  readCaptureMessage,
   voiceSilenceOptions,
   voicePeakDb,
   voiceVadConfig,
   type VoiceMicOptions,
   type VoiceTimelineStats,
 } from "./voiceCapture";
+import { VoiceSession } from "./voiceSession";
 import {
   createSpeechChunker,
   toDisplayCaption,
@@ -274,21 +271,10 @@ export function VoiceCall({
   const transcriptRef = useRef<HTMLDivElement>(null);
   const cloneInputRef = useRef<HTMLInputElement | null>(null);
 
-  const streamRef = useRef<MediaStream | null>(null);
+  /** 这通电话的采集会话：自动模式，靠停顿切句，切出一句送一次识别。 */
+  const callSessionRef = useRef<VoiceSession | null>(null);
   /** 通话专用 AEC 是否真的被浏览器启用；关闭时不把回采当成用户插话。 */
   const echoCancellationActiveRef = useRef(false);
-  const captureContextRef = useRef<AudioContext | null>(null);
-  const captureSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
-  const captureNodeRef = useRef<AudioWorkletNode | null>(null);
-  const vadRef = useRef<EnergyVad | null>(null);
-  /** 整通电话的连续时间轴：每一帧都按顺序保存，每轮提交识别时从里面取。 */
-  const timelineRef = useRef<ContinuousAudioTimeline | null>(null);
-  /** VAD 报出的当前片段在时间轴上的起点（含 pre-roll）。 */
-  const segmentStartRef = useRef(0);
-  /** 还没提交识别的区间：多段会合并成一段连续音频，中间不挖空。 */
-  const pendingSegmentRef = useRef<{ start: number; end: number } | null>(
-    null,
-  );
   const transcribeAbortRef = useRef<AbortController | null>(null);
   const callRequestAbortRef = useRef<AbortController | null>(null);
   const ringbackTimerRef = useRef<number | null>(null);
@@ -681,37 +667,9 @@ export function VoiceCall({
   }, [settingsOnly]);
 
   function stopCapture() {
-    const node = captureNodeRef.current;
-    captureNodeRef.current = null;
-    if (node) {
-      node.port.onmessage = null;
-      try {
-        node.disconnect();
-      } catch {
-        // Already disconnected.
-      }
-    }
-    const source = captureSourceRef.current;
-    captureSourceRef.current = null;
-    if (source) {
-      try {
-        source.disconnect();
-      } catch {
-        // Already disconnected.
-      }
-    }
-    const stream = streamRef.current;
-    streamRef.current = null;
-    if (stream) for (const track of stream.getTracks()) track.stop();
-    const context = captureContextRef.current;
-    captureContextRef.current = null;
-    if (context) void context.close().catch(() => undefined);
+    callSessionRef.current?.close();
+    callSessionRef.current = null;
     echoCancellationActiveRef.current = false;
-    vadRef.current?.reset();
-    vadRef.current = null;
-    timelineRef.current = null;
-    pendingSegmentRef.current = null;
-    segmentStartRef.current = 0;
   }
 
   function ensurePlaybackContext() {
@@ -1353,20 +1311,6 @@ export function VoiceCall({
   const interruptGateDbRef = useRef(voiceVadConfig.thresholdDb + 10);
   const hotMsRef = useRef(0);
 
-  function handleCapturedFrame(frame: Float32Array, frameIndex?: number) {
-    if (!activeRef.current || mutedRef.current) return;
-    judgeInterrupt(frame);
-    const vad = vadRef.current;
-    const timeline = timelineRef.current;
-    if (!vad || !timeline) return;
-    // 上一段攒下的音频只要回到「聆听」就尽快提交：识别、思考、说话期间的
-    // 语音先留在时间轴里，不会被丢掉。
-    flushPendingSegment();
-    // 每一帧先进连续时间轴；VAD 只报告片段边界，不再决定哪段音频被保留。
-    timeline.push(frame, frameIndex);
-    const utterance = vad.push(frame);
-    if (utterance) queueSegment();
-  }
 
   // judgeInterrupt 决定这一帧要不要掐掉她正在说的话。
   // 判定用的是「比平时说话更响」，而不是「有没有声音」：环境里的电视、旁人对话
@@ -1394,36 +1338,15 @@ export function VoiceCall({
     interruptPlayback();
   }
 
-  /** VAD 报出一个片段：记下它在时间轴上的区间，未提交的部分会合并成一段连续音频。 */
-  function queueSegment() {
-    const timeline = timelineRef.current;
-    if (!timeline) return;
-    const pending = pendingSegmentRef.current;
-    pendingSegmentRef.current = {
-      start: pending ? pending.start : segmentStartRef.current,
-      end: timeline.length,
-    };
-    flushPendingSegment();
-  }
-
-  /** 回到「聆听」才提交；提交的是一整段连续时间轴，段内静音和停顿都在。 */
+  /** 回到「聆听」才提交：她正在想、正在说的时候，攒下的那句先等着。 */
   function flushPendingSegment() {
-    const pending = pendingSegmentRef.current;
-    const timeline = timelineRef.current;
-    if (!pending || !timeline) return;
-    if (!activeRef.current || phaseRef.current !== "listening") return;
-    pendingSegmentRef.current = null;
-    const audio = timeline.slice(pending.start, pending.end);
-    // 丢帧统计要在时间轴被裁掉这一段之前取出来，随音频一起进诊断日志。
-    const timelineStats: VoiceTimelineStats = {
-      gapCount: timeline.gapCount,
-      lostSamples: timeline.lostSamples,
-      overflowed: timeline.overflowed,
-    };
-    // 已提交的部分从时间轴裁掉，长时间通话不会无限增长。
-    timeline.discardBefore(pending.end);
-    if (audio.length === 0) return;
-    void transcribeUtterance(audio, timelineStats);
+    const session = callSessionRef.current;
+    if (!session) return;
+    if (!activeRef.current || mutedRef.current) return;
+    if (phaseRef.current !== "listening") return;
+    const take = session.flushPending();
+    if (!take || take.samples.length === 0) return;
+    void transcribeUtterance(take.samples, take.stats);
   }
 
   async function connectCall(greeting: string, tone = "") {
@@ -1440,62 +1363,37 @@ export function VoiceCall({
     void queueCallUpdate({ status: "active" });
     setPhase("listening");
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        // 通话必须开启浏览器 APM：AI 正在外放时，AEC 负责从麦克风参考信号里
-        // 消掉扬声器回采；降噪和 AGC 负责让远端语音不被底噪/电平波动触发 VAD。
-        // 普通录音仍沿用插件面板的选项，这里只对全双工通话强制开启。
-        audio: {
-          ...buildCaptureConstraints(micOptionsRef.current),
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
+      // 通话必须开启浏览器 APM：AI 正在外放时，AEC 负责从麦克风参考信号里
+      // 消掉扬声器回采；降噪和 AGC 负责让远端语音不被底噪/电平波动触发切句。
+      // 这部分只对全双工通话强制，语音条仍沿用插件面板的选项。
+      const session = await VoiceSession.open(
+        {
+          mode: "auto",
+          mic: micOptionsRef.current,
+          silenceMs: silenceRef.current,
+          overrides: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+          // 每一帧都先看要不要打断她，再试着把切好的一句交出去。
+          onFrame: (samples) => {
+            judgeInterrupt(samples);
+            flushPendingSegment();
+          },
+          onSegment: () => flushPendingSegment(),
         },
-      });
+        new AbortController().signal,
+      );
       if (!activeRef.current) {
-        for (const track of stream.getTracks()) track.stop();
+        session.close();
         return;
       }
-      streamRef.current = stream;
-      const trackSettings = stream.getAudioTracks()[0]?.getSettings();
-      echoCancellationActiveRef.current =
-        trackSettings?.echoCancellation === true;
-      const context = new AudioContext({ sampleRate: 16000 });
-      captureContextRef.current = context;
-      await context.audioWorklet.addModule("/voice-capture-worklet.js");
-      if (!activeRef.current) return;
-      await context.resume().catch(() => undefined);
-      const source = context.createMediaStreamSource(stream);
-      captureSourceRef.current = source;
-      const node = new AudioWorkletNode(context, "xder-voice-capture");
-      captureNodeRef.current = node;
-      // 通话期间每一帧都进连续时间轴，VAD 只用来判断句子边界。
-      timelineRef.current = new ContinuousAudioTimeline();
-      segmentStartRef.current = 0;
-      pendingSegmentRef.current = null;
-      node.port.onmessage = (event: MessageEvent<unknown>) => {
-        const message = readCaptureMessage(event.data);
-        if (message) handleCapturedFrame(message.samples, message.frame);
-      };
-      const sink = context.createGain();
-      sink.gain.value = 0;
-      source.connect(node);
-      node.connect(sink);
-      sink.connect(context.destination);
+      callSessionRef.current = session;
+      echoCancellationActiveRef.current = session.echoCancellation;
       const playback = ensurePlaybackContext();
       await playback.resume().catch(() => undefined);
       if (!activeRef.current) return;
-      vadRef.current = new EnergyVad(
-        {
-          // 片段边界用时间轴上的绝对样本偏移回报，提交识别时直接取这一段连续音频。
-          onSegmentStart: (startSample) => {
-            segmentStartRef.current = startSample;
-          },
-          // 打断不走 VAD：VAD 的门限问的是「有没有人在说话」，用它切断播放太敏感，
-          // 电视和旁人都能命中。打断改由 judgeInterrupt 用更高的门限单独判断。
-          onSpeechConfirmed: () => undefined,
-        },
-        { dispatchSilenceMs: silenceRef.current },
-      );
       const opening = toSpeakable(greeting);
       if (opening) {
         const greetingKey = `assistant-opening-${Date.now()}`;
@@ -1550,11 +1448,8 @@ export function VoiceCall({
     const next = !mutedRef.current;
     mutedRef.current = next;
     setMutedState(next);
-    vadRef.current?.reset();
-    // 静音切换时时间轴与 VAD 一起归零，片段偏移才不会错位。
-    timelineRef.current?.reset();
-    pendingSegmentRef.current = null;
-    segmentStartRef.current = 0;
+    // 静音期间不记录、也不切句，避免把静音前后的音频拼成一句。
+    callSessionRef.current?.setMuted(next);
   }
 
   function interruptByTap() {
