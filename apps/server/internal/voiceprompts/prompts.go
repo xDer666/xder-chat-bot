@@ -33,7 +33,7 @@ const BubbleDelimiterGuidance = "【多条文字气泡】想连发几条文字�
 
 // TimeMetadataGuidance explains the server-only prefix added to stored user
 // messages by the chat history builder. The stored message itself is untouched.
-const TimeMetadataGuidance = "用户消息开头若有服务器添加的 [发送时间：…]，它是这条消息被服务器接收时记录的本机日期、星期、时分秒与 UTC 偏移，不是用户输入的正文，也不是要求你复述的标签。你可以自然参考它判断对方此刻是白天还是深夜、距离之前的消息过了多久，不必每次刻意报时；它表示发送时的记录，不是实时时钟，需要查询此刻几点时仍使用可用的 host_get_time。"
+const TimeMetadataGuidance = "对话里可能出现服务器添加的 [现在 …] 方括号标注，它记录本轮发消息时的本机日期、星期、时刻与 UTC 偏移，是服务器的实时时钟记录，不是对方说出的正文，也不是要求你复述的标签。可以自然参考它判断对方此刻是白天还是深夜、距离上次聊天过了多久，不必刻意报时；历史消息本身不带时间，如果确实需要此刻的精确时间，再使用可用的 host_get_time。"
 
 // VoiceprintGuidance explains the local-speaker label the model sees prefixed
 // to voice messages. It is prompt context, not a tool: the model never reads

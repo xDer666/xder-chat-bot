@@ -397,17 +397,31 @@ func TestRunVoiceModeAndHistory(t *testing.T) {
 	}
 	// 人格与摘要是稳定前缀，历史紧随其后；记忆召回每轮都变，落在历史之后、本轮
 	// 提示之前，本轮提示必须紧贴当前用户消息（见 buildModelHistory 的注释）。
+	got := requests[0]
 	want := []domain.ModelMessage{
 		{Role: "system", Content: persona.CompanionPersona},
 		{Role: "system", Content: contextwin.FormatContextSummary(summary)},
-		{Role: "user", Content: "[发送时间：2026-12-24 星期四 14:01:00（UTC+08:00）]\n[用户一（小明）] 上一句"},
+		{Role: "user", Content: "[用户一（小明）] 上一句"},
 		{Role: "assistant", Content: "上一句回复"},
 		{Role: "system", Content: recalled},
-		{Role: "system", Content: persona.VoiceCallGuidance},
-		{Role: "user", Content: "[发送时间：2026-12-24 星期四 14:18:27（UTC+08:00）]\n[用户一（小明）] 今天想吃什么"},
 	}
-	if !reflect.DeepEqual(requests[0], want) {
-		t.Fatalf("model history = %#v\nwant %#v", requests[0], want)
+	if len(got) != len(want)+3 {
+		t.Fatalf("model history = %#v", got)
+	}
+	for index := range want {
+		if !reflect.DeepEqual(got[index], want[index]) {
+			t.Fatalf("model history[%d] = %#v, want %#v", index, got[index], want[index])
+		}
+	}
+	// 时间锚点由运行时生成，只检查形状：它在历史之后、本轮指引之前。
+	if got[5].Role != "system" || !strings.HasPrefix(got[5].Content, "[现在 ") {
+		t.Fatalf("time anchor = %#v", got[5])
+	}
+	if got[6].Role != "system" || got[6].Content != persona.VoiceCallGuidance {
+		t.Fatalf("guidance = %#v", got[6])
+	}
+	if got[7].Role != "user" || got[7].Content != "[用户一（小明）] 今天想吃什么" {
+		t.Fatalf("current turn = %#v", got[7])
 	}
 	finished := store.lastFinished()
 	if len(finished) != 1 || finished[0].Content != "你好\n世界" || finished[0].Status != domain.MessageStatusComplete {
@@ -447,7 +461,13 @@ func TestRunMemoryRecallFailureDegrades(t *testing.T) {
 	if len(requests) == 0 || len(requests[0]) != 3 {
 		t.Fatalf("history without recalled memory = %#v", requests)
 	}
-	if requests[0][0].Role != "system" || requests[0][1].Content != persona.TextMessageGuidance || requests[0][2].Role != "user" || requests[0][2].Content != "[发送时间：2026-12-24 星期四 14:18:27（UTC+08:00）]\n你好" {
+	if requests[0][0].Role != "system" || requests[0][0].Content != persona.TextMessageGuidance {
+		t.Fatalf("history = %#v", requests[0])
+	}
+	if requests[0][1].Role != "system" || !strings.HasPrefix(requests[0][1].Content, "[现在 ") {
+		t.Fatalf("time anchor = %#v", requests[0][1])
+	}
+	if requests[0][2].Role != "user" || requests[0][2].Content != "你好" {
 		t.Fatalf("history = %#v", requests[0])
 	}
 

@@ -533,11 +533,34 @@ func (g *Generations) buildModelHistoryWithRuntime(sessionID string, messageType
 			messages = append(messages, domain.ModelMessage{Role: "system", Content: memoryBlock})
 		}
 	}
+	// 时间锚点替代了历史里的逐条发送时间：一条约 20 字，每轮都会变，
+	// 所以和记忆一样排在稳定前缀之后，前缀缓存照常命中。
+	previousUserAt := time.Time{}
+	userSeen := 0
+	for index := len(recent) - 1; index >= 0; index-- {
+		if recent[index].Role != "user" {
+			continue
+		}
+		userSeen++
+		if userSeen == 2 {
+			if parsed, parseErr := time.Parse(time.RFC3339Nano, recent[index].CreatedAt); parseErr == nil {
+				previousUserAt = parsed
+			}
+			break
+		}
+	}
+	timeAnchor := histpkg.FormatTimeAnchor(time.Now(), previousUserAt)
+	appendTimeAnchor := func() {
+		if timeAnchor != "" {
+			messages = append(messages, domain.ModelMessage{Role: "system", Content: timeAnchor})
+		}
+	}
 	if guidance == "" {
 		// 没有本轮指引时（例如插件没给提示、消息类型也不是文字消息/语音条），召回
 		// 内容仍是这一轮最新的 system 输入，接在对话之后即可。
 		messages = append(messages, conversation...)
 		appendMemoryBlock()
+		appendTimeAnchor()
 		return modelHistory{Messages: messages, MemoryBlock: memoryBlock, Summary: summary}, nil
 	}
 	// Real upstream models drifted from formatting rules placed near the top of
@@ -553,6 +576,7 @@ func (g *Generations) buildModelHistoryWithRuntime(sessionID string, messageType
 	}
 	messages = append(messages, conversation[:insertAt]...)
 	appendMemoryBlock()
+	appendTimeAnchor()
 	messages = append(messages, domain.ModelMessage{Role: "system", Content: guidance})
 	messages = append(messages, conversation[insertAt:]...)
 	return modelHistory{Messages: messages, MemoryBlock: memoryBlock, Summary: summary}, nil

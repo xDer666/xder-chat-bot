@@ -50,9 +50,9 @@ func TestAppProbesPersistsAndKeepsModelOfActiveStream(t *testing.T) {
 		if len(body.Messages) > 0 {
 			lastContent = body.Messages[len(body.Messages)-1].Content
 		}
-		// User messages reach the model with the server-only send time prefix
-		// ([发送时间：…]\n), so the fixture matches the user's own text at the end of
-		// the message instead of the whole content.
+		// Model-facing user messages may still carry server-only prefixes, so the
+		// fixture matches the user's own text at the end of the message instead of
+		// the whole content.
 		if strings.HasSuffix(strings.TrimSpace(lastContent), "Private first chat") {
 			flushHTTP(w)
 			select {

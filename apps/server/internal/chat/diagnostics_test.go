@@ -204,7 +204,7 @@ func TestRunWritesTurnDiagnostics(t *testing.T) {
 
 	requestFields := asMap(t, snapshot["request"], "snapshot.request")
 	requestMessages := asList(t, requestFields["messages"], "snapshot.request.messages")
-	if len(requestMessages) != 4 {
+	if len(requestMessages) != 5 {
 		t.Fatalf("snapshot.request.messages = %v", requestMessages)
 	}
 	if asMap(t, requestMessages[0], "request.messages[0]")["role"] != "system" || asMap(t, requestMessages[0], "request.messages[0]")["content"] != persona.CompanionPersona {
@@ -215,12 +215,16 @@ func TestRunWritesTurnDiagnostics(t *testing.T) {
 	if asMap(t, requestMessages[1], "request.messages[1]")["content"] != recalled {
 		t.Errorf("request.messages[1] = %v", requestMessages[1])
 	}
-	if asMap(t, requestMessages[2], "request.messages[2]")["content"] != persona.TextMessageGuidance {
+	// 时间锚点每轮都变，和记忆一起排在 guidance 之前、当前用户消息之外。
+	if content, _ := asMap(t, requestMessages[2], "request.messages[2]")["content"].(string); !strings.HasPrefix(content, "[现在 ") {
 		t.Errorf("request.messages[2] = %v", requestMessages[2])
 	}
-	lastRequest := asMap(t, requestMessages[3], "request.messages[3]")
-	if lastRequest["role"] != "user" || lastRequest["content"] != "[发送时间：2026-12-24 星期四 14:18:27（UTC+08:00）]\n今天想吃什么" {
-		t.Errorf("request.messages[3] = %v", lastRequest)
+	if asMap(t, requestMessages[3], "request.messages[3]")["content"] != persona.TextMessageGuidance {
+		t.Errorf("request.messages[3] = %v", requestMessages[3])
+	}
+	lastRequest := asMap(t, requestMessages[4], "request.messages[4]")
+	if lastRequest["role"] != "user" || lastRequest["content"] != "今天想吃什么" {
+		t.Errorf("request.messages[4] = %v", lastRequest)
 	}
 
 	upstream := asMap(t, snapshot["upstream"], "snapshot.upstream")

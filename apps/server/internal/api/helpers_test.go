@@ -20,7 +20,6 @@ import (
 
 	"xder-chat-bot/server/internal/config"
 	"xder-chat-bot/server/internal/domain"
-	"xder-chat-bot/server/internal/history"
 )
 
 type testApp struct {
@@ -279,13 +278,10 @@ func makePCM16WAV(sampleRate, sampleCount int) []byte {
 }
 
 // modelUserContent builds the model-facing user content the history builder
-// sends upstream: the server-only send time prefix followed by the stored text.
-// API tests run on the real clock, so callers pass the stored message CreatedAt
-// instead of hard-coding a stamp.
-func modelUserContent(rawContent, createdAt string) string {
-	if stamp := history.FormatMessageTimestamp(createdAt, time.Local); stamp != "" {
-		return "[发送时间：" + stamp + "]\n" + rawContent
-	}
+// sends upstream. History no longer carries a per-message send time: the turn
+// gets one time anchor at the end of the prompt instead, so the stored text is
+// exactly what the model sees.
+func modelUserContent(rawContent, _ string) string {
 	return rawContent
 }
 

@@ -110,9 +110,9 @@ func streamMock(ctx context.Context, delay time.Duration, messages []domain.Mode
 	return nil
 }
 
-// lastMeaningfulLine returns the last non-blank line of text. The server prefixes
-// every model-facing user message with its send time ([发送时间：…]), so mock
-// triggers match the user's own text instead of the whole decorated message.
+// lastMeaningfulLine returns the last non-blank line of text. Model-facing user
+// messages can still carry server-only prefixes (speaker profile, time anchor),
+// so mock triggers match the user's own text instead of the whole message.
 func lastMeaningfulLine(text string) string {
 	lines := strings.Split(text, "\n")
 	for index := len(lines) - 1; index >= 0; index-- {

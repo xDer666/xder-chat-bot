@@ -26,6 +26,24 @@ func FormatMessageTimestamp(createdAt string, location *time.Location) string {
 	return fmt.Sprintf("%s %s %s（UTC%s）", local.Format("2006-01-02"), weekdayNames[local.Weekday()], local.Format("15:04:05"), local.Format("-07:00"))
 }
 
+// FormatTimeAnchor renders the one time coordinate a turn gets: the local wall
+// clock, plus the previous turn's stamp when the gap is long enough to matter.
+// It replaces the per-message stamps in the history, which cost roughly 12k
+// tokens on a long session while carrying no extra answer quality.
+func FormatTimeAnchor(now time.Time, previous time.Time) string {
+	if now.IsZero() {
+		return ""
+	}
+	local := now.In(time.Local)
+	text := fmt.Sprintf("[现在 %s %s %s（UTC%s）", local.Format("01-02"), weekdayNames[local.Weekday()], local.Format("15:04"), local.Format("-07:00"))
+	if !previous.IsZero() {
+		if gap := local.Sub(previous.In(time.Local)); gap > 30*time.Minute {
+			text += "，上一轮 " + previous.In(time.Local).Format("01-02 15:04")
+		}
+	}
+	return text + "]"
+}
+
 // speakerProfileMetadata builds model-only metadata for the voice turn the
 // user is speaking right now. The stored message remains the user's raw text.
 // Only public profile fields are read; biometric data never enters prompting.
@@ -110,20 +128,14 @@ func buildConversationHistory(messages []domain.Message, joiner string, location
 				label += "] "
 				content = label + message.Content
 			}
-			if location != nil && strings.TrimSpace(message.Content) != "" {
-				prefixes := make([]string, 0, 2)
-				if stamp := FormatMessageTimestamp(message.CreatedAt, location); stamp != "" {
-					prefixes = append(prefixes, "[发送时间："+stamp+"]")
-				}
-				if index == lastUserIndex && speakers != nil && message.SpeakerID != "" {
-					if details, ok := speakers.ProfileDetails(message.SpeakerID); ok {
-						if profile := speakerProfileMetadata(details, location); profile != "" {
-							prefixes = append(prefixes, profile)
-						}
+			// 逐条发送时间已从历史里移除：长会话里几百行时间戳要吃上万 token，
+			// 而模型真正需要的只是「现在几点、上一轮隔了多久」，由 FormatTimeAnchor
+			// 在每轮末尾注入一条即可。声纹档案仍然只挂在本轮这条消息上。
+			if location != nil && index == lastUserIndex && speakers != nil && message.SpeakerID != "" {
+				if details, ok := speakers.ProfileDetails(message.SpeakerID); ok {
+					if profile := speakerProfileMetadata(details, location); profile != "" {
+						content = profile + "\n" + content
 					}
-				}
-				if len(prefixes) > 0 {
-					content = strings.Join(prefixes, "\n") + "\n" + content
 				}
 			}
 			result = append(result, domain.ModelMessage{Role: "user", Content: content, Images: images})

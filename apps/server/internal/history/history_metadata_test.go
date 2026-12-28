@@ -10,7 +10,7 @@ import (
 
 type metadataDirectory map[string]domain.SpeakerProfileDetails
 
-func (metadataDirectory) LearnName(string, string) {}
+func (metadataDirectory) LearnName(string, string)  {}
 func (metadataDirectory) DisplayName(string) string { return "" }
 func (m metadataDirectory) ProfileDetails(id string) (domain.SpeakerProfileDetails, bool) {
 	value, ok := m[id]
@@ -28,9 +28,9 @@ func TestBuildConversationHistoryWithMetadata(t *testing.T) {
 	}
 	got := BuildConversationHistoryWithMetadata(messages, "\n", zone, profiles)
 	want := []domain.ModelMessage{
-		{Role: "user", Content: "[发送时间：2026-12-24 星期四 21:01:02（UTC+08:00）]\n[用户一（小明）] 昨晚聊到的计划"},
+		{Role: "user", Content: "[用户一（小明）] 昨晚聊到的计划"},
 		{Role: "assistant", Content: "记得"},
-		{Role: "user", Content: "[发送时间：2026-12-25 星期五 06:30:05（UTC+08:00）]\n[系统元数据·当前说话人声纹档案] {\"name\":\"小明\",\"description\":\"主人的朋友，喜欢夜跑\",\"updatedAt\":\"2026-12-25 星期五 05:00:00（UTC+08:00）\"}\n[用户一（小明）] 我现在在回家的路上"},
+		{Role: "user", Content: "[系统元数据·当前说话人声纹档案] {\"name\":\"小明\",\"description\":\"主人的朋友，喜欢夜跑\",\"updatedAt\":\"2026-12-25 星期五 05:00:00（UTC+08:00）\"}\n[用户一（小明）] 我现在在回家的路上"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("BuildConversationHistoryWithMetadata() = %#v, want %#v", got, want)
@@ -59,8 +59,8 @@ func TestBuildConversationHistoryWithMetadataPlainTextAndInvalidTime(t *testing.
 	if got[1].Content != "好" {
 		t.Fatalf("assistant timestamp must not be presented as a user send time: %q", got[1].Content)
 	}
-	if got[2].Content != "[发送时间：2026-12-24 星期四 17:30:05（UTC-05:00）]\n现在" {
-		t.Fatalf("local timestamp = %q", got[2].Content)
+	if got[2].Content != "现在" {
+		t.Fatalf("history must stay free of per-message stamps: %q", got[2].Content)
 	}
 	if got[3].Content != "" {
 		t.Fatalf("empty user content must not become metadata-only input: %q", got[3].Content)
