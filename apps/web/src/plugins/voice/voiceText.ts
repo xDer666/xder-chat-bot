@@ -60,7 +60,12 @@ export interface SpeechChunker {
 /** Turns streamed reply deltas into short, speakable sentences. */
 export function createSpeechChunker(): SpeechChunker {
   let buffer = "";
+  // 第一块特意做短：模型刚吐出十来个字就能送去合成，她开口的时间提前
+  // 半秒以上；之后回到正常长度，避免每一块都碎成半句，听感发飘。
+  let first = true;
   const softLimit = 26;
+  const firstLimit = 12;
+  const firstMinCut = 6;
 
   function drain() {
     const chunks: string[] = [];
@@ -72,10 +77,15 @@ export function createSpeechChunker(): SpeechChunker {
       const piece = buffer.slice(0, end);
       buffer = buffer.slice(end);
       const speakable = toSpeakable(piece);
-      if (speakable) chunks.push(speakable);
+      if (speakable) {
+        chunks.push(speakable);
+        first = false;
+      }
     }
-    while (buffer.length > softLimit) {
-      const window = buffer.slice(0, softLimit + 1);
+    for (;;) {
+      const limit = first ? firstLimit : softLimit;
+      if (buffer.length <= limit) break;
+      const window = buffer.slice(0, limit + 1);
       let cut = -1;
       pauseBreak.lastIndex = 0;
       for (
@@ -85,11 +95,14 @@ export function createSpeechChunker(): SpeechChunker {
       ) {
         cut = match.index + (match[0] ?? "").length;
       }
-      if (cut < 8) break;
+      // 首块允许更早断在停顿上：宁可短一点，也别让她憋着不出声。
+      if (cut < (first ? firstMinCut : 8)) break;
       const piece = buffer.slice(0, cut);
       buffer = buffer.slice(cut);
       const speakable = toSpeakable(piece);
-      if (speakable) chunks.push(speakable);
+      if (!speakable) continue;
+      chunks.push(speakable);
+      first = false;
     }
     return chunks;
   }
@@ -102,10 +115,12 @@ export function createSpeechChunker(): SpeechChunker {
     flush() {
       const speakable = toSpeakable(buffer);
       buffer = "";
+      first = true;
       return speakable ? [speakable] : [];
     },
     reset() {
       buffer = "";
+      first = true;
     },
   };
 }
