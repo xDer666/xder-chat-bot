@@ -1,10 +1,15 @@
 # 语音插件架构
 
-> 这份文档是语音插件的现状基线，重构时随手改这里。图用 Mermaid 画，GitHub 和 VSCode 都能直接看。
+> 这份文档是语音插件的现状基线，重构时随手改这里。
+>
+> 总览思维导图：`docs/voice-architecture.png`（改图就改 `scripts/voice-architecture-mindmap.py` 里的文字后重跑，输出同名 PNG）。
+> 下面的细分流程图用 Mermaid 画，GitHub 和 VSCode 都能直接看。
 >
 > 相关文档：docs/prompt-cost.md（提示词成本）、docs/plugin-system.md（插件体系）。
 
 ## 1. 一张图看全貌
+
+![语音插件架构思维导图](voice-architecture.png)
 
 ```mermaid
 flowchart LR
